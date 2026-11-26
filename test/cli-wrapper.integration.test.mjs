@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { contentId } from '../scripts/installation-bundle.mjs'
+import { packageDistributionFiles } from '../scripts/package-content.mjs'
 import { planInstall, applyInstall } from '../lib/install.mjs'
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -965,9 +966,12 @@ test('update atual informa versão corrente e prévia de reparo do dashboard sem
   installHarness(f, 'claude')
   disableDashboard(f.home)
   const globalRoot = join(f.home, 'npm-global', 'node_modules')
-  const metadata = join(globalRoot, '@henri-ralmeida', 'prumo', 'package.json')
-  mkdirSync(dirname(metadata), { recursive: true })
-  writeFileSync(metadata, JSON.stringify({ name: '@henri-ralmeida/prumo', version: packageVersion }))
+  const globalPackage = join(globalRoot, '@henri-ralmeida', 'prumo')
+  for (const file of packageDistributionFiles(repository)) {
+    const destination = join(globalPackage, file)
+    mkdirSync(dirname(destination), { recursive: true })
+    copyFileSync(join(repository, file), destination)
+  }
   const preload = join(f.home, 'npm-current.mjs')
   writeFileSync(preload, `import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
