@@ -2660,6 +2660,7 @@ function refreshLiveClock() {
   if (!LIVE_CLOCK || document.hidden || !STATE || LIVE_CLOCK.key !== STATE_RUN_KEY) return
   // Só o texto do relógio muda a cada segundo; consultar o servidor continua independente.
   const elapsed = LIVE_CLOCK.elapsed + (LIVE_CLOCK.advancing ? Math.max(0, Date.now() - LIVE_CLOCK.at) : 0)
+  LIVE_CLOCK.displayedElapsed = elapsed
   const clock = elapsed > 0 ? fmtClock(Math.floor(elapsed / 1000)) : LIVE_CLOCK.emptyLabel
   setText('#agentClock', clock)
   $('#agentClock').setAttribute('aria-label', `${tr('Agent time')}: ${clock}${LIVE_CLOCK.suffix}`)
@@ -2700,8 +2701,8 @@ async function tick(generation = TICK_GENERATION) {
     STATE = state
     STATE_RUN_KEY = key
     updateRunDescription(STATE)
-    // Uma leitura incompleta conserva o último relógio exibido até o histórico ficar coerente.
-    if (!await syncEventHistory(generation, key)) return
+    // O estado atualiza os cards mesmo quando faltam eventos para medir os tempos.
+    await syncEventHistory(generation, key)
     if (generation !== TICK_GENERATION) return
     EVENTS = FULL_EVENTS
     const signature = `${key}\0${JSON.stringify(state)}\0${EVENT_HISTORY_REVISION}\0${EVENT_OFFSET}\0${EVENTS_COMPLETE}`
@@ -3982,11 +3983,15 @@ function render(s, events = []) {
   $('#bar').setAttribute('aria-valuetext', progressDescription)
   $('#bar').setAttribute('aria-valuenow', String(Math.round(scale * done)))
   $('#doneFrac').textContent = `${done}/${total}`
-  const agentSeconds = Math.floor(timing.liveElapsed / 1000)
+  // Enquanto faltam eventos, preserve apenas o relógio já exibido para esta execução.
+  const priorClock = !EVENTS_COMPLETE && LIVE_CLOCK && LIVE_CLOCK.run === s.run &&
+    (LIVE_CLOCK.key === STATE_RUN_KEY || LIVE_CLOCK.key === null) ? LIVE_CLOCK : null
+  const clockElapsed = priorClock?.displayedElapsed ?? timing.liveElapsed
+  const agentSeconds = Math.floor(clockElapsed / 1000)
   $('#agentLimitMenu').hidden = !GUIDE_DEMO && !s.agentControlToken
   setText('#agentUsageLabel', tr('Agents: {0} of {1} in use', s.agentUsage?.used ?? 0, s.agentUsage?.maxAgents ?? s.plan.maxAgents ?? 3))
   if (!$('#agentLimitMenu').open) $('#agentLimitValue').value = String(s.agentUsage?.maxAgents ?? s.plan.maxAgents ?? 3)
-  const agentClock = timing.liveElapsed > 0 ? fmtClock(agentSeconds) : timing.unmeasuredActivity ? tr('not measured') : fmtClock(0)
+  const agentClock = clockElapsed > 0 ? fmtClock(agentSeconds) : timing.unmeasuredActivity ? tr('not measured') : fmtClock(0)
   const settled = total > 0 && list.every((t) => ['done', 'skipped'].includes(eff(t.id)))
   const activeNow = list.some((t) => ['discussing', 'planning', 'running', 'reviewing'].includes(eff(t.id))) ||
     Object.values(s.phaseWorkflows ?? {}).some((phase) => ['discussing', 'planning'].includes(phase.state))
@@ -4003,8 +4008,8 @@ function render(s, events = []) {
   orch.classList.toggle('live', !settled && activeNow)
   orch.classList.toggle('complete', settled)
   paintStable('#orch', `${s.runPause && !s.runPause.endedAt ? `<b>${esc(tr('Run paused'))}: ${esc(s.runPause.reason)}${s.runPause.until ? ` · ${esc(s.runPause.until)}` : ''}</b> · ` : ''}<span data-i18n="${clockLabel}">${esc(tr(clockLabel))}</span> · <time id="agentClock" title="${esc(tr('Recorded stage elapsed time; may include waiting. Parallel periods count once.'))}" aria-label="${esc(agentTimeAria)}">${esc(agentClock)}</time><span class="hb" aria-hidden="true"></span>`)
-  LIVE_CLOCK = { key: STATE_RUN_KEY, elapsed: timing.liveElapsed, at: timing.clockAt,
-    advancing: activeNow && !timing.recordedTiming.paused && timing.liveWindows.some(([, end]) => end === timing.clockAt),
+  LIVE_CLOCK = { key: STATE_RUN_KEY, run: s.run, elapsed: clockElapsed, at: timing.clockAt,
+    advancing: EVENTS_COMPLETE && activeNow && !timing.recordedTiming.paused && timing.liveWindows.some(([, end]) => end === timing.clockAt),
     emptyLabel: agentClock, suffix: timing.unmeasuredActivity && timing.agentTotal > 0 ? ` · ${tr('not measured')}` : '' }
   refreshLiveClock()
 

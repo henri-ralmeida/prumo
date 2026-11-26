@@ -5938,6 +5938,27 @@ test('unchanged inactive plans skip rendering while new events and active clocks
   assert.equal(ui.run('paints'), 4, 'active clocks keep refreshing between state changes')
 })
 
+test('o card acompanha a revisão mesmo quando o histórico ainda está incompleto', async () => {
+  const ui = dashboard()
+  const state = { run: 'entrega', plan: { phases: [] }, tasks: { T1: task('T1', 'running') }, derived: {} }
+  let complete = true
+  ui.run("SELECTED_ROOT = 'equipe'; SELECTED_RUN = 'entrega'; fetch = inputFetch", {
+    inputFetch: async url => ({ ok: true, json: async () => String(url).includes('/api/runs')
+      ? { currentRoot: 'equipe', current: 'entrega', runs: [] }
+      : String(url).includes('/api/events') ? { events: [], next: 0, total: 0, complete, revision: 'one' } : state }),
+  })
+  await ui.run('tick()')
+  assert.match(ui.nodes.get('#nodes').innerHTML, /data-st="running"/)
+  state.tasks.T1.state = 'reviewing'
+  complete = false
+  await ui.run('tick()')
+  assert.match(ui.nodes.get('#nodes').innerHTML, /data-st="reviewing"/)
+  assert.equal(ui.run('EVENTS_COMPLETE'), false)
+  complete = true
+  await ui.run('tick()')
+  assert.equal(ui.run('EVENTS_COMPLETE'), true)
+})
+
 test('hidden dashboards stop polling and refresh immediately when visible again', async () => {
   const ui = dashboard()
   const state = { run: 'run-a', createdAt: instant(0), plan: { phases: [] }, tasks: {}, derived: {} }
