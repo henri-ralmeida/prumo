@@ -4,6 +4,13 @@ Historical tag and commit corrections are documented in [Release history recover
 
 ## 2.12.1 — 2026-11-10
 
+- Mantenha cards e eventos no espaço e na execução selecionados. Mostre a revisão atual, as etapas dispensadas e as dependências aceitas pelo usuário mesmo com histórico incompleto.
+- Preserve as rodadas e os tempos de atividade ao trocar de revisor. Atribua tempo e consumo somente aos papéis que atuaram e sugira o comando de planejamento individual aplicável.
+- Mostre o parecer vigente e a decisão de conclusão do usuário no resumo da auditoria. Preserve as tarefas de correção já criadas a partir de um relatório concluído.
+- Preserve a recuperação após uma parada recusada do dashboard, repare instalações globais incompletas e informe pendências de ativação e conflitos nas instruções.
+- Respeite o idioma solicitado no dashboard, reconheça o comando de instalação documentado para o Kiro e identifique o mesmo espaço do Windows quando a capitalização do caminho variar.
+- Preserve o texto de negócio na renumeração, reconheça formatos numéricos C# com provedor de cultura, distinga caminhos de cobertura com sufixos iguais e esclareça as instruções de dispensa e recuperação.
+
 - Mostre o Hacker ético ao lado do Orquestrador, com o estado da auditoria, explicação acessível e uma entidade própria no guia.
 - Adicione auditorias independentes de segurança e fases de correção opcionais, com achados classificados por CVSS e limitações explícitas quando não houver evidência segura disponível.
 - Mostre a execução selecionada, o local do estado e a descoberta aprovada da fase nos contratos; use o projeto da tarefa nas instruções ao revisor.

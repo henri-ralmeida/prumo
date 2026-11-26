@@ -12,7 +12,7 @@ export function language(requested, env = process.env, detect = regionalLanguage
 }
 
 export function localizeDashboard(html, lang) {
-  return html.replace(/\/\*PRUMO_LANGUAGE\*\/"(?:en|pt-BR)"/, () => JSON.stringify(lang))
+  return html.replace(/(const defaultLanguage = )(?:\/\*PRUMO_LANGUAGE\*\/)?"(?:en|pt-BR)"/, (_match, declaration) => declaration + JSON.stringify(lang))
 }
 
 // Função pura: o mesmo tradutor é incorporado ao dashboard autossuficiente.

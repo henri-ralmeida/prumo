@@ -43,13 +43,13 @@ export function findRoot(env = process.env, cwd = process.cwd(), home = homedir(
     // Sessões antigas conservam GRAPH_ROOT/PRUMO_ROOT após uma mudança de instalação verificada.
     const legacy = resolve(env.GRAPH_FOREMAN_HOME || join(home, '.local', 'share', 'graph-foreman'))
     const migrated = join(central, basename(root))
-    if (!existsSync(join(root, '.specs', 'graph')) && dirname(root) === legacy && existsSync(join(migrated, '.specs', 'graph'))) return migrated
+    if (!existsSync(join(root, '.specs', 'graph')) && relative(legacy, dirname(root)) === '' && existsSync(join(migrated, '.specs', 'graph'))) return migrated
     if (!existsSync(root)) throw new Error(`PRUMO_ROOT points to "${root}", which does not exist`)
-    if (dirname(root) === central || existsSync(join(root, '.specs', 'graph'))) return root
+    if (relative(central, dirname(root)) === '' || existsSync(join(root, '.specs', 'graph'))) return root
     throw new Error(`PRUMO_ROOT must be a central workspace inside "${central}" or an existing legacy workspace`)
   }
   cwd = resolve(cwd)
-  if (cwd !== central && inside(central, cwd)) return join(central, relative(central, cwd).split(sep)[0])
+  if (relative(central, cwd) !== '' && inside(central, cwd)) return join(central, relative(central, cwd).split(sep)[0])
   // Execuções existentes no projeto continuam utilizáveis; não crie novos estados locais no projeto.
   for (let current = cwd; ; current = dirname(current)) {
     if (existsSync(join(current, '.specs', 'graph'))) return current
@@ -74,7 +74,7 @@ export function graphRoots(root, central) {
   if (existsSync(central)) for (const entry of readdirSync(central, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(entry.name)) continue
     const path = join(central, entry.name)
-    if (roots.has(path) || !existsSync(join(path, '.specs', 'graph'))) continue
+    if (relative(root, path) === '' || !existsSync(join(path, '.specs', 'graph'))) continue
     let name = entry.name
     for (let suffix = 2; names.has(name); suffix++) name = `${entry.name}-${suffix}`
     names.add(name)

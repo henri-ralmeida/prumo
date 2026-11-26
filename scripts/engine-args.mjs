@@ -133,7 +133,7 @@ export function engineCommandHelp(command) {
     ...strings.split(/\s+/).filter(Boolean).map(flag => `--${flag} <value>`),
     ...booleans.split(/\s+/).filter(flag => flag && flag !== 'help' && flag !== 'force').map(flag => `--${flag}`),
     ...(dispatchCommands.includes(command) ? ['--model <value>', '--effort <value>'] : [])]
-  return { usage: `${command}${positionals ? command === 'answer-question' ? ' <ref>' : command === 'audit-accept' ? ' <finding>' : ' [<task-or-phase>]' : ''} [options]`, flags }
+  return { usage: `${command}${positionals ? ['skip-stages', 'skip-execution', 'skip-review'].includes(command) ? ' <task>' : command === 'answer-question' ? ' <ref>' : command === 'audit-accept' ? ' <finding>' : ' [<task-or-phase>]' : ''} [options]`, flags }
 }
 
 // Argumentos inválidos são recusados antes de qualquer gravação, para que erros de

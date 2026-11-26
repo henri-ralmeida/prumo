@@ -236,11 +236,22 @@ test('security brief carries every card, the last independent review and no exec
     T3: { id: 'T3', title: 'Three', state: 'done' } } }
   const brief = securityBrief(state, tokens => tokens.join(' '))
   assert.deepEqual(brief.tasks.map(item => item.id), ['T1', 'T2', 'T3'])
-  assert.deepEqual(brief.tasks[0].review, { agent: 'rev', at: 't', summary: 's', evidence: 'ev', deliveryFingerprint: 'df', scopeFingerprint: 'sf' })
+  assert.deepEqual(brief.tasks[0].review, { ok: true, agent: 'rev', at: 't', summary: 's', evidence: 'ev', deliveryFingerprint: 'df', scopeFingerprint: 'sf' })
   assert.equal(brief.tasks[1].review.agent, null); assert.equal(brief.tasks[1].review.deliveryFingerprint, null)
   assert.equal(brief.tasks[2].review, null); assert.equal(brief.tasks[2].phase, null); assert.equal(Object.hasOwn(brief.tasks[2], 'notes'), false)
   assert.equal(brief.tasks[1].skipReason, 'why'); assert.equal(brief.audit, null); assert.deepEqual(brief.previousBlocking, []); assert.equal(brief.modelPreference, null); assert.equal(brief.runPause, null)
   assert.doesNotMatch(JSON.stringify(brief), /secret/)
+  state.tasks.T1.validations.push({ by: 'review', ok: false, evidence: 'Parecer final' })
+  state.tasks.T1.completionDecision = { by: 'user', stages: ['review'] }
+  const current = securityBrief(state, tokens => tokens.join(' ')).tasks[0]
+  assert.equal(current.review.ok, false)
+  assert.equal(current.review.evidence, 'Parecer final')
+  assert.deepEqual(current.completionDecision, state.tasks.T1.completionDecision)
+  state.tasks.T1.attempts = [{}, { reviewRound: 2 }]
+  state.tasks.T1.validations = [{ by: 'review', ok: true, attempt: 1 }]
+  assert.equal(securityBrief(state, tokens => tokens.join(' ')).tasks[0].review, null)
+  state.tasks.T1.validations[0].attempt = 2
+  assert.equal(securityBrief(state, tokens => tokens.join(' ')).tasks[0].review, null)
   assert.deepEqual(brief.context, { name: 'n', description: 'd', phases: [], scopePolicy: null, cwd: null })
   const configured = securityBrief({ ...state, runPause: { reason: 'p' }, plan: { ...state.plan, phases: [{ id: 'P1' }], scopePolicy: 'explicit', cwd: '/x', rolePreferences: { security: { model: 'm' } } } }, tokens => tokens.join(' '))
   assert.deepEqual(configured.modelPreference, { model: 'm' }); assert.equal(configured.context.cwd, '/x'); assert.equal(configured.runPause.reason, 'p')

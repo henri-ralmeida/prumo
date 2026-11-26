@@ -80,6 +80,8 @@ test('auditoria independente preserva 14 tarefas DONE; apenas correções aprova
   assert.equal(Object.keys(f.read().tasks).length, 14)
   f.cli(['sync-plan', '--plan', out, '--propose', '--complete-audit', '1', '--confirmed-by-user'])
   assert.deepEqual(f.read().securityAudit.correctionDecision.tasks, ['T15', 'T16'])
+  f.cli(['audit-skip', '--reason', 'Encerrar novamente', '--confirmed-by-user'], 1)
+  assert.equal(f.read().securityAudit.correctionDecision.choice, 'corrections-created')
   assert.equal(f.read().tasks.T15.state, 'pending')
   assert.ok(f.read().tasks.T15.planningRequired)
   assert.ok(f.read().tasks.T16.contractConfirmationRequired.proposed)
@@ -264,6 +266,9 @@ test('work added after a done audit asks again when the graph closes, and skippe
   assert.match(f.cli(['skip', 'T2', '--reason', 'No longer needed']), /DECISION PENDING/)
   const audit = f.read().securityAudit
   assert.equal(audit.state, 'awaiting-decision'); assert.equal(audit.attempts.length, 1)
+  f.mutate(current => { current.securityAudit.correctionDecision = { choice: 'no-corrections', attempt: 1 } })
+  assert.match(f.cli(['audit-skip', '--reason', 'Defer new audit', '--confirmed-by-user']), /security audit skipped/)
+  assert.equal(f.read().securityAudit.state, 'skipped')
   const skipped = fixture(t, { T1: 'done', T2: 'pending' })
   assert.match(skipped.cli(['audit-skip', '--confirmed-by-user', '--reason', ' '], 1), /requires --reason/)
   assert.match(skipped.cli(['audit-skip', '--reason', 'No exposure'], 1), /requires --confirmed-by-user/)

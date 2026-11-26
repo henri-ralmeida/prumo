@@ -141,7 +141,8 @@ test('dashboard embeds the current translator and remains valid JavaScript', () 
     const setup = installed.match(/const defaultLanguage = [\s\S]*?(?=function localize)/)[0]
     const context = { createTranslator, PRUMO_MESSAGES: messages, navigator: { language: lang === 'en' ? 'pt-BR' : 'en-US' }, localStorage: { getItem: () => lang === 'en' ? 'pt-BR' : 'en' } }
     assert.equal(runInNewContext(setup + '; UI_LANG', context), lang)
-    assert.equal(localizeDashboard(installed, lang === 'en' ? 'pt-BR' : 'en'), installed, 'Running servers preserve the installed language')
+    const other = lang === 'en' ? 'pt-BR' : 'en'
+    assert.equal(localizeDashboard(installed, other), localizeDashboard(html, other), 'Explicit server language also applies to installed dashboards')
   }
   const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1]
   assert.ok(script)

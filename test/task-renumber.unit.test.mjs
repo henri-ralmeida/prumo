@@ -17,6 +17,9 @@ function fixture() {
 }
 
 test('mapa aceita ciclos e recusa entradas ambíguas antes de alterar tarefas', () => {
+  const { state, plan } = fixture()
+  state.securityAudit = { contract: { businessContext: '[Financeiro] Conciliação' } }
+  assert.deepEqual(renumberTasks(state, plan, { T1: 'T2', T2: 'T1' }).state.securityAudit.contract, state.securityAudit.contract)
   assert.deepEqual(parseTaskMapping('T1=T2, T2=T1'), { T1: 'T2', T2: 'T1' })
   for (const value of [undefined, '', 'T1=T1', 'T1=T2,T1=T3', 'T1=T2,', 'T01=T2', 'T1=../../x'])
     assert.throws(() => parseTaskMapping(value))

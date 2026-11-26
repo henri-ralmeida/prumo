@@ -5959,6 +5959,25 @@ test('o card acompanha a revisão mesmo quando o histórico ainda está incomple
   assert.equal(ui.run('EVENTS_COMPLETE'), true)
 })
 
+test('o catálogo fixa o espaço e a execução para os cards e os eventos da mesma atualização', async () => {
+  const ui = dashboard()
+  const requests = []
+  const state = { run: 'entrega', plan: {}, tasks: {}, derived: {} }
+  ui.run('fetch = inputFetch', { inputFetch: async input => {
+    const url = new URL(String(input), 'http://localhost')
+    requests.push(url)
+    const response = url.pathname === '/api/runs' ? { currentRoot: 'equipe-a', current: 'entrega', runs: [{ root: 'equipe-a', run: 'entrega' }] } :
+      url.pathname === '/api/state' ? state : { events: [], complete: true, next: 0, total: 0 }
+    return { ok: true, json: async () => response }
+  } })
+  await ui.run('tick()')
+  assert.deepEqual(requests.map(url => url.pathname), ['/api/runs', '/api/state', '/api/events'])
+  for (const url of requests.slice(1)) {
+    assert.equal(url.searchParams.get('root'), 'equipe-a')
+    assert.equal(url.searchParams.get('run'), 'entrega')
+  }
+})
+
 test('hidden dashboards stop polling and refresh immediately when visible again', async () => {
   const ui = dashboard()
   const state = { run: 'run-a', createdAt: instant(0), plan: { phases: [] }, tasks: {}, derived: {} }

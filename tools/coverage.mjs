@@ -91,12 +91,13 @@ export function mergeReports(root, reports) {
   const { manifest: expected, contents } = inspectSources(root)
   if (!Object.keys(expected).length) throw new Error('Nenhum fonte elegivel encontrado')
   const merged = coverage.createCoverageMap({})
+  const paths = Object.keys(expected).sort((a, b) => b.length - a.length)
   for (const { manifest, data } of reports) {
     if (JSON.stringify(Object.entries(manifest).sort()) !== JSON.stringify(Object.entries(expected).sort()))
       throw new Error('Os relatorios nao correspondem aos fontes atuais')
     for (const [path, counters] of Object.entries(data)) {
       const normalized = path.replaceAll('\\', '/')
-      const relative = Object.keys(expected).find(file => normalized === file || normalized.endsWith(`/${file}`))
+      const relative = paths.find(file => normalized === file || normalized.endsWith(`/${file}`))
       if (!relative) throw new Error(`Fonte fora do escopo elegivel: ${normalized}`)
       if (coverage.createFileCoverage(counters).toSummary().statements.total === 0)
         throw new Error(`Fonte sem instrucoes medidas: ${relative}`)

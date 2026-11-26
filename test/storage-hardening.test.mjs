@@ -22,6 +22,15 @@ function graph(root) {
   mkdirSync(join(root, '.specs', 'graph'), { recursive: true })
 }
 
+test('Windows reconhece o mesmo espaço quando a capitalização varia', { skip: process.platform !== 'win32' }, t => {
+  const central = temporary(t)
+  const root = join(central, 'Equipe')
+  mkdirSync(root)
+  assert.equal(findRoot({ PRUMO_HOME: central.toUpperCase(), PRUMO_ROOT: root }), root)
+  graph(root)
+  assert.equal(graphRoots(root.toUpperCase(), central).length, 1)
+})
+
 test('legado pendente só bloqueia a migração quando há trabalho não terminal iniciado', () => {
   const active = [
     { plan: {}, tasks: { T1: { state: 'running', attempts: [] } } },

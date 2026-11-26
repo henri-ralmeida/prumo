@@ -99,7 +99,7 @@ function runInstall(options, { command = 'install', dryRun = false, quiet = fals
   }
   const status = installationStatus(command === 'install' && !dryRun ? planInstall(options) : plan)
   if (!quiet) print(`${t('installed')}: ${t(status.installed ? 'yes' : 'no')}; ${t('configured')}: ${t(status.configured ? 'yes' : 'no')}`)
-  for (const warning of status.pendingActivation) if (!reported.has(warning) && (command !== 'install' || !plan.warnings.includes(warning))) {
+  for (const warning of status.pendingActivation) if (!reported.has(warning) && (quiet || command !== 'install' || !plan.warnings.includes(warning))) {
     (quiet ? console.error : print)(`${t('pending activation')}: ${t(warning)}`)
     reported.add(warning)
   }
@@ -222,8 +222,10 @@ try {
     if (positionals.length !== 1) throw new Error('Update automatically selects installed environments; do not select a harness')
     if (positionals[0] === 'update') {
       const pendingUpdate = existsSync(join(homedir(), '.local/share/prumo/update-pending.json'))
-      const request = { dryRun: values['dry-run'] ?? false, lang: values.lang, projects: (values.project ?? []).map(path => resolve(path)), cwd: process.cwd(), updateCli: true, sourceVersion: version, globalVersion: globalCliState(packageRoot).version, pendingUpdate }
+      const global = globalCliState(packageRoot)
+      const request = { dryRun: values['dry-run'] ?? false, lang: values.lang, projects: (values.project ?? []).map(path => resolve(path)), cwd: process.cwd(), updateCli: true, sourceVersion: version, globalVersion: global.version, pendingUpdate }
       const code = await launchUpdate(request, {
+        globalContentCurrent: () => globalCliContentCurrent(packageRoot, global.packageRoot, lang),
         onCurrent: current => print(t('Prumo is already up to date'), `v${current}`),
         onDashboardRepair: dryRun => {
           print(dryRun ? 'Would restart the enabled Prumo dashboard' : `Dashboard restarted: ${DASHBOARD_URL}`)
@@ -404,7 +406,7 @@ try {
       const pending = []
       for (const harness of harnesses) {
         const status = installationStatus(planInstall({ ...options, harness }))
-        ;(status.installed && status.configured ? current : pending).push(harness)
+        ;(status.installed && status.configured && !status.pendingActivation.length ? current : pending).push(harness)
       }
       if (current.length) print(color('32', t('Prumo v{0} is already installed in {1}', version, current.map(harness => harnessLabels[harness]).join(', '))))
       successfulHarnesses = current.length

@@ -217,12 +217,16 @@ export function securityAuditView(state) {
 export function securityBrief(state, command) {
   // Executor and orchestrator progress notes stay out, as in the review: the auditor judges the delivery, not the narrative.
   const tasks = Object.values(state.tasks ?? {}).map(task => {
-    const review = task.validations?.findLast(receipt => receipt.by === 'review' && receipt.ok)
+    const receipt = task.validations?.at(-1)
+    const review = receipt?.by === 'review' &&
+      (receipt.attempt == null || receipt.attempt === task.attempts?.length) &&
+      (receipt.reviewRound ?? 1) === (task.attempts?.at(-1)?.reviewRound ?? 1) ? receipt : null
     return {
       id: task.id, title: task.title, phase: task.phase ?? null, state: task.state, project: task.project ?? state.plan.cwd ?? null,
       contract: Object.fromEntries(['title', 'deps', 'touches', 'writeScope', 'sharedResources', 'unavailable', 'validation', 'validationMode', 'inspectionReason', 'textRules', 'deliveries', 'numericProvenance'].filter(key => task[key] !== undefined).map(key => [key, task[key]])),
       taskPlan: task.taskPlan ?? null, deliveries: task.deliveries ?? [], skipReason: task.skipReason ?? null,
-      review: review ? { agent: review.agent ?? null, at: review.at, summary: review.summary, evidence: review.evidence, deliveryFingerprint: review.deliveryCheck?.fingerprint ?? null, scopeFingerprint: review.scopeCheck?.fingerprint ?? null } : null,
+      ...(task.completionDecision ? { completionDecision: task.completionDecision } : {}),
+      review: review ? { ok: review.ok, agent: review.agent ?? null, at: review.at, summary: review.summary, evidence: review.evidence, deliveryFingerprint: review.deliveryCheck?.fingerprint ?? null, scopeFingerprint: review.scopeCheck?.fingerprint ?? null } : null,
     }
   })
   const audit = securityAuditView(state)
@@ -285,7 +289,8 @@ export function enableAudit(state, at) {
 export function skipAudit(state, reason, at) {
   const audit = state.securityAudit
   if (audit?.state === 'running') throw new AuditError('security audit is running; audit-finish it first')
-  if (audit?.advisory && audit.attempts?.at(-1)?.endedAt)
+  if (audit?.advisory && audit.correctionDecision?.choice === 'corrections-created' && audit.state !== 'awaiting-decision' && audit.correctionDecision.attempt === audit.attempts?.at(-1)?.n) throw new AuditError('Correction tasks created')
+  if (audit?.advisory && audit.state !== 'awaiting-decision' && audit.attempts?.at(-1)?.endedAt)
     return { ...audit, state: 'done', correctionDecision: { choice: 'no-corrections', attempt: audit.attempts.at(-1).n, reason, at, confirmedByUser: true } }
   if (audit?.state === 'blocked') throw new AuditError('security audit is blocked by findings; it cannot be skipped. Use audit-accept or fix the work and audit-start again')
   if (audit?.state === 'done') throw new AuditError('security audit is already done')

@@ -160,7 +160,7 @@ function csharpFormattingText(text) {
         /\.\s*ToString\s*\(\s*$/.test(prefix) && /^\s*[,)]/.test(text.slice(offset + token.length)))
       return token.slice(0, quote + 1) + ' '.repeat(content.length) + '"'
     const interpolated = token.slice(0, quote).includes('$')
-    const composite = /(?:^|[^\p{L}\p{N}_.])(?:(?:string|(?:System\.)?String)\s*\.\s*Format|(?:System\.)?Console\s*\.\s*Write(?:Line)?)\s*\(\s*$/u.test(prefix) && /^\s*,/.test(text.slice(offset + token.length))
+    const composite = /(?:^|[^\p{L}\p{N}_.])(?:(?:string|(?:System\.)?String)\s*\.\s*Format\s*\(\s*(?:[\p{L}_][\p{L}\p{N}_.]*\s*,\s*)?|(?:System\.)?Console\s*\.\s*Write(?:Line)?\s*\(\s*)$/u.test(prefix) && /^\s*,/.test(text.slice(offset + token.length))
     return token.replace(/(?<!\{)\{([^{}:"'\r\n]+):([BCDEFGNPRX]\d+)\}(?!\})/gi, (placeholder, expression, format) => {
       if (!interpolated && !(composite && /^\d+(?:\s*,\s*-?\d+)?$/.test(expression))) return placeholder
       return placeholder.slice(0, -format.length - 1) + ' '.repeat(format.length) + '}'

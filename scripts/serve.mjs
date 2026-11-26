@@ -16,8 +16,9 @@ import { execFile, execFileSync } from 'node:child_process'
 import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readCommandMetrics } from './command-metrics.mjs'
-import { isReviewRejected } from './review-readiness.mjs'
+import { isReviewRejected, isReadyForReview } from './review-readiness.mjs'
 import { securityAuditView, graphClosed } from './security-audit.mjs'
+import { currentStageSkips } from './stage-skips.mjs'
 import { executionReadiness, isExternalBlock, occupancy } from './execution-readiness.mjs'
 import { dashboardUpdate } from './dashboard-update.mjs'
 import { releaseHistory } from '../lib/release-notes.mjs'
@@ -382,7 +383,7 @@ function derive(state) {
   const out = Object.create(null)
   const migrationPending = !['phase', 'task'].includes(state.plan?.planningMode)
   for (const [id, t] of Object.entries(state.tasks)) {
-    let effective = t.state
+    let effective = isReadyForReview(t, state.plan) ? 'ready_for_review' : t.state
     let blockedBy = []
     let planningBlockedBy = []
     const phase = state.phaseWorkflows?.[t.phase]
@@ -411,6 +412,8 @@ function derive(state) {
             t.discussionRequired && !currentTaskDiscussionDecision(state, t) ? 'ready_for_discussion' : 'ready_to_plan'
       }
     }
+    const choices = currentStageSkips(state, t)
+    if (['ready', 'running'].includes(effective) && choices.some(choice => choice.stages.includes('execution'))) effective = 'ready_for_review'
     const planningStatus = !usesCurrentPlanning(state, t) ? 'legacy_lifecycle' :
       state.legacyPhaseAdoption && !phase?.adoptedLegacy ? 'awaiting_phase_adoption' : currentPlanningSkip(state, t) ? 'planning_skipped' :
       hasCurrentTaskPlan(state, t) ? 'planned' :
@@ -422,10 +425,10 @@ function derive(state) {
       const inputs = entries.map(({ task }) => task)
       inputStatus = unresolved.length ?
         (unresolved.every(({ task }) => task && task.phase !== t.phase) ? 'unresolved_later_phase_input' : 'unresolved_input') :
-        inputs.some(dep => dep.state === 'skipped') ? 'waived_input' : 'validated_input'
+        inputs.some(dep => dep.completionDecision?.by === 'user') ? 'user_accepted_input' : inputs.some(dep => dep.state === 'skipped') ? 'waived_input' : 'validated_input'
     }
     const showPlanningStatus = state.plan.planningMode === 'phase' && usesCurrentPlanning(state, t) && !['done', 'skipped'].includes(t.state)
-    out[id] = { effective, blockedBy,
+    out[id] = { effective, blockedBy, currentStageSkips: choices,
       ...(showPlanningStatus ?
         { planningStatus, ...(planningBlockedBy.length ? { planningBlockedBy } : {}), ...(inputStatus ? { inputStatus } : {}) } : {}) }
     const agentRound = phase?.[phase.state === 'discussing' ? 'discussionAttempts' : 'planningAttempts']?.at(-1)

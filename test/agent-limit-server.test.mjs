@@ -102,6 +102,17 @@ function controlHeaders(request, token, contentType = 'application/json') {
   }
 }
 
+test('o estado do dashboard acompanha a revisão quando a execução foi dispensada', async t => {
+  const f = fixture(t)
+  const { request, env } = await startDashboard(t, f)
+  const result = spawnSync(process.execPath, [engineScript, 'skip-execution', 'T1', '--reason', 'Entrega existente',
+    '--confirmed-by-user', '--run', f.run], { env, cwd: f.root, encoding: 'utf8', windowsHide: true })
+  assert.equal(result.status, 0, result.stderr)
+  const state = await (await request('/api/state')).json()
+  assert.equal(state.derived.T1.effective, 'ready_for_review')
+  assert.deepEqual(state.derived.T1.currentStageSkips.at(-1).stages, ['execution'])
+})
+
 test('API distingue agentes ativos, alvos em fila e entregas que aguardam fechamento da fase', { timeout: 60000 }, async t => {
   const f = fixture(t)
   f.state.plan.planningMode = 'phase'

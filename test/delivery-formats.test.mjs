@@ -59,6 +59,7 @@ test('formatos numericos C# sao aceitos somente na posicao de formato', t => {
     'var total = string.Format("{0, -12:F2}", amount);',
     'Console.WriteLine("Total {0:F2}", amount);',
     'var total = System.String.Format("{0:F2}", amount);',
+    'var total = string.Format(CultureInfo.InvariantCulture, "{0:F2}", amount);',
     'Console.Write("{0:F2}", amount);',
     'System.Console.WriteLine("{0:F2}", amount);',
   ]) {

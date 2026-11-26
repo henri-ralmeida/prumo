@@ -1642,3 +1642,15 @@ test('an in-flight validation finishes across overlay without a new attempt or s
   assert.equal(state.tasks.T1.taskPlan.planner, 'planner')
   assert.equal(state.tasks.T1.state, 'done')
 })
+
+test('instruções pessoais só podem ser atualizadas quando os blocos são sequenciais', t => {
+  const f = fixture(t, 'dsh')
+  const file = join(f.plan().config, 'AGENTS.md')
+  const start = '<!-- po-first:start -->', end = '<!-- po-first:end -->'
+  for (const [tokens, valid] of [[[start, end, start, end], true], [[start, start, end, end], false], [[end, start, start, end], false]]) {
+    put(file, tokens.join('\n'))
+    const group = f.plan().groups.find(item => item.name === 'po-first:dsh')
+    assert.equal(group.conflicts.length, valid ? 0 : 1)
+    assert.equal(group.changes.length, valid ? 1 : 0)
+  }
+})

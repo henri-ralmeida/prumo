@@ -190,6 +190,15 @@ function fixture(t) {
   return root
 }
 const position = { start: { line: 1, column: 0 }, end: { line: 1, column: 25 } }
+
+test('arquivos medidos com o mesmo sufixo conservam contadores separados', t => {
+  const root = fixture(t)
+  mkdirSync(join(root, 'scripts/lib/nested'), { recursive: true })
+  writeFileSync(join(root, 'scripts/lib/nested/app.mjs'), 'export const valor = true\n')
+  const manifest = sourceManifest(root)
+  const data = Object.fromEntries(Object.keys(manifest).map(name => ['/checkout/' + name, file('/checkout/' + name)]))
+  assert.deepEqual(mergeReports(root, [{ manifest, data }]).failures, [])
+})
 function file(path, counts = [1, 1]) {
   return { path, statementMap: { 0: position }, fnMap: { 0: { name: 'valor', decl: position, loc: position, line: 1 } },
     branchMap: { 0: { loc: position, type: 'if', locations: [position, position], line: 1 } },

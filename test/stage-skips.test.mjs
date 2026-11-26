@@ -7,6 +7,33 @@ import { fixture } from './fixtures/approved-graph.mjs'
 const skip = (f, stages, id = 'T1') => f.ok('skip-stages', id, '--stages', stages, '--reason', 'Decisão explícita sobre esta tarefa', '--confirmed-by-user')
 const graph = f => JSON.parse(f.ok('graph'))
 
+test('a tarefa individual recebe o comando de planejamento aplicável', t => {
+  const f = fixture(t, { phase: true })
+  const output = skip(f, 'discussion')
+  assert.match(output, /plan-task T1/)
+  f.ok('plan-task', 'T1', '--agent', 'planner')
+})
+
+test('a dispensa de execução fecha seu relógio e a revisão independente admite outra rodada', t => {
+  const f = fixture(t)
+  f.skipTaskPlan()
+  f.ok('start', 'T1', '--agent', 'author')
+  f.ok('skip-execution', 'T1', '--reason', 'Entrega suficiente', '--confirmed-by-user')
+  f.rejects(/dispensed/, 'activity-start', 'T1', '--role', 'execution', '--agent', 'author')
+  f.ok('fail', 'T1', '--reason', 'Conferir a entrega anterior')
+  skip(f, 'discussion,planning,execution')
+  f.ok('review', 'T1', '--agent', 'reviewer')
+  f.rejects(/No recorded attempt/, 'report-usage', 'T1', '--role', 'execution', '--receipt', 'work', '--tokens', '50')
+  f.ok('activity-start', 'T1', '--role', 'review', '--agent', 'reviewer')
+  f.ok('redo-review', 'T1', '--agent', 'second', '--reason', 'Segunda conferência', '--confirmed-by-user')
+  const attempt = f.state().tasks.T1.attempts.at(-1)
+  const interval = attempt.reviewHistory.at(-1).activityIntervals.at(-1)
+  assert.ok(interval.endedAt >= interval.startedAt)
+  assert.equal(interval.endedAt, attempt.reviewRoundStartedAt)
+  f.ok('redo-execution', 'T1', '--reason', 'Completar implementação', '--confirmed-by-user')
+  assert.equal(f.state().tasks.T1.state, 'pending')
+})
+
 for (const phase of [false, true]) for (let mask = 1; mask < 16; mask++) {
   const stages = ['discussion', 'planning', 'execution', 'review'].filter((stage, index) => mask & (1 << index))
   test(`combinação explícita avança somente pelas etapas dispensadas; fase=${phase}; ${stages.join(',')}`, t => {

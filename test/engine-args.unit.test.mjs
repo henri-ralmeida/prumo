@@ -2,6 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseEngineArgs, engineCommandHelp, engineGeneralHelp } from '../scripts/engine-args.mjs'
 
+test('a ajuda das dispensas exige o identificador da tarefa', () => {
+  for (const name of ['skip-stages', 'skip-execution', 'skip-review'])
+    assert.equal(engineCommandHelp(name).usage, name + ' <task> [options]')
+})
+
 // Lista do contrato público, independente da tabela usada pelo parser.
 const commands = ['init', 'migrate', 'sync-plan', 'reorder-phases', 'status', 'ready', 'graph', 'runs', 'show-contract', 'show-check', 'authorize',
   'begin-phase-discussion', 'skip-phase-discussion', 'finish-phase-discussion', 'plan-phase', 'skip-phase-planning', 'finish-phase-planning',

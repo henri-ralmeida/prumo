@@ -60,6 +60,10 @@ test('update exits before npm only when Claude, Kiro, Codex and DSH are all alre
     discover: () => installations, latestVersion: () => version, run: runUpdater, filesCurrent: () => true,
   })
   assert.equal(launched, 3, 'a pending checkpoint must prevent the current-version shortcut')
+  put(join(home, 'dsh', 'skills', 'prumo', '.prumo-install.json'), { product: 'prumo', harness: 'dsh', version })
+  await launchUpdate(request, { discover: () => installations, latestVersion: () => version, run: runUpdater,
+    filesCurrent: () => true, globalContentCurrent: () => false, status: async () => ({ disabled: true }) })
+  assert.equal(launched, 4, 'Uma CLI global incompleta exige reparo mesmo com os ambientes atualizados')
 })
 
 test('update aguarda o fechamento do npm antes de limpar o diretório temporário', async () => {
@@ -319,7 +323,8 @@ test('update rejects malformed requests before applying installations', () => {
   for (const value of [undefined, '{}', 'null', JSON.stringify({ dryRun: true, cwd: '.', projects: [] }), JSON.stringify({ dryRun: true, cwd: source, projects: [], lang: 'invalid' }), JSON.stringify({ dryRun: true, cwd: source, projects: [], sourceVersion: 'next' }), JSON.stringify({ dryRun: true, cwd: source, projects: [], globalVersion: 'next' }), JSON.stringify({ dryRun: true, cwd: source, projects: [], pendingUpdate: 'yes' })]) assert.throws(() => updateRequest(value))
   assert.equal(updateRequest(JSON.stringify({ dryRun: false, cwd: source, projects: [] })).updateCli, true, 'legacy callers update the global CLI')
   assert.equal(updateRequest(JSON.stringify({ dryRun: false, cwd: source, projects: [], updateCli: false })).updateCli, false)
-  assert.equal(isGlobalCli(join(source, 'package'), { platform: 'linux', run: () => ({ status: 0, stdout: source }) }), true)
+  assert.equal(isGlobalCli(join(source, 'other', 'node_modules', '@henri-ralmeida', 'prumo'), { platform: 'linux', run: () => ({ status: 0, stdout: source }) }), false)
+  assert.equal(isGlobalCli(join(source, '@henri-ralmeida', 'prumo'), { platform: 'linux', run: () => ({ status: 0, stdout: source }) }), true)
   assert.equal(isGlobalCli(source, { platform: 'linux', run: () => ({ status: 0, stdout: join(source, 'elsewhere') }) }), false)
   assert.equal(npmLatestVersion({ platform: 'linux', run: () => ({ status: 0, stdout: '"1.3.10"' }) }), '1.3.10')
   assert.equal(npmLatestVersion({ platform: 'linux', run: () => ({ status: 0, stdout: '["1.3.10"]' }) }), '1.3.10')

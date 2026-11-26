@@ -237,6 +237,11 @@ test('doctor so informa filtro generico quando arquivos pertinentes sao fornecid
   const blocked = runCli(f.home, ['doctor', '--claude', '--shell-block-evidence', evidence], {}, f.project)
   assert.equal(blocked.status, 0, blocked.output)
   assert.match(blocked.output, /Recorded shell block/)
+  for (const [command, relevant] of [['bunx @henri-ralmeida/prumo@latest install --kiro', true], ['bunx @other/prumo@latest install --kiro', false]]) {
+    writeFileSync(evidence, JSON.stringify({ decision: 'blocked', command }))
+    const diagnosis = runCli(f.home, ['doctor', '--claude', '--shell-block-evidence', evidence], {}, f.project)
+    assert.equal(/Recorded shell block/.test(diagnosis.output), relevant)
+  }
 })
 
 test('doctor reporta conteúdo divergente e instalação incompleta sem reescrever arquivos', t => {
@@ -1006,4 +1011,52 @@ test('dashboard enable avisa quando bytes do motor instalado diferem e respeita 
     const unknown = runCli(f.home, ['dashboard', 'enable'], { ...dashboardDouble({ ...result, contentId: null }), PRUMO_LANG: lang }, f.project)
     assert.doesNotMatch(unknown.output, /differs from dashboard|difere.*dashboard/)
   }
+})
+
+test('instalação repetida explica a configuração local que mantém o Claude pendente', t => {
+  const f = detectedClaude(t, 'prumo-activation-')
+  mkdirSync(join(f.project, '.claude'))
+  const file = join(f.project, '.claude/settings.json')
+  writeFileSync(file, '{"outputStyle":"custom"}')
+  const update = updateDouble(), dashboard = dashboardDouble({ disabled: true, process: 'stopped' })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = runCli(f.home, ['install', '--claude'], { ...update, ...dashboard, NODE_OPTIONS: update.NODE_OPTIONS + ' ' + dashboard.NODE_OPTIONS }, f.project)
+    assert.equal(result.status, 2, result.output)
+    assert.match(result.stderr, /pending activation.*Local outputStyle overrides/)
+    assert.doesNotMatch(result.output, /installed successfully/)
+    assert.equal(readFileSync(file, 'utf8'), '{"outputStyle":"custom"}')
+  }
+})
+
+test('update encaminha a CLI global incompleta para reparo quando o ambiente já está atualizado', t => {
+  const f = detectedClaude(t, 'prumo-global-content-')
+  installHarness(f, 'claude')
+  disableDashboard(f.home)
+  const modules = join(f.home, 'npm-global', 'node_modules')
+  const target = join(modules, '@henri-ralmeida', 'prumo')
+  mkdirSync(target, { recursive: true })
+  writeFileSync(join(target, 'package.json'), JSON.stringify({ name: '@henri-ralmeida/prumo', version: packageVersion }))
+  const preload = join(f.home, 'npm.mjs')
+  writeFileSync(preload, `
+    import childProcess from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    import { EventEmitter } from 'node:events'
+    childProcess.spawnSync = (_command, args) => {
+      if (args.includes('root')) return { status: 0, stdout: ${JSON.stringify(modules)} }
+      if (args.includes('view')) return { status: 0, stdout: ${JSON.stringify(JSON.stringify(packageVersion))} }
+      throw Error('Consulta inesperada')
+    }
+    childProcess.spawn = (_command, args) => {
+      if (!args.includes('_update')) throw Error('Comando inesperado')
+      console.log('Reparo iniciado')
+      const child = new EventEmitter()
+      queueMicrotask(() => child.emit('close', 0, null))
+      return child
+    }
+    syncBuiltinESMExports()
+  `)
+  const result = runCli(f.home, ['update'], { NODE_OPTIONS: '--import=' + pathToFileURL(preload).href }, f.project)
+  assert.equal(result.status, 0, result.output)
+  assert.match(result.stdout, /Reparo iniciado/)
+  assert.doesNotMatch(result.stdout, /already up to date/)
 })

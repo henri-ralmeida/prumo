@@ -1829,15 +1829,15 @@ function actionForTask(state, task, slots) {
   }
   if (!['ready_for_discussion', 'ready_to_plan', 'ready'].includes(task.effective)) return ''
   if (task.effective === 'ready_for_discussion')
-    return state.plan.planningMode === 'phase' ? tr('ask user to begin discussion for {0}', task.phase) :
+    return state.plan.planningMode === 'phase' && !task.individualPlanning ? tr('ask user to begin discussion for {0}', task.phase) :
       `begin-discussion ${task.id}; ${tr('ask user')}`
   const due = overdueQuestions(state, task.id, task.phase)
   if (task.effective === 'ready_to_plan') {
-    const command = state.plan.planningMode === 'phase' ? `plan-phase ${task.phase} --agent <planner>` : `plan-task ${task.id} --agent <planner>`
+    const command = state.plan.planningMode === 'phase' && !task.individualPlanning ? `plan-phase ${task.phase} --agent <planner>` : `plan-task ${task.id} --agent <planner>`
     return `${command}${due.length ? `; ${tr('resolve due questions {0} in the plan decisions', due.map(item => item.ref).join(', '))}` : ''}`
   }
   if (due.length) {
-    const command = state.plan.planningMode === 'phase' ? `begin-phase-discussion ${task.phase}` : `begin-discussion ${task.id}`
+    const command = state.plan.planningMode === 'phase' && !task.individualPlanning ? `begin-phase-discussion ${task.phase}` : `begin-discussion ${task.id}`
     return `${command}; ${tr('resolve due questions {0} before dispatch', due.map(item => item.ref).join(', '))}`
   }
   const authorization = taskAuthorization(task)
@@ -3129,7 +3129,7 @@ const commands = {
     const workers = Object.entries(state.phaseWorkflows ?? {}).filter(([id]) => !phaseId || id === phaseId).flatMap(([id, phase]) => (phase[`${args.role}Attempts`] ?? []).filter(round => round.n === attemptNumber && (Object.hasOwn(round.workers ?? {}, task.id) || !round.workers && round.targets?.includes(task.id))).map(round => ({ phase: id, worker: round.workers?.[task.id] ?? round })))
     if (!owner && workers.length > 1) die('More than one recorded phase worker matches; select --phase explicitly')
     const target = args.phase === undefined ? owner ?? workers[0]?.worker : workers[0]?.worker
-    if (!target || args.role === 'review' && !target.reviewStartedAt) die('No recorded attempt/worker for the selected role')
+    if (!target || args.role === 'review' && !target.reviewStartedAt || args.role === 'execution' && target.kind === 'review-only') die('No recorded attempt/worker for the selected role')
     const counts = {}
     for (const key of ['tokens', 'tools']) if (args[key] !== undefined) {
       const value = Number(args[key])
@@ -4800,7 +4800,7 @@ const commands = {
     const cap = task.maxAttempts ?? MAX_ATTEMPTS_SOFT
     if (task.attempts.length >= cap && !args.force) die(`${id} already has ${task.attempts.length} attempts (cap ${cap}) — escalate instead, or --force`)
     const attempt = task.attempts.at(-1)
-    if (!attempt || attempt.endedAt || attempt.result || attempt.agent !== task.agent)
+    if (!attempt || attempt.endedAt || attempt.result || (attempt.kind === 'review-only' ? attempt.agent !== null : attempt.agent !== task.agent))
       die(tr('{0} has no matching open execution attempt', id))
     const skipped = currentPlanningSkip(state, task)
     const reuse = Boolean(skipped || task.planningRequired && Number.isSafeInteger(task.taskPlan?.attempt) && hasCurrentTaskScope(state, task))
@@ -4835,7 +4835,7 @@ const commands = {
     assertCurrentTaskScope(state, task); assertCurrentExecutionInputs(state, task)
     assertAvailable(state, task, 'reviewing', reviewer)
     const attempt = task.attempts.at(-1)
-    if (!attempt || attempt.endedAt || attempt.result || attempt.agent !== task.agent)
+    if (!attempt || attempt.endedAt || attempt.result || (attempt.kind === 'review-only' ? attempt.agent !== null : attempt.agent !== task.agent))
       die(tr('{0} has no matching open execution attempt', id))
     const delivery = checkDelivery(state, task, state.plan.cwd), baseline = attempt.reviewDelivery
     if (baseline && (baseline.contentFingerprint ? baseline.contentFingerprint !== delivery.contentFingerprint : baseline.fingerprint !== delivery.fingerprint))
@@ -4847,6 +4847,7 @@ const commands = {
       result: 'superseded', decision, ...(attempt.reviewProgress ? { progress: structuredClone(attempt.reviewProgress) } : {}) })
     stopOpenActivity(attempt, decision.at)
     attempt.reviewRound = previousRound + 1; attempt.reviewRoundStartedAt = decision.at
+    attempt.reviewStartedAt = decision.at
     task.reviewer = reviewer; attempt.reviewer = reviewer
     reviewProgressRecord(state, task, reviewer, reviewDenominator(task), delivery)
     recordManualConfirmation(attempt, 'review', confirmation)
@@ -5095,6 +5096,7 @@ const commands = {
     if (scope === 'phase' && !['discussion', 'planning'].includes(role)) die(tr('phase activity supports discussion or planning only'))
     const state = loadState(name)
     const target = scope === 'phase' ? getPhase(state, id) : getTask(state, id)
+    if (role === 'execution' && currentStageSkip(state, target, role)) die(tr('Execution is dispensed for {0}; follow the remaining review stage', id))
     const worker = phaseActivityWorker(state, id, scope, role, agent)
     const expectedState = { discussion: 'discussing', planning: 'planning', execution: 'running', review: 'reviewing' }[role]
     if (!worker && target.state !== expectedState) die(tr('{0} must be {1} to start {2} activity', id, expectedState, role))
@@ -5170,7 +5172,7 @@ const commands = {
     if (args['confirmed-by-user'] !== true) die(tr('audit-skip requires --confirmed-by-user'))
     const reason = typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : die(tr('audit-skip requires --reason <text>'))
     state.securityAudit = auditAction(() => skipAudit(state, reason, new Date().toISOString()))
-    const declined = state.securityAudit.correctionDecision?.choice === 'no-corrections'
+    const declined = state.securityAudit.state === 'done'
     saveState(name, state); emit(name, 'security_audit_skipped', null, { reason, ...(declined ? { decision: state.securityAudit.correctionDecision } : {}) })
     log('[prumo] ' + tr(declined ? 'security audit completed without correction tasks: {0}' : 'security audit skipped: {0}', reason))
   },

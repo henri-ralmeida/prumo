@@ -64,7 +64,7 @@ export function recordedAgentTiming(state, events = [], now = Date.now(), histor
     }
     if (task.discovery && !task.discussionAttempts?.length) roles.discussion.partial = true
     ;(task.attempts ?? []).forEach((round, index, rounds) => {
-      visit(round, 'execution', index === rounds.length - 1 && inRole('running'), id, round.agent)
+      if (round.kind !== 'review-only') visit(round, 'execution', index === rounds.length - 1 && inRole('running'), id, round.agent)
       const reviews = round.reviewHistory?.length ? [...round.reviewHistory, { ...round, reviewHistory: undefined }] : [round]
       reviews.forEach((review, reviewIndex) => {
         const receiptEnd = (task.validations ?? []).findLast(receipt => receipt.by === 'review' && receipt.attempt === (round.n ?? index + 1) && (!review.reviewer || receipt.agent === review.reviewer))?.at

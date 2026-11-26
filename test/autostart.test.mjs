@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const service = fileURLToPath(new URL('../scripts/dashboard-service.mjs', import.meta.url))
+import { stopRequestedSince } from '../scripts/dashboard-supervisor.mjs'
 import * as autostart from '../lib/autostart.mjs'
 import { legacyAbsentApi } from './fixtures/legacy-absent.mjs'
 
@@ -216,6 +217,7 @@ for (const outcome of ['stopped', 'unverified', 'kill-failed', 'still-running'])
     const result = await stopDashboardForUpdate(f.options)
     assert.equal(result.ok, outcome === 'stopped')
     assert.deepEqual(killed, outcome === 'unverified' ? [] : [777])
+    assert.equal(stopRequestedSince(f.home, 0), result.ok, 'Somente uma parada realizada deve impedir a recuperação posterior')
     assert.deepEqual(preference(f.home), before)
     assert.deepEqual(f.calls, [], 'parar para atualizar nao altera o registro de login')
   })
@@ -1233,4 +1235,16 @@ test('Linux keeps the persisted systemd or XDG mechanism when detection changes'
   assert.deepEqual(killed, [6789])
   assert.equal(xdg.calls.filter(([file, args]) => file === 'systemctl' && args[1] === 'show-environment').length, 1)
   assert.equal(existsSync(join(xdg.home, '.config', 'systemd', 'user', 'prumo-dashboard.service')), false)
+})
+
+for (const outcome of ['stopped', 'unknown', 'still-running', 'kill-failed']) test('desativação sem tarefa de logon verifica o processo: ' + outcome, async t => {
+  let running = true
+  const f = fixture(t, 'win32', {
+    fetch: async () => { if (!running) throw Error('stopped'); return { ok: true, json: async () => ({ product: 'prumo', mode: 'global', readOnly: true, pid: 777 }) } },
+    readProcessCommand: () => outcome === 'unknown' ? [] : [f.node, f.script, '--global', '--port', '4949'],
+    kill: pid => { assert.equal(pid, 777); if (outcome === 'kill-failed') throw Error('denied'); running = outcome === 'still-running' },
+  })
+  const result = await disableDashboard(f.options)
+  assert.equal(result.ok, outcome === 'stopped')
+  assert.equal(result.process, running ? 'running' : 'stopped')
 })

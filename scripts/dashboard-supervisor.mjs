@@ -21,7 +21,9 @@ export function dashboardDisabled(home) {
 
 // disable, restart e update gravam o pedido antes de encerrar o processo; um pedido posterior ao início do filho é parada intencional.
 export function stopRequestedSince(home, since) {
-  return readDashboardEvents({ home, limit: 50 }).some(event => STOP_REQUESTS.has(event.event) && Date.parse(event.at) >= since)
+  const events = readDashboardEvents({ home, limit: 50 })
+  const cancelled = new Set(events.filter(event => event.event === 'stop-cancelled').map(event => event.requestId))
+  return events.some(event => STOP_REQUESTS.has(event.event) && Date.parse(event.at) >= since && !cancelled.has(event.requestId))
 }
 
 export function dashboardPortServed(port) {

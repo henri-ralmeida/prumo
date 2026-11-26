@@ -244,55 +244,45 @@ Validation-only changes can still use `refresh-contract` and fresh review in the
   the new planning requirement. Installation never resets a run.
 - `sync-plan` preserves `done` and `skipped` contracts as history. Their old prose does not block synchronization or retry of other tasks. Do not relabel completed functional work as inspection. New and nonterminal tasks still need valid contracts; graph structure is checked for every task.
 
-### Renumerar tarefas preservando a entrega aprovada
+### Renumbering tasks while preserving approved work
 
-Para reorganizar fases com histórico, informe **todas as fases atuais** na ordem desejada.
-O comando renumera as fases conforme essa ordem, preserva tarefas, histórico e aprovações,
-e recusa a mudança enquanto houver trabalho aberto ou dependências incompatíveis.
-Confira o mapa antes de aplicar a escolha confirmada pelo usuário:
+To reorder phases with recorded history, list every current phase in the desired order.
+Preview the mapping and check it with the user. Existing tasks, dependencies and approvals
+remain attached to their deliveries. Open work or incompatible dependencies block the change.
 
 ```sh
 node $ENGINE reorder-phases --order F1,F3,F2 --dry-run --run <run-name>
 node $ENGINE reorder-phases --order F1,F3,F2 --confirmed-by-user --run <run-name>
 ```
 
-O estado, o plano e os eventos anteriores ficam no backup informado pelo comando. Uma prévia
-não grava dados. Se a preparação for interrompida, repita o mesmo comando confirmado para retomá-la.
-
-Use `renumber-tasks` quando a mudança for apenas de identificação: o conteúdo das tarefas,
-as fases, as dependências e os aceites existentes devem continuar representando as mesmas entregas.
-O mapa aceita trocas e ciclos, mas recusa identificadores repetidos, colisões e números reservados
-por tarefas removidas, para não misturar históricos.
+Use `renumber-tasks` when only identifiers change. Swaps and cycles are supported.
+Repeated identifiers, collisions and identifiers reserved by removed tasks are refused.
 
 ```sh
 node $ENGINE renumber-tasks --map T14=T16,T15=T17,T16=T14,T17=T15 --dry-run --run <run-name>
 node $ENGINE renumber-tasks --map T14=T16,T15=T17,T16=T14,T17=T15 --confirmed-by-user --run <run-name>
 ```
 
-Confira a prévia com `--dry-run` antes de aplicar o mapa autorizado pelo usuário com
-`--confirmed-by-user`. A prévia não altera tarefas, planos, eventos nem backups. O plano de origem
-precisa estar sincronizado para as tarefas ainda não encerradas. Diferenças de contrato em tarefas
-`done` ou `skipped` permanecem históricas e não impedem a renumeração; não apague campos da fonte
-para contorná-las. Tarefas ausentes e diferenças atuais continuam bloqueando, com os identificadores
-e campos que precisam ser conferidos por `sync-plan --dry-run`.
+A preview writes no tasks, plans, events or backups. It exits with a nonzero status when
+execution is blocked. The source must match every unfinished task. Historical contract
+differences for done or skipped tasks are preserved. Keep those fields in the source.
+Missing tasks or current differences still block renumbering. Use `sync-plan --dry-run`
+to see the affected identifiers and fields.
 
-A prévia mostra o mapa e os bloqueios encontrados, com saída diferente de zero quando a aplicação
-não é permitida. Execução, revisão, discussão, planejamento ou a última tentativa aberta de uma
-tarefa não encerrada continuam bloqueando. Tentativas anteriores e tentativas legadas de tarefas
-`done` ou `skipped` não representam trabalho ativo. Pausar com `pause-run` não encerra trabalho;
-aguarde seu encerramento antes de renumerar.
+Open execution, review, discussion, planning or the latest open attempt on an unfinished
+task blocks renumbering. Earlier attempts and legacy attempts on terminal tasks are
+historical. Pausing a run does not close its work.
 
-Use `migrate --check` para identificar tentativas legadas sem encerramento. O `migrate` explícito
-preserva backup e registra auditoria ao fechá-las usando o próximo início ou evento de encerramento
-comprovado. Sem evidência, mantém o registro sem inventar datas. Consultas e a renumeração não
-executam esse reparo implicitamente.
+Use `migrate --check` to identify legacy attempts missing closure. Explicit migration
+backs up the state and records an audit entry when the next attempt or a closing event
+provides evidence of closure. Without evidence, it leaves the timestamp unchanged.
+Reading or renumbering a run does not implicitly repair those records.
 
-Ao aplicar, o comando preserva cópias do estado, plano e eventos anteriores em
-`task-id-backups/<identificador>/`. Prepara um novo plano versionado e um novo log de eventos;
-ambos passam a ser usados na troca atômica do estado. Os arquivos originais permanecem preservados.
-Somente referências e vínculos correspondentes à renumeração são atualizados: tentativas,
-resultados, aprovações e decisões de planejamento continuam associados à mesma entrega.
-O painel mantém a identificação anterior na dica da tarefa para facilitar a conferência.
+Activation saves the previous state, source plan and events in
+`task-id-backups/<identifier>/`. The new versioned plan and event log become active together
+when the state is replaced. Original files remain available. Only the affected references
+and bindings change. Attempts, results, approvals and planning decisions stay attached to the
+same delivery. The task tooltip shows its former identifier.
 
 Run the write command on its own, with enough time for the complete run. A preview reports
 `dryRun: true, applied: false`; only a completed activation reports `applied: true`, `backup` and
@@ -303,14 +293,7 @@ backup only while the original state, source plan and events still match; otherw
 uses the current state and preserves the old backup. If activation already completed before the
 interruption, the next matching application reports `alreadyApplied: true` without applying it again.
 
-Execute o comando de escrita isoladamente, com tempo suficiente para processar a execução inteira.
-A prévia informa `dryRun: true, applied: false`; somente a ativação concluída informa `applied: true`,
-`backup` e `source`. `taskChanges` mostra os IDs e títulos reais; repetir uma troca pode invertê-la,
-portanto confira uma nova prévia antes de repetir um mapa intencionalmente. O campo `interrupted`
-identifica uma preparação interrompida: ela é retomada no mesmo backup somente se estado, plano e
-eventos originais ainda conferirem. Se mudaram, a preparação usa o estado atual e preserva o backup
-anterior. Se a ativação já terminou, a próxima aplicação correspondente informa `alreadyApplied: true`
-sem repetir a troca. Não interprete um timeout do shell como confirmação de gravação.
+A shell timeout does not confirm that activation completed.
 
 Lightweight records (`note`, `progress`, `activity-start`, `activity-stop`) wait up to 30 seconds for
 a concurrent writer. A live owner remains protected regardless of lock age. A missing or unreadable
@@ -319,16 +302,7 @@ The complete lock directory is detached before cleanup and before command metric
 partially failed cleanup cannot leave an active lock without its metadata. Metadata is written before
 entering the protected command; the short acquisition interval does not authorize another writer.
 
-Registros leves (`note`, `progress`, `activity-start`, `activity-stop`) aguardam até 30 segundos por
-uma escrita concorrente. Donos vivos continuam protegidos independentemente da idade da trava.
-Se os metadados estiverem ausentes ou ilegíveis, a mensagem informa a idade e a impossibilidade de
-verificar o PID; a idade, sozinha, não autoriza apagar a trava. O diretório inteiro é retirado do nome
-ativo antes da limpeza e das métricas, evitando que uma remoção parcial deixe uma trava sem dono.
-Os metadados são gravados antes de entrar no comando protegido; o intervalo curto de aquisição não
-autoriza outro gravador. Aguarde o processo em execução; não apague a trava manualmente.
-
-Confira `status` após a mudança. Atualize manualmente os títulos dos itens espelhados em serviços
-externos, quando necessário: a renumeração local não altera esses serviços.
+Wait for the current writer and preserve the lock. Check `status` after the change. Update titles in external services separately when necessary.
 
 ### Appending a phase to the plan
 
@@ -340,8 +314,14 @@ planning, authorization, execution and review gates.
 
 A user-cancelled task should be recorded with `skip <task> --reason "<user decision>"`. It no longer requires phase contract acceptance. An open phase discussion with no active targets closes as superseded, retaining its history; remaining targets keep their controls. Do not edit state or invent a contract acceptance to clear a cancelled task. This transition applies when `skip` is executed; it does not silently rewrite already-recorded runs.
 
-## Reordenação de fases sem inferir dependências
+## Reordering phases without inferring dependencies
 
-Para trocar fases ainda não executadas, altere a ordem de `phases` no plano candidato e ajuste explicitamente os `deps` que precisam mudar. Execute `sync-plan --plan <candidato> --dry-run`. A prévia mostra a ordem resultante e recusa relações que apontem para uma fase posterior, listando tarefa e dependência. Nenhuma relação é reconectada automaticamente. A liberação de tarefas continua seguindo `deps`, não a posição visual da fase.
+For phases that have not run, change the order of `phases` in the proposed plan and explicitly
+edit the dependencies that need to change. Run `sync-plan --plan <candidate> --dry-run`.
+The preview shows the resulting order and identifies dependencies on later phases. Task
+availability still follows `deps`. Reordering does not reconnect dependencies.
 
-A reordenação recusa fases movidas com tentativas ou tarefas encerradas, preservando o trabalho histórico. Discussões e planejamentos já registrados seguem a análise habitual de invalidação da sincronização; confira a prévia e use `--confirm-invalidation` somente para o impacto autorizado. A aplicação usa o fluxo normal de backup, confirmação e histórico de `sync-plan`.
+Moving a phase with attempts or terminal tasks is refused to preserve historical work.
+Inspect the preview for any invalidated discussion or planning. Use `--confirm-invalidation`
+only for an approved impact. Applying the change uses the usual sync-plan backup, confirmation
+and history.

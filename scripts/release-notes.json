@@ -2,6 +2,17 @@
   "2.12.1": {
     "en": [
       {
+        "title": "Fixed — Dashboard, review and local installation",
+        "items": [
+          "Keep task cards and event history on the selected workspace and run. Show current review status, dispensed stages and user-accepted dependencies even when history is incomplete",
+          "Preserve review rounds and activity times when changing reviewers. Attribute time and usage only to roles that actually worked, and suggest the applicable individual planning command",
+          "Show the latest applicable review and user completion decision in the audit brief. Preserve correction tasks already created from a finished audit",
+          "Keep recovery available after refused dashboard stops, repair incomplete global installations, and report unresolved activation and instruction conflicts",
+          "Honor dashboard language overrides, recognize the documented Kiro installation command, and identify Windows workspaces consistently regardless of path capitalization",
+          "Preserve business text during renumbering, recognize numeric C# formats with a culture provider, distinguish coverage paths with shared suffixes, and clarify task waiver and recovery instructions"
+        ]
+      },
+      {
         "title": "Improved — Security audits and workflow clarity",
         "items": [
           "Show the Ethical hacker beside the Orchestrator with its audit status, an accessible explanation and a dedicated entity in the guide",
