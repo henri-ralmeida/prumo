@@ -111,6 +111,16 @@ test('o estado do dashboard acompanha a revisão quando a execução foi dispens
   const state = await (await request('/api/state')).json()
   assert.equal(state.derived.T1.effective, 'ready_for_review')
   assert.deepEqual(state.derived.T1.currentStageSkips.at(-1).stages, ['execution'])
+  const waiver = spawnSync(process.execPath, [engineScript, 'skip-review', 'T1', '--reason', 'Aceite explícito',
+    '--confirmed-by-user', '--run', f.run], { env, cwd: f.root, encoding: 'utf8', windowsHide: true })
+  assert.equal(waiver.status, 0, waiver.stderr)
+  const snapshot = JSON.parse(readFileSync(f.statePath, 'utf8'))
+  snapshot.plan.planningMode = 'phase'
+  Object.assign(snapshot.tasks.T2, { phase: 'F1', deps: ['T1'], planningRequired: true,
+    taskPlan: { phaseId: 'F1', unresolvedInputs: [{ task: 'T1' }] } })
+  writeFileSync(f.statePath, JSON.stringify(snapshot))
+  const accepted = await (await request('/api/state')).json()
+  assert.equal(accepted.derived.T2.inputStatus, 'user_accepted_input')
 })
 
 test('API distingue agentes ativos, alvos em fila e entregas que aguardam fechamento da fase', { timeout: 60000 }, async t => {
