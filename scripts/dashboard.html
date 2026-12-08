@@ -262,7 +262,6 @@ SOFTWARE. -->
   #splitCount { margin-inline-end: auto; }
   #splitPanes { display: grid; grid-template-columns: repeat(var(--split-count, 2), minmax(320px, 1fr)); grid-template-rows: minmax(0, 1fr); overflow-x: auto; gap: 1px; background: var(--faint); }
   #splitPanes iframe { min-width: 0; width: 100%; height: 100%; border: 0; }
-  .security-select { display: flex; align-items: center; gap: .5rem; margin-block: .6rem; cursor: pointer; }
   #securityPrompt { display: block; width: 100%; margin-block: .5rem; color: inherit; background: var(--card); border: 1px solid var(--faint); padding: .6rem; resize: vertical; }
   .security-board-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 30px; }
   .security-board-heading h2 { margin: 0 0 8px; font: 700 26px/1.2 var(--font-display); text-transform: capitalize; }
@@ -327,7 +326,7 @@ SOFTWARE. -->
   /* Gravidade: orquestrador no topo, com planejador, executor e revisor suspensos. Cada papel usa sua cor (--role) e, quando ativo, uma barra de 2px cujo brilho percorre a borda inferior. Papéis inativos permanecem grafite. */
   .role { --role: var(--accent); --role-bg: #211a0e; --role-line: #6a5222; --role-track: #2e2413;
           position: absolute; width: 220px; height: 60px; padding: 9px 12px; border-radius: 12px;
-          display: flex; align-items: center; gap: 11px; overflow: hidden;
+          display: flex; align-items: center; gap: 11px; overflow: hidden; font: inherit;
           background: var(--card); border: 1px solid var(--line);
           transition: border-color .3s var(--ease), background-color .3s var(--ease), box-shadow .3s var(--ease); }
   #hub .role[role="button"] { cursor: pointer; }
@@ -367,8 +366,9 @@ SOFTWARE. -->
   #qaReviewContent > strong, #qaReviewContent h3 { color: var(--qa-accent); }
   #qaReviewContent > p { margin-top: 10px; }
   #qaReviewContent h3 { margin: 20px 0 10px; font: 650 15px/1.2 var(--font-display); }
-  .qa-finding { --finding-color: var(--qa-accent); --finding-bg: #271623; margin-block: 8px; }
+  .qa-finding { --finding-color: var(--qa-accent); --finding-bg: #271623; }
   .security-finding { --finding-color: #6ed3b1; --finding-bg: #10221d; }
+  .finding-card-grid { display: grid; gap: 12px; }
   .finding-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--card); overflow-wrap: anywhere; }
   .finding-card:has(input[type="checkbox"]) { cursor: pointer; }
   .finding-card:has(input[type="checkbox"]):hover { border-color: var(--finding-color); }
@@ -377,10 +377,11 @@ SOFTWARE. -->
   .finding-card .security-card-heading { margin-bottom: 6px; font-family: var(--font-mono); }
   .finding-card .security-card-heading b { color: var(--text); font-size: 13px; }
   .finding-card .finding-title { margin: 0 0 4px; font: 600 15px/1.2 var(--font-display); }
-  .qa-finding label { display: flex; gap: 8px; align-items: start; cursor: pointer; }
-  .qa-finding dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 10px 0 0; }
-  .qa-finding dt { color: var(--dim); }
-  .qa-finding dd { margin: 0; white-space: pre-wrap; }
+  .finding-select { display: flex; align-items: start; gap: 8px; margin: 8px 0; cursor: pointer; }
+  .finding-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px;
+                     margin: 10px 0 0; font: 12px/1.6 var(--font-mono); }
+  .finding-card dt { color: var(--dim); margin: 0; }
+  .finding-card dd { margin: 0; white-space: pre-wrap; }
   .qa-result { margin-block: 8px; }
   .qa-result p { white-space: pre-wrap; overflow-wrap: anywhere; }
   #qaPromptSection { display: grid; gap: 8px; margin-top: 20px; }
@@ -484,6 +485,7 @@ SOFTWARE. -->
   #hub.compact .role .os { font-size: 9.5px; }
   @media (max-width: 460px) {
     #hub.compact :is(.ric, .obeat, .rn) { display: none; }
+    #hub.compact .role.findings-ready .obeat { display: block; width: 10px; height: 10px; }
     #hub.compact .role { padding-inline: 5px; }
     #hub.compact .role .oh { overflow-wrap: anywhere; }
   }
@@ -683,7 +685,12 @@ SOFTWARE. -->
     transition: background-color .3s var(--ease);
   }
   .role .obeat { color: var(--waiting); }
-  .role.live .obeat { color: var(--role); }
+  .role:is(.live, .findings-ready) .obeat { color: var(--role); }
+  .role.findings-ready .obeat::before { transition: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .role.findings-ready .obeat::before { animation: findings-ready-dot 2.2s ease-in-out infinite; }
+  }
+  @keyframes findings-ready-dot { 50% { opacity: .45; } }
   .orch .hb { color: var(--waiting); }
   .orch.live .hb { color: var(--accent); }
   .orch.complete .hb { color: var(--done); background: transparent; }
@@ -1397,7 +1404,7 @@ SOFTWARE. -->
         <path class="s-flow" data-compact-role="exec" style="--connection-color:var(--running)" d="M300 56V78"/>
         <path class="s-flow" data-compact-role="rev" style="--connection-color:var(--review)" d="M300 56V67H500V78"/>
       </svg>
-      <div id="orchNode" class="role" role="button" tabindex="0" onclick="openOrchestrator()" onkeydown="orchestratorKey(event)" aria-haspopup="dialog" aria-controls="orchestratorDialog" data-prumo-guide-anchor="role-orchestrator"><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="7" r="4"/><path d="M15 11v5M6 24v-4h18v4M15 16v8"/><circle class="f" cx="6" cy="26" r="2"/><circle class="f" cx="15" cy="26" r="2"/><circle class="f" cx="24" cy="26" r="2"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" id="orchSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
+      <div id="orchNode" class="role" role="button" tabindex="0" onclick="openOrchestrator()" onkeydown="orchestratorKey(event)" aria-haspopup="dialog" aria-controls="orchestratorDialog" data-prumo-guide-anchor="role-orchestrator"><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 4 26 24H4Z"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" id="orchSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
       <div id="securityNode" class="role" role="button" tabindex="0" onclick="openSecurity()" onkeydown="securityKey(event)" aria-haspopup="dialog" aria-controls="securityDialog" data-prumo-guide-anchor="role-security"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" id="securitySub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
       <button id="qaNode" type="button" class="role" aria-haspopup="dialog" aria-controls="qaDialog" onclick="openQaReview()"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12l1.5 1.5L12 11m2 2h3M8 17l1.5 1.5L12 16m2 2h3"/></svg><span class="rt"><span class="oh" data-i18n="Spec QA">Spec QA</span><span class="os" id="qaSub">idle</span></span><span class="obeat"></span><i class="obar"></i></button>
       <div id="planNode" class="role" data-prumo-guide-anchor="role-planner"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h6"/><circle cx="18" cy="17" r="3"/></svg><span class="rt"><span class="oh"><span data-i18n="planner">planner</span></span><span class="os" id="planSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
@@ -1513,7 +1520,7 @@ SOFTWARE. -->
     <p data-i18n="Approve the plan. Follow the work. Verify the result.">Approve the plan. Follow the work. Verify the result.</p>
     <div class="guide-purpose"><p data-i18n="Dependencies tell each agent what can start.">Dependencies tell each agent what can start.</p><p data-i18n="Independent review protects the completion gate.">Independent review protects the completion gate.</p><p data-i18n="The dashboard makes progress and measured gains visible.">The dashboard makes progress and measured gains visible.</p></div>
   </section>
-  <section id="guideMockRoles" class="guide-entities" hidden><svg class="guide-role-connections" viewBox="0 0 732 38" preserveAspectRatio="none" aria-hidden="true"><path style="stroke:var(--faint)" d="M366 0V19"/><path style="stroke:#241d3d" d="M366 19H110V38"/><path class="s-flow" data-role="plan" style="stroke:var(--planning)" d="M366 0V19H110V38"/><path style="stroke:#34200f" d="M366 19V38"/><path class="s-flow" data-role="exec" style="stroke:var(--running)" d="M366 0V19V38"/><path style="stroke:#12293a" d="M366 19H622V38"/><path class="s-flow" data-role="rev" style="stroke:var(--review)" d="M366 0V19H622V38"/></svg><svg class="guide-qa-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg><svg class="guide-security-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg><button type="button" class="role guide-role role-orchestrator live" data-guide-role="orchestrator" aria-pressed="false"><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="7" r="4"/><path d="M15 11v5M6 24v-4h18v4M15 16v8"/><circle class="f" cx="6" cy="26" r="2"/><circle class="f" cx="15" cy="26" r="2"/><circle class="f" cx="24" cy="26" r="2"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" data-i18n="Coordinates the approved plan">Coordinates the approved plan</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-qa" data-guide-role="qa" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12l1.5 1.5L12 11m2 2h3M8 17l1.5 1.5L12 16m2 2h3"/></svg><span class="rt"><span class="oh" data-i18n="Spec QA">Spec QA</span><span class="os" data-i18n="checking business flows">checking business flows</span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-security" data-guide-role="security" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" data-i18n="Auditing locally">Auditing locally</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-planner live" data-guide-role="planner" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h6"/><circle cx="18" cy="17" r="3"/></svg><span class="rt"><span class="oh"><span data-i18n="planner">planner</span></span><span class="os" data-i18n="Turns scope into tasks">Turns scope into tasks</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-executor live" data-guide-role="executor" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span class="rt"><span class="oh"><span data-i18n="executor">executor</span><b class="rn"></b></span><span class="os" data-i18n="Implements and records evidence">Implements and records evidence</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-reviewer live" data-guide-role="reviewer" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M7.5 10.5l2 2 3.5-4M15.5 15.5L20 20"/></svg><span class="rt"><span class="oh"><span data-i18n="reviewer">reviewer</span></span><span class="os" data-i18n="Verifies independently">Verifies independently</span></span></span><span class="obeat"></span><i class="obar"></i></button></section>
+  <section id="guideMockRoles" class="guide-entities" hidden><svg class="guide-role-connections" viewBox="0 0 732 38" preserveAspectRatio="none" aria-hidden="true"><path style="stroke:var(--faint)" d="M366 0V19"/><path style="stroke:#241d3d" d="M366 19H110V38"/><path class="s-flow" data-role="plan" style="stroke:var(--planning)" d="M366 0V19H110V38"/><path style="stroke:#34200f" d="M366 19V38"/><path class="s-flow" data-role="exec" style="stroke:var(--running)" d="M366 0V19V38"/><path style="stroke:#12293a" d="M366 19H622V38"/><path class="s-flow" data-role="rev" style="stroke:var(--review)" d="M366 0V19H622V38"/></svg><svg class="guide-qa-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg><svg class="guide-security-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg><button type="button" class="role guide-role role-orchestrator live" data-guide-role="orchestrator" aria-pressed="false"><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 4 26 24H4Z"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" data-i18n="Coordinates the approved plan">Coordinates the approved plan</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-qa" data-guide-role="qa" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12l1.5 1.5L12 11m2 2h3M8 17l1.5 1.5L12 16m2 2h3"/></svg><span class="rt"><span class="oh" data-i18n="Spec QA">Spec QA</span><span class="os" data-i18n="checking business flows">checking business flows</span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-security" data-guide-role="security" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" data-i18n="Auditing locally">Auditing locally</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-planner live" data-guide-role="planner" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h6"/><circle cx="18" cy="17" r="3"/></svg><span class="rt"><span class="oh"><span data-i18n="planner">planner</span></span><span class="os" data-i18n="Turns scope into tasks">Turns scope into tasks</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-executor live" data-guide-role="executor" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span class="rt"><span class="oh"><span data-i18n="executor">executor</span><b class="rn"></b></span><span class="os" data-i18n="Implements and records evidence">Implements and records evidence</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-reviewer live" data-guide-role="reviewer" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M7.5 10.5l2 2 3.5-4M15.5 15.5L20 20"/></svg><span class="rt"><span class="oh"><span data-i18n="reviewer">reviewer</span></span><span class="os" data-i18n="Verifies independently">Verifies independently</span></span></span><span class="obeat"></span><i class="obar"></i></button></section>
   <section id="guideExamplePanel" class="guide-preview" hidden><p class="guide-loading" role="status" hidden></p><iframe id="guideBoardFrame" title="Practice dashboard" data-i18n-title="Practice dashboard"></iframe><iframe id="guideSecurityFrame" title="Practice security audit" data-i18n-title="Practice security audit" hidden></iframe></section>
   <section id="guideGainPanel" class="guide-preview" hidden><p class="guide-loading" role="status" hidden></p><iframe id="guideResultsFrame" title="Practice results" data-i18n-title="Practice results"></iframe></section>
   <section id="guideCommandPanel" class="guide-harnesses" hidden>
@@ -2276,7 +2283,7 @@ function renderSecurityAuditCards(view, tr, esc, locale, selection) {
     return `<article class="security-card security-finding finding-card" data-audit-finding="${esc(finding.id)}">
       <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
       <h4 class="finding-title">${esc(finding.title)}</h4><p class="security-resolution">${esc(resolution)}</p>
-      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="security-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(tr('Include finding {0} in the prompt', finding.id))}</label>` : ''}
+      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(tr('Include finding {0} in the prompt', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}
       ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}
@@ -2284,7 +2291,7 @@ function renderSecurityAuditCards(view, tr, esc, locale, selection) {
   }
   const findingCards = findings.map(finding => findingCard(finding, false)).join('') + previous.map(finding => findingCard(finding, true)).join('')
   return `<section class="security-card-section"><h3>${esc(tr('Audit attempts'))}</h3>${attempts.length ? `<div class="security-card-grid">${attemptCards}</div>` : `<p class="security-empty">${esc(tr('Not recorded'))}</p>`}</section>
-    <section class="security-card-section"><h3>${esc(tr('Recorded findings'))}</h3>${findingCards ? `<div class="security-card-grid">${findingCards}</div>` : `<p class="security-empty">${esc(tr(view.state === 'running' ? empty : 'No findings recorded.'))}</p>`}</section>`
+    <section class="security-card-section"><h3>${esc(tr('Recorded findings'))}</h3>${findingCards ? `<div class="security-card-grid finding-card-grid">${findingCards}</div>` : `<p class="security-empty">${esc(tr(view.state === 'running' ? empty : 'No findings recorded.'))}</p>`}</section>`
 }
 /*PRUMO_GAIN_HELPERS_END*/
 const defaultLanguage = /*PRUMO_LANGUAGE*/"en"
@@ -4695,12 +4702,12 @@ function paintQaReview() {
   const outcomes = { pass: 'Passed', fail: 'Failed', limited: 'Limited' }
   const field = (label, value) => '<dt>' + esc(tr(label)) + '</dt><dd>' + esc(value) + '</dd>'
   const cards = (view?.findings ?? []).map(item => {
-    const title = '<span class="finding-title">' + esc(item.title) + '</span>'
+    const title = '<h4 class="finding-title">' + esc(item.title) + '</h4>'
     const input = '<input type="checkbox" data-qa-finding="' + esc(item.id) + '"' + (qaSelection.checked.has(item.id) ? ' checked' : '') + '>'
     const link = item.correctionTask ? '<p class="empty">' + esc(tr('Correction task {0}', item.correctionTask)) + '</p>' : ''
     return '<article class="qa-finding finding-card"><div class="security-card-heading"><b>' +
       esc(item.id) + '</b><span>' + esc(tr(item.severity)) + '</span></div>' +
-      (selectable ? '<label>' + input + title + '</label>' : '<div>' + title + '</div>') +
+      title + (selectable ? '<label class="finding-select">' + input + ' ' + esc(tr('Include finding {0} in the prompt', item.id)) + '</label>' : '') +
       '<dl>' + field('Expected', item.expected) + field('Observed', item.observed) + field('Evidence', item.evidence) + '</dl>' + link + '</article>'
   })
   const results = (view?.results ?? []).map(item => '<details class="qa-result"><summary>' +
@@ -4708,7 +4715,7 @@ function paintQaReview() {
   paintStable('#qaReviewContent', '<strong>' + esc(tr(qaLabels[status] ?? 'idle')) + '</strong>' +
     (descriptions[status] ? '<p>' + esc(tr(descriptions[status])) + '</p>' : '') +
     (view?.summary ? '<p>' + esc(view.summary) + '</p>' : '') +
-    (cards.length ? '<h3>' + esc(tr('QA findings')) + '</h3>' + cards.join('') :
+    (cards.length ? '<h3>' + esc(tr('QA findings')) + '</h3><div class="finding-card-grid">' + cards.join('') + '</div>' :
       view?.summary ? '<p>' + esc(tr('No confirmed quality findings.')) + '</p>' : '') +
     (results.length ? '<h3>' + esc(tr('Scenario results')) + '</h3>' + results.join('') : ''))
   $('#qaPromptSection').hidden = !selectable || !cards.length
