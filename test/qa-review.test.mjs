@@ -1,0 +1,131 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fixture } from './fixtures/approved-graph.mjs'
+
+test('Spec QA conserva a entrega e encaminha somente a correção selecionada até a revisão independente', t => {
+  const f = fixture(t, { tasks: [{ id: 'T1' }, { id: 'T2' }] })
+  const contractPath = join(f.home, 'qa-contract.json')
+  const reportPath = join(f.home, 'qa-report.json')
+  const fixesPath = join(f.home, 'qa-fixes.json')
+  const save = (path, value) => writeFileSync(path, JSON.stringify(value))
+  const read = (...args) => JSON.parse(f.ok(...args))
+  assert.equal(read('qa-status').state, 'idle')
+  f.rejects(/finished delivery/, 'qa-propose', '--environment', 'Isolated fixture')
+  f.skipTaskPlan()
+  f.ok('start', 'T1', '--agent', 'executor')
+  f.ok('review', 'T1', '--agent', 'reviewer')
+  f.ok('validate', 'T1', '--ok', '--cwd', f.project, '--evidence', 'The approved behavior passes for ordinary input.')
+  f.ok('done', 'T1')
+  f.ok('skip-stages', 'T2', '--stages', 'discussion,planning,execution,review', '--reason', 'Previously delivered behavior', '--confirmed-by-user')
+  const delivered = f.state().tasks
+  assert.equal(read('qa-status').state, 'available')
+
+  f.ok('qa-propose', '--environment', 'Isolated fixture', '--out', contractPath)
+  f.rejects(/EEXIST/, 'qa-propose', '--environment', 'Isolated fixture', '--out', contractPath)
+  const contract = JSON.parse(readFileSync(contractPath, 'utf8'))
+  contract.scenarios.push(
+    { id: 'retry', tasks: ['T1', 'T2'], behavior: 'Confirmation after retry', expected: 'One confirmation per order' },
+    { id: 'cancel', tasks: ['T1'], behavior: 'Availability after cancellation', expected: 'The released slot becomes available' },
+    { id: 'provider', tasks: ['T2'], behavior: 'Provider outage', expected: 'The user can retry later' },
+  )
+  save(contractPath, { ...contract, delivery: 'a different delivery' })
+  const start = (...args) => ['qa-start', '--contract', contractPath, '--agent', ...args]
+  f.rejects(/does not match/, ...start('qa', '--confirmed-by-user'))
+  save(contractPath, contract)
+  f.rejects(/requires --confirmed-by-user/, ...start('qa'))
+  f.rejects(/requires --contract/, 'qa-start', '--agent', 'qa', '--confirmed-by-user')
+  f.rejects(/independent agent/, ...start(' REVIEWER ', '--confirmed-by-user'))
+  f.ok(...start('qa', '--confirmed-by-user'))
+  f.rejects(/already reviewing/, ...start('qa2', '--confirmed-by-user'))
+  f.rejects(/active Spec QA review/, 'audit-start', '--agent', 'qa', '--confirmed-by-user')
+  assert.deepEqual(f.state().tasks, delivered)
+  const brief = read('brief', '--role', 'qa')
+  assert.deepEqual(brief.contract, contract)
+  assert.equal(read('qa-status').state, 'running')
+
+  const example = { observed: 'The queue kept the previous value', severity: 'medium', evidence: 'Observed after retry with fixture order A' }
+  const report = {
+    attempt: brief.attempt, delivery: contract.delivery, summary: 'Two confirmed divergences and one integration limitation.',
+    results: contract.scenarios.map(item => ({
+      id: item.id, outcome: ['retry', 'cancel'].includes(item.id) ? 'fail' : item.id === 'provider' ? 'limited' : 'pass',
+      evidence: item.id === 'provider' ? 'External provider excluded from the test environment.' : 'Checked isolated synthetic records.',
+    })),
+    findings: [
+      { id: 'Q1', title: 'Deduplicate confirmation', expected: 'One confirmation after retry', scenarios: ['retry'], ...example },
+      { id: 'Q2', title: 'Release the slot', expected: 'A cancellation frees the slot', scenarios: ['cancel'], ...example },
+    ],
+  }
+  save(reportPath, { ...report, findings: report.findings.slice(1) })
+  f.rejects(/Every failed QA scenario/, 'qa-finish', '--report', reportPath)
+  assert.equal(read('qa-status').state, 'running')
+  save(reportPath, report)
+  f.ok('qa-finish', '--report', reportPath)
+  const view = read('qa-status')
+  assert.equal(view.state, 'ready')
+  assert.equal(view.results.find(item => item.id === 'provider').outcome, 'limited')
+  assert.deepEqual(f.state().tasks, delivered)
+  const propose = (...args) => ['qa-fix-plan', '--attempt', '1', '--test-command', 'node check.cjs', ...args]
+  f.rejects(/unique findings/, ...propose('--findings', 'Q1,Q1'))
+  f.rejects(/unique findings/, ...propose('--findings', 'Q1,Q99'))
+  const fixes = read(...propose('--findings', 'Q2'))
+  const sync = ['sync-plan', '--plan', fixesPath, '--propose']
+  save(fixesPath, fixes)
+  f.ok(...sync, '--dry-run')
+  f.rejects(/explicit consent/, ...sync)
+  const apply = [...sync, '--complete-qa', '1', '--confirmed-by-user']
+  save(fixesPath, { ...fixes, tasks: fixes.tasks.map(item => item.id === 'T3' ? { ...item, requireReview: false } : item) })
+  f.rejects(/correction proposal changed/, ...apply)
+  save(fixesPath, fixes)
+  assert.deepEqual(f.state().tasks, delivered)
+  f.ok(...apply)
+  assert.equal(f.state().tasks.T3.requireReview, true)
+  assert.equal(f.state().tasks.T3.state, 'pending')
+  assert.deepEqual(f.state().tasks.T1, delivered.T1)
+  assert.deepEqual(f.state().tasks.T2, delivered.T2)
+  assert.equal(f.state().plan.phases.at(-1).title, 'QA corrections')
+  const applied = read('qa-status')
+  assert.equal(applied.state, 'corrections')
+  assert.deepEqual(applied.findings.map(item => item.correctionTask), [null, 'T3'])
+  f.rejects(/current finished QA review/, ...apply)
+  f.ok('sync-plan', '--plan', fixesPath)
+
+  f.rejects(/exact user acceptance/, 'start', 'T3', '--agent', 'fix-executor')
+  f.ok('begin-discussion', 'T3')
+  const round = f.state().tasks.T3.discussionAttempts.at(-1)
+  const discoveryPath = join(f.home, 'qa-correction-discovery.json')
+  save(discoveryPath, {
+    roundId: round.roundId, nonce: round.nonce,
+    research: [{ source: 'QA report', findings: 'Cancellation leaves a slot unavailable.' }],
+    coverage: { problem: 'A cancelled reservation still prevents reuse.', affected: 'People trying to reserve the slot.',
+      outcome: 'A cancelled slot can be rebooked.', currentBehavior: 'The slot stays occupied.', desiredBehavior: 'The slot is released.',
+      rules: 'Cancellation releases a reservation.', exceptions: 'Active reservations remain protected.',
+      scope: 'The release of cancelled slots.', acceptance: 'The functional test verifies reuse after cancellation.' },
+    questions: [{ question: 'Apply this correction and continue?', answer: 'Yes, correct the cancellation flow.',
+      channel: 'chat-fallback', round: 1, roundId: round.roundId, confirmsContract: round.confirmsContract }],
+    decisions: [], deferred: [], executionBoundary: { deferredToExecutor: ['T3'], prematureTaskWork: [] },
+    closure: 'The correction contract is approved.',
+  })
+  f.ok('finish-discussion', 'T3', '--context', discoveryPath)
+  f.ok('plan-task', 'T3', '--agent', 'fix-planner')
+  const taskPlanPath = join(f.home, 'qa-correction-plan.json')
+  save(taskPlanPath, { research: [{ source: 'QA finding', findings: 'The review documented the occupied slot.' }],
+    decisions: [], steps: ['Release the slot on cancellation and verify rebooking.'], verification: [{ criterion: 'A cancellation frees the slot', check: 1 }],
+    openQuestions: [] })
+  f.ok('finish-planning', 'T3', '--plan', taskPlanPath)
+  f.ok('authorize', '--scope', 'tasks:T3', '--confirmed-by-user')
+  f.ok('start', 'T3', '--agent', 'fix-executor')
+  f.rejects(/independent|different/, 'review', 'T3', '--agent', 'fix-executor')
+  f.ok('review', 'T3', '--agent', 'fix-reviewer')
+  f.ok('validate', 'T3', '--ok', '--cwd', f.project, '--evidence', 'The released slot can be booked again.')
+  f.ok('done', 'T3')
+  assert.ok(Object.values(f.state().tasks).every(task => task.state === 'done'))
+  assert.equal(read('qa-status').findings[1].correctionTask, 'T3')
+
+  f.ok('qa-propose', '--environment', 'Isolated fixture', '--out', join(f.home, 'new-qa-contract.json'))
+  f.ok('qa-start', '--agent', 'qa', '--contract', join(f.home, 'new-qa-contract.json'), '--confirmed-by-user')
+  f.rejects(/requires --confirmed-by-user/, 'qa-cancel', '--reason', 'Fixture review ended')
+  f.ok('qa-cancel', '--reason', 'Fixture review ended', '--confirmed-by-user')
+  assert.equal(f.state().qaReview.attempts.at(-1).cancellation.confirmedByUser, true)
+})

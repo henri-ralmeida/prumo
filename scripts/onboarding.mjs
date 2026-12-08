@@ -71,7 +71,8 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
       { title: 'The planner', description: 'The Planner records the approved plan as tasks.', target: 'planner' },
       { title: 'The executor', description: 'The Executor works on authorized tasks and records evidence.', target: 'executor' },
       { title: 'The reviewer', description: 'The Reviewer independently checks the result.', target: 'reviewer' },
-      { title: 'The ethical hacker', description: 'The Ethical hacker is an optional independent security auditor. After delivery and your confirmation, it tests locally, records reproducible findings and points to fixes. It does not replace the Reviewer. Click its shield beside the Orchestrator for details; inspect findings in Results.', target: 'security' },
+      { title: 'Spec Security', description: 'After delivery, Spec Security reviews the approved scope with your consent. Open its shield beside the Orchestrator to see its status and report.', target: 'security' },
+      { title: 'Spec QA', description: 'Spec QA checks the whole delivery against the approved business scenarios. When the report is ready, select findings and copy the prompt to your main chat. Approved corrections enter the same graph and are independently reviewed.', target: 'qa' },
     ] },
     { title: 'Explore this dashboard', heading: 'Dashboard', demos: [
       { title: 'Phases and tasks', description: 'Phases organize the plan. Task IDs identify the work; their colors show the current state. Click a phase or a task.', target: 'board' },
@@ -147,7 +148,12 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
     for (const role of roles?.querySelectorAll('[data-guide-role]') ?? []) {
       mark(role, roleStep && role.dataset.guideRole === content.target)
       role.setAttribute('aria-pressed', String(roleStep && role.dataset.guideRole === content.target))
-      if (role.dataset.guideRole === 'security') role.classList.toggle('live', roleStep && content.target === 'security')
+      if (['qa', 'security'].includes(role.dataset.guideRole)) {
+        const active = roleStep && content.target === role.dataset.guideRole
+        role.classList.toggle('live', active)
+        const status = role.querySelector?.('.os')
+        if (status) status.textContent = translate(active ? role.dataset.guideRole === 'qa' ? 'checking business flows' : 'Auditing locally' : 'idle')
+      }
     }
     if (boardStep || resultsStep) scheduleDemo(boardStep ? content.target === 'security' ? 'security' : 'board' : 'results', content.target)
     else stopDemo()

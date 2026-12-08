@@ -8,7 +8,7 @@ const definitions = {
   migrate: [0, '', 'check'],
   'renumber-tasks': [0, 'map', 'dry-run confirmed-by-user'],
   'reorder-phases': [0, 'order', 'dry-run confirmed-by-user'],
-  'sync-plan': [0, 'plan cwd remove reason complete-audit', 'allow-overlap dry-run confirm-invalidation propose confirmed-by-user'],
+  'sync-plan': [0, 'plan cwd remove reason complete-audit complete-qa', 'allow-overlap dry-run confirm-invalidation propose confirmed-by-user'],
   status: [0, '', 'verify-install verbose'], ready: [0], graph: [0], runs: [0],
   'show-contract': [1, '', 'diff full'], 'show-check': [1, 'check attempt'],
   authorize: [0, 'scope mode channel', 'confirmed-by-user'],
@@ -50,6 +50,9 @@ const definitions = {
   'audit-enable': [0, '', 'confirmed-by-user'], 'audit-skip': [0, 'reason', 'confirmed-by-user'],
   'audit-start': [0, 'agent environment contract', 'confirmed-by-user'], 'audit-finish': [0, 'report'],
   'audit-accept': [1, 'reason', 'confirmed-by-user'], 'audit-status': [0], 'audit-cvss': [1], 'audit-fix-plan': [0, 'out test-command findings attempt'],
+  'qa-propose': [0, 'environment out'], 'qa-start': [0, 'contract agent', 'confirmed-by-user'],
+  'qa-finish': [0, 'report'], 'qa-cancel': [0, 'reason', 'confirmed-by-user'], 'qa-status': [0],
+  'qa-fix-plan': [0, 'out test-command findings attempt'],
 }
 
 const dispatchCommands = ['start', 'review', 'unblock', 'begin-discussion', 'begin-phase-discussion', 'plan-task', 'plan-phase', 'finish-phase-discussion', 'finish-phase-planning', 'audit-start']
@@ -120,6 +123,12 @@ const commandDescriptions = {
   'audit-status': 'Show the security audit state and findings',
   'audit-cvss': 'Calculate the CVSS v4.0 score of a vector offline',
   'audit-fix-plan': 'Propose a security phase for the selected findings',
+  'qa-propose': 'Prepare a contract for an optional whole-delivery quality review',
+  'qa-start': 'Start a quality review with an independent Spec QA',
+  'qa-finish': 'Record the evidence and findings of the quality review',
+  'qa-cancel': 'Cancel the active quality review with explicit user consent',
+  'qa-status': 'Show the quality review and recorded findings',
+  'qa-fix-plan': 'Propose a QA correction phase for the selected findings',
 }
 
 export function engineGeneralHelp() {
@@ -149,9 +158,10 @@ export function parseEngineArgs(command, tokens) {
     const token = tokens[i] === '-r' ? '--run' : tokens[i]
     if (!token.startsWith('--')) { args._.push(token); continue }
     const key = token.slice(2)
+    if (command === 'done' && key === 'cwd') throw new Error('done does not support --cwd. It uses the recorded validation and delivery scope. Use validate <task> --cwd <path> to validate in the intended directory, or done --help for supported options.')
     if (command === 'start' && key === 'cwd') throw new Error('start does not support --cwd; use start <task> --agent <executor> --run <run> and wait for success before dispatching the agent. Set the project directory with init --cwd or sync-plan --cwd; validate also accepts --cwd.')
     if (command === 'validate' && key === 'agent') throw new Error('validate does not accept --agent; it uses the reviewer recorded by review <task> --agent <reviewer>. Use validate <task> --ok|--failed --evidence <observations>; functional run fields must contain shell commands, while manual inspection uses validationMode: inspection.')
-    if (!stringFlags.has(key) && !booleanFlags.has(key)) throw new Error(`Unknown option --${key} for ${command}`)
+    if (!stringFlags.has(key) && !booleanFlags.has(key)) throw new Error(`Unknown option --${key} for ${command}; use ${command} --help`)
     const repeatedAgent = key === 'agent' && ['plan-phase', 'begin-phase-discussion'].includes(command)
     if (Object.hasOwn(args, key) && key !== 'option' && !repeatedAgent) throw new Error(`Duplicate option --${key}`)
     if (booleanFlags.has(key)) { args[key] = true; continue }

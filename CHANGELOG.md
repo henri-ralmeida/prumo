@@ -6,7 +6,8 @@ Historical tag and commit corrections are documented in [Release history recover
 
 - Selecione achados no relatório do Spec Segurança e copie um prompt para propor, com aceite explícito, uma fase de correção no mesmo grafo.
 - Abra a tela dividida ao lado do seletor de plano, acompanhe até quatro demandas e ajuste a quantidade de painéis sem sair do modo dividido.
-- Consulte a entidade Spec QA e o roteiro de revisão de qualidade da entrega inteira.
+- Acompanhe a revisão da demanda no Spec QA, consulte as evidências e selecione os achados que deseja transformar em correções no mesmo grafo. A entrega permanece concluída até o aceite das correções no chat principal.
+- Confira quais arquivos têm escopo concorrente quando `done` exige nova validação. Use o comando `validate` para selecionar o diretório da verificação.
 - Dê tempo para o npm localizar a instalação global quando sua inicialização estiver lenta.
 
 - Mantenha cards e eventos no espaço e na execução selecionados. Mostre a revisão atual, as etapas dispensadas e as dependências aceitas pelo usuário mesmo com histórico incompleto.

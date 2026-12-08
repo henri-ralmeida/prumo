@@ -108,6 +108,7 @@ import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidence
 import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reportedUsageTotals, pauseRun, resumeRun, shellCommand, taskBrief, agentRoles, repeatedPlanQuestions, recordedPlanIdentity } from './run-metadata.mjs'
 import { scoreCvss4 } from './cvss4.mjs'
 import { refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
+import { cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief, qaReviewView, startQaReview, verifyQaCorrectionPlan } from './qa-review.mjs'
 import { newCommandRecord, recordCommand } from './command-metrics.mjs'
 import { questionAnswerOrigin, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
 import { TASK_STAGES, stageSkipScope, stageSkipAttempt, stageSkipReviewRound, currentStageSkips, currentStageSkip } from './stage-skips.mjs'
@@ -1677,6 +1678,24 @@ function auditAction(action) {
   try { return action() } catch (error) { die(refusalText(error, tr)) }
 }
 
+function scopeAttributionHint(id, paths) {
+  return tr('Paths overlapping recorded concurrent work: {0}. Ask the independent reviewer to inspect and attribute the changes with validate {1} --ok --evidence <evidence> --scope-evidence <paths and attribution>.', paths.join(', '), id)
+}
+
+function readQaArtifact(file, guidance) {
+  if (!file?.trim()) die(tr(guidance))
+  try { return JSON.parse(readFileSync(resolve(file), 'utf8').replace(/^\uFEFF/, '')) }
+  catch (error) { die(error.message) }
+}
+
+function outputQaArtifact(artifact, path) {
+  const body = JSON.stringify(artifact, null, 2)
+  if (!path) return console.log(body)
+  try { writeFileSync(resolve(path), body + '\n', { flag: 'wx' }) }
+  catch (error) { die(error.message) }
+  log('[prumo] ' + resolve(path))
+}
+
 function printSecurityAuditNotice(state) {
   for (const [message, ...params] of auditNotices(state)) log('[prumo] ' + tr(message, ...params))
 }
@@ -2793,6 +2812,9 @@ const commands = {
         existsSync(centralSource) ? centralSource : die('sync-plan needs --plan <plan.json> once')
     }
     const { plan, source } = readPlan(planPath, state)
+    const qa = auditAction(() => verifyQaCorrectionPlan(state, plan, args['complete-qa'], {
+      proposed: args.propose === true, confirmed: args['confirmed-by-user'] === true, dryRun: args['dry-run'] === true,
+    }))
     const phaseOrder = phaseOrderChange(state, plan)
     if (phaseOrder) {
       if (phaseOrder.started.length) die(tr('Cannot reorder phases with execution history: {0}; sync-plan and renumber-tasks do not renumber phases; preserve completed work and preview reorder-phases --order <phases> --dry-run', phaseOrder.started.join(', ')))
@@ -3057,6 +3079,7 @@ const commands = {
       if (!args.propose) die(tr('Audit corrections must be proposed for the normal planning and independent review flow'))
       auditAction(() => completeAuditCorrections(state, beforeState, added, { attempt: args['complete-audit'], confirmedByUser: args['confirmed-by-user'] === true }))
     } else if (unproposed.length && beforeState.securityAudit?.advisory) die(tr('Creating audit corrections requires --complete-audit <attempt> --confirmed-by-user'))
+    if (qa) state.qaReview.attempts.at(-1).corrections = { findings: qa.findings.split(','), at: new Date().toISOString(), confirmedByUser: true }
     const previouslyEligible = eligibleDiscussionPhases(beforeState)
     // Removing the last open task closes the graph; a graph that was already closed is not asked retroactively.
     if (!graphClosed(beforeState)) markAuditDecisionIfClosed(state)
@@ -3064,6 +3087,7 @@ const commands = {
     for (const id of removed) emit(name, 'task_removed', id, { reason: args.reason.trim(), source })
     emit(name, 'plan_sync', null, {
       ...(phaseOrder ? { phaseOrder } : {}),
+      ...(qa ? { qaCorrections: { attempt: qa.attempt, findings: qa.findings.split(',') } } : {}),
       added: sanitizeTaskIds(added),
       removed: sanitizeTaskIds(removed),
       updated: sanitizeTaskIds(updated),
@@ -3092,6 +3116,7 @@ const commands = {
     const state = loadState(runName())
     const brief = tokens => shellCommand([process.execPath, fileURLToPath(import.meta.url), ...tokens, '--run', state.run])
     if (args.role === 'security') return console.log(JSON.stringify(securityBrief(state, brief), null, 2))
+    if (args.role === 'qa') return console.log(JSON.stringify(auditAction(() => qaReviewBrief(state)), null, 2))
     const task = getTask(state, args._[0])
     console.log(JSON.stringify(taskBrief(state, task, args.role, brief), null, 2))
   },
@@ -3464,7 +3489,7 @@ const commands = {
 
   graph() {
     const state = loadState(runName())
-    console.log(JSON.stringify({ ...state, derived: derive(state), progress: progress(state) }, null, 2))
+    console.log(JSON.stringify({ ...state, derived: derive(state), progress: progress(state), qaReviewView: qaReviewView(state) }, null, 2))
   },
 
   'begin-phase-discussion'() {
@@ -4675,8 +4700,13 @@ const commands = {
         if (scope.method === 'git' && scope.fingerprint !== last.scopeCheck?.fingerprint &&
             scope.legacyFingerprint !== last.scopeCheck?.fingerprint &&
             scope.baselineOrderFingerprint !== last.scopeCheck?.fingerprint &&
-            scope.newFilesFirstFingerprint !== last.scopeCheck?.fingerprint) die('Delivery changed after scope validation; validate again')
-      } catch (error) { die(error.message) }
+            scope.newFilesFirstFingerprint !== last.scopeCheck?.fingerprint) {
+          const changes = tr('Delivery changed after scope validation; validate again')
+          die(scope.excludedPaths.length ? changes + '. ' + scopeAttributionHint(id, scope.excludedPaths) : changes)
+        }
+      } catch (error) {
+        die(error.message + (error.concurrentPaths?.length ? ' ' + scopeAttributionHint(id, error.concurrentPaths) : ''))
+      }
     }
     try {
       const delivery = checkDelivery(state, t, state.plan.cwd)
@@ -5181,6 +5211,7 @@ const commands = {
     const name = runName(), state = loadState(name)
     if (args['confirmed-by-user'] !== true) die(tr('audit-start requires --confirmed-by-user'))
     const agent = typeof args.agent === 'string' && args.agent.trim() ? args.agent.trim() : die(tr('audit-start requires --agent <auditor>'))
+    if (openQaReview(state)?.agent.toLowerCase() === agent.toLowerCase()) die(tr('{0} is already assigned to an active Spec QA review', agent))
     if (typeof args.environment !== 'string' || !args.environment.trim()) die(tr('audit-start requires --environment <local URL>'))
     let contract
     if (args.contract !== undefined) {
@@ -5243,6 +5274,49 @@ const commands = {
   'audit-status'() {
     console.log(JSON.stringify(securityAuditView(loadState(runName())) ?? { state: null }, null, 2))
   },
+
+  'qa-propose'() {
+    const state = loadState(runName())
+    outputQaArtifact(auditAction(() => proposeQaReview(state, args.environment)), args.out)
+  },
+
+  'qa-start'() {
+    const name = runName(), state = loadState(name)
+    if (args['confirmed-by-user'] !== true) die(tr('qa-start requires --confirmed-by-user'))
+    const contract = readQaArtifact(args.contract, 'qa-start requires --contract <contract.json>')
+    const occ = occupancy(state)
+    const attempt = auditAction(() => startQaReview(state, contract, { agent: args.agent, at: new Date().toISOString(), dispatchOwners,
+      used: occ.busy.length, cap: occ.cap }))
+    saveState(name, state)
+    emit(name, 'qa_review_start', null, { attempt: attempt.n, agent: attempt.agent })
+    log('[prumo] ' + tr('Spec QA review started. Dispatch the independent agent with brief --role qa.'))
+  },
+
+  'qa-finish'() {
+    const name = runName(), state = loadState(name)
+    const report = readQaArtifact(args.report, 'qa-finish requires --report <report.json>')
+    const attempt = auditAction(() => finishQaReview(state, report, new Date().toISOString()))
+    saveState(name, state)
+    emit(name, 'qa_review_finish', null, { attempt: attempt.n, findings: attempt.report.findings.length })
+    log('[prumo] ' + tr('Spec QA report is ready. Review the findings before choosing corrections.'))
+  },
+
+  'qa-cancel'() {
+    const name = runName(), state = loadState(name)
+    if (args['confirmed-by-user'] !== true) die(tr('qa-cancel requires --confirmed-by-user'))
+    const attempt = auditAction(() => cancelQaReview(state, args.reason, new Date().toISOString()))
+    saveState(name, state)
+    emit(name, 'qa_review_cancel', null, { attempt: attempt.n, reason: attempt.cancellation.reason })
+  },
+
+  'qa-status'() {
+    console.log(JSON.stringify(qaReviewView(loadState(runName())), null, 2))
+  },
+
+  'qa-fix-plan'() {
+    const state = loadState(runName())
+    outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'] })), args.out)
+  },
 }
 
 if (!cmd || !Object.hasOwn(commands, cmd)) {
@@ -5254,7 +5328,7 @@ if (!cmd || !Object.hasOwn(commands, cmd)) {
    ou o estado anterior ou o próximo, nunca um arquivo meio gravado. Todo o restante
    usa o bloqueio da execução durante toda a leitura-modificação-gravação; validate bloqueia suas atualizações de estado
    separadamente para que a execução de comandos não sobreviva ao curto período do bloqueio. */
-const READ_ONLY = new Set(['audit-propose', 'audit-status', 'audit-fix-plan', 'brief', 'verify-provenance', 'runs', 'status', 'ready', 'graph', 'show-contract', 'show-check'])
+const READ_ONLY = new Set(['audit-propose', 'audit-status', 'audit-fix-plan', 'qa-propose', 'qa-status', 'qa-fix-plan', 'brief', 'verify-provenance', 'runs', 'status', 'ready', 'graph', 'show-contract', 'show-check'])
 const LEGACY_MIGRATION_CONTINUATIONS = new Set([
   'start', 'progress', 'review', 'review-progress', 'validate', 'done', 'fail', 'retry', 'block', 'unblock', 'skip', 'refresh-contract',
   'pause-replanning',
@@ -5323,7 +5397,7 @@ function runCommand() {
   }
   if (BLOCKED_ACTIONS.has(cmd) && args.scope !== 'phase') assertExternalBlockAction(loadState(runName()), args._[0])
   const paused = !['init', 'runs'].includes(cmd) ? loadState(runName()).runPause : null
-  if (paused && !paused.endedAt && /^(?:begin-|plan-|finish-|skip-|redo-|discard-plan$|defer$|start$|review$|retry$|unblock$|activity-start$|audit-start$|validate$|done$|progress$|review-progress$)/.test(cmd)) die('Run is paused; resume-run explicitly. External harness processes are not interrupted.')
+  if (paused && !paused.endedAt && /^(?:begin-|plan-|finish-|skip-|redo-|discard-plan$|defer$|start$|review$|retry$|unblock$|activity-start$|audit-start$|qa-start$|validate$|done$|progress$|review-progress$)/.test(cmd)) die('Run is paused; resume-run explicitly. External harness processes are not interrupted.')
   return commands[cmd]()
 }
 try {

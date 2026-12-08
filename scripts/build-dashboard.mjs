@@ -9,12 +9,12 @@ import { isReadyForReview, isReviewRejected } from './review-readiness.mjs'
 
 export function dashboardWithCatalog(html) {
   // O guia compartilha a identidade das entidades; alterar o SVG real atualiza a demonstracao.
-  const roles = { orchNode: ['orchestrator', 'Coordinates the approved plan'], securityNode: ['security', 'Auditing locally'], planNode: ['planner', 'Turns scope into tasks'], execNode: ['executor', 'Implements and records evidence'], revNode: ['reviewer', 'Verifies independently'] }
+  const roles = { orchNode: ['orchestrator', 'Coordinates the approved plan'], qaNode: ['qa', 'checking business flows'], securityNode: ['security', 'Auditing locally'], planNode: ['planner', 'Turns scope into tasks'], execNode: ['executor', 'Implements and records evidence'], revNode: ['reviewer', 'Verifies independently'] }
   const guideRoles = Object.entries(roles).map(([id, [role, description]]) => {
-    const source = html.match(new RegExp('<div id="' + id + '" class="role"[\\s\\S]*?<i class="obar"></i></div>'))?.[0]
+    const source = html.match(new RegExp('<(?:div|button) id="' + id + '"[^>]*\\bclass="role"[\\s\\S]*?<i class="obar"></i></(?:div|button)>'))?.[0]
     if (!source) throw new Error(`Entidade do dashboard ausente: ${id}`)
-    return source.replace(/^<div[^>]*>/, `<button type="button" class="role guide-role role-${role}${role === 'security' ? '' : ' live'}" data-guide-role="${role}" aria-pressed="false">`)
-      .replace('</div>', '</button>').replace(/ id="[^"]*"/g, '')
+    return source.replace(/^<(?:div|button)[^>]*>/, `<button type="button" class="role guide-role role-${role}${['qa', 'security'].includes(role) ? '' : ' live'}" data-guide-role="${role}" aria-pressed="false">`)
+      .replace(/<\/(?:div|button)>$/, '</button>').replace(/ id="[^"]*"/g, '')
       .replace(/<span class="os"[^>]*>[\s\S]*?<\/span><\/span>/, `<span class="os" data-i18n="${description}">${description}</span></span>`)
   }).join('')
   const guideConnections = '<svg class="guide-role-connections" viewBox="0 0 732 38" preserveAspectRatio="none" aria-hidden="true">' +
@@ -33,7 +33,8 @@ export function dashboardWithCatalog(html) {
     .replace(/\/\*PRUMO_I18N_START\*\/[\s\S]*?\/\*PRUMO_I18N_END\*\//, () => block)
     .replace(/\/\*PRUMO_GAIN_HELPERS_START\*\/[\s\S]*?\/\*PRUMO_GAIN_HELPERS_END\*\//, () => helpers)
     .replace(/\/\*PRUMO_GUIDE_START\*\/[\s\S]*?\/\*PRUMO_GUIDE_END\*\//, () => guide)
-    .replace(/(<section id="guideMockRoles"[^>]*>)[\s\S]*?<\/section>/, (_match, opening) => opening + guideConnections + '<svg class="guide-security-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg>' + guideRoles + '</section>')
+    .replace(/(<section id="guideMockRoles"[^>]*>)[\s\S]*?<\/section>/, (_match, opening) => opening + guideConnections +
+      ['qa', 'security'].map(role => '<svg class="guide-' + role + '-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg>').join('') + guideRoles + '</section>')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

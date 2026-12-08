@@ -126,7 +126,11 @@ export function verifyTaskScope(task, baseline, independentEvidence, concurrentS
   const outside = paths.filter(path => (!fileScope || !insideTouches(path, touches)) && !excludedPaths.includes(path))
   const gitContext = { baselineHead: baseline.head ?? null, currentHead: current.head ?? null,
     baselineBranch: baseline.branch ?? null, currentBranch: current.branch ?? null }
-  if (outside.length) throw new Error('Delivery changes are outside approved touches: ' + outside.join(', ') + '. These changes may belong to another task or be absorbed by a new attempt; --force does not apply to scope. Git scope context: baseline HEAD ' + (gitContext.baselineHead ?? 'unavailable') + '; current HEAD ' + (gitContext.currentHead ?? 'unavailable') + '; baseline branch ' + (gitContext.baselineBranch ?? 'unavailable') + '; current branch ' + (gitContext.currentBranch ?? 'unavailable') + '. File scope digests: ' + outside.map(path => path + ': baseline ' + (baseline.files[path] ?? 'absent') + '; current ' + (current.files[path] ?? 'absent')).join(', ') + '. HEAD changes alone do not establish authorship.')
+  if (outside.length) {
+    const error = new Error('Delivery changes are outside approved touches: ' + outside.join(', ') + '. These changes may belong to another task or be absorbed by a new attempt; --force does not apply to scope. Git scope context: baseline HEAD ' + (gitContext.baselineHead ?? 'unavailable') + '; current HEAD ' + (gitContext.currentHead ?? 'unavailable') + '; baseline branch ' + (gitContext.baselineBranch ?? 'unavailable') + '; current branch ' + (gitContext.currentBranch ?? 'unavailable') + '. File scope digests: ' + outside.map(path => path + ': baseline ' + (baseline.files[path] ?? 'absent') + '; current ' + (current.files[path] ?? 'absent')).join(', ') + '. HEAD changes alone do not establish authorship.')
+    error.concurrentPaths = outside.filter(path => concurrentScopes.some(scope => insideTouches(path, scope)))
+    throw error
+  }
   if ((baseline.nestedRepositories?.length || current.nestedRepositories?.length) &&
       (!independentEvidence?.evidence?.trim() || !independentEvidence.agent || independentEvidence.agent === task.agent))
     throw new Error('Nested repositories require an independent reviewer --scope-evidence with inspected paths and method')

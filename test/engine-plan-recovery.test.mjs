@@ -6,6 +6,40 @@ import { join } from 'node:path'
 import { fixture, check } from './fixtures/approved-graph.mjs'
 import { verifyTaskScope } from '../scripts/task-scope.mjs'
 
+test('done identifies concurrent paths and requests fresh independent evidence for a read-only task', t => {
+  const f = fixture(t, { git: true, tasks: [
+    { id: 'T1', writeScope: 'read-only', touches: [] },
+    { id: 'T2', writeScope: 'files', touches: ['delivery.txt'] },
+  ] })
+  f.plan.scopePolicy = 'explicit'; f.writePlan(); f.ok('sync-plan', '--plan', f.source)
+  f.skipTaskPlan('T1'); f.skipTaskPlan('T2')
+  f.ok('authorize', '--scope', 'run', '--confirmed-by-user')
+  f.ok('start', 'T1', '--agent', 'reader')
+  f.ok('start', 'T2', '--agent', 'writer')
+  f.ok('review', 'T1', '--agent', 'reviewer')
+  f.ok('validate', 'T1', '--ok', '--cwd', f.project, '--evidence', 'Read-only result checked')
+  writeFileSync(join(f.project, 'delivery.txt'), 'Concurrent delivery\n')
+  const refused = f.rejects(/delivery\.txt/, 'done', 'T1')
+  assert.match(refused, /concurrent.*delivery\.txt/)
+  assert.match(refused, /validate T1 --ok --evidence.*--scope-evidence/)
+  assert.equal(f.state().tasks.T1.state, 'reviewing')
+  f.rejects(/--scope-evidence/, 'validate', 'T1', '--ok', '--cwd', f.project, '--evidence', 'Rechecked')
+  const revalidate = () => f.ok('validate', 'T1', '--ok', '--cwd', f.project, '--evidence', 'Rechecked', '--scope-evidence', 'Independent inspection attributed delivery.txt to the concurrent writer.')
+  revalidate()
+  writeFileSync(join(f.project, 'delivery.txt'), 'New concurrent delivery\n')
+  assert.match(f.rejects(/Delivery changed after scope validation/, 'done', 'T1'), /concurrent.*delivery\.txt.*--scope-evidence/)
+  revalidate()
+  f.ok('done', 'T1')
+  assert.equal(f.state().tasks.T2.state, 'running')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`done keeps the literal command and points to validate for --cwd (${lang})`, t => {
+  const f = fixture(t, { lang })
+  const refused = f.rejects(/\bdone\b.*--cwd/, 'done', 'T1', '--cwd', f.project)
+  assert.match(refused, /validate <task> --cwd/)
+  assert.match(refused, /done --help/)
+})
+
 test('commit de varios arquivos preserva fingerprint ordenado e done sem aceitar conteudo ou modo alterado', t => {
   const f = fixture(t, { git: true, tasks: [{ id: 'T1', writeScope: 'files', touches: ['a.txt', 'z.txt'] }] })
   f.plan.scopePolicy = 'explicit'; f.writePlan(); f.ok('sync-plan', '--plan', f.source)

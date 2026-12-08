@@ -3,6 +3,7 @@ import { personalAgentLimit } from './storage.mjs'
 import { hasCurrentTaskPlan, usesCurrentPlanning } from './validation.mjs'
 import { scopeConflicts } from './task-scope.mjs'
 import { openAuditAttempt } from './security-audit.mjs'
+import { openQaReview } from './qa-review.mjs'
 import { currentStageSkip } from './stage-skips.mjs'
 
 const digestValue = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -157,6 +158,8 @@ export function occupancy(state) {
   const phaseDiscussers = phaseAgents.filter(agent => agent.state === 'discussing')
   const audit = openAuditAttempt(state)
   const auditors = audit ? [{ id: '@security-audit', state: 'auditing', agent: audit.agent }] : []
+  const qa = openQaReview(state)
+  const qaReviewers = qa ? [{ id: '@qa-review', state: 'qa-reviewing', agent: qa.agent }] : []
   const cap = state.plan.maxAgents ?? personalAgentLimit()
   return {
     executors,
@@ -165,7 +168,7 @@ export function occupancy(state) {
     phasePlanners,
     discussers: [...discussers, ...phaseDiscussers],
     auditors,
-    busy: [...executors, ...reviewers, ...planners, ...discussers, ...phaseAgents, ...auditors],
+    busy: [...executors, ...reviewers, ...planners, ...discussers, ...phaseAgents, ...auditors, ...qaReviewers],
     maxExec: cap,
     cap,
   }
