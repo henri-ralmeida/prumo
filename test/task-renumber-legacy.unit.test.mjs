@@ -88,6 +88,8 @@ test('recusas esperadas expõem mensagem e parâmetros traduzíveis sem confundi
   const { original, plan } = fixture('pending', [])
   assert.throws(() => renumberTasks(original, plan, { T9: 'T2' }), error => error instanceof RenumberError && error.params[0] === 'T9')
   original.invalidContext = '[contexto-corrompido'
+  assert.equal(renumberTasks(original, plan, { T1: 'T2' }).state.invalidContext, original.invalidContext)
+  original.context = '[contexto-corrompido'
   assert.throws(() => renumberTasks(original, plan, { T1: 'T2' }), SyntaxError)
 })
 

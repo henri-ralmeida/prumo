@@ -249,9 +249,9 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
       .map(([label, text]) => `<dt>${esc(tr(label))}</dt><dd>${esc(text)}</dd>`).join('')
     const scores = [['CVSS-B', finding.cvss?.computedScore ?? finding.cvss?.score], ['CVSS-BE', finding.cvss?.environmental?.computedScore ?? finding.cvss?.environmental?.score]]
       .filter(([, value]) => typeof value === 'number').map(([label, value]) => `${label} ${value}`).join(' · ')
-    return `<article class="security-card security-finding" data-audit-finding="${esc(finding.id)}">
-      <div class="security-card-heading"><span>${esc(finding.id)}</span><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
-      <h4>${esc(finding.title)}</h4><p class="security-resolution">${esc(resolution)}</p>
+    return `<article class="security-card security-finding finding-card" data-audit-finding="${esc(finding.id)}">
+      <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
+      <h4 class="finding-title">${esc(finding.title)}</h4><p class="security-resolution">${esc(resolution)}</p>
       ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="security-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(tr('Include finding {0} in the prompt', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}

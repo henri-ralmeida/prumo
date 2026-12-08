@@ -64,6 +64,44 @@ test('o relatório monta um prompt com os achados selecionados da demanda atual'
   assert.equal(ui.nodes.get('#securityPrompt').value, '')
 })
 
+test('o card inteiro seleciona achados para o prompt e o destaque indica correções disponíveis', () => {
+  const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
+  const finding = { id: 'F1', title: 'Ajustar retorno', severity: 'low' }
+  state.qaReviewView = { state: 'ready', attempt: 1, findings: [finding] }
+  state.securityAuditView = { state: 'done', advisory: true, graphClosed: true,
+    attempts: [{ n: 2, endedAt: '2026-01-01T00:00:00Z' }], findings: [finding] }
+  ui.render(state)
+  ui.run('paintQaReview(); paintSecurityBoard()')
+  for (const [node, dataset, update, prompt] of [
+    ['#qaNode', { qaFinding: 'F1' }, 'updateQaSelection', '#qaPrompt'],
+    ['#securityNode', { securitySelect: 'F1' }, 'updateSecuritySelection', '#securityPrompt'],
+  ]) {
+    assert.equal(ui.nodes.get(node).classList.contains('findings-ready'), true)
+    const input = { checked: false, dataset, click() {
+      this.checked = !this.checked
+      ui.run(update + '(event)', { event: { target: this } })
+    } }
+    const card = { querySelector: selector => selector === 'input[type="checkbox"]' ? input : null }
+    const click = interactive => ui.run('toggleFindingCard(event)', {
+      event: { target: { closest: selector => selector === '.finding-card' ? card : interactive ? {} : null } },
+    })
+    click(false)
+    assert.match(ui.nodes.get(prompt).value, /--findings F1/)
+    click(true)
+    assert.equal(input.checked, true)
+    click(false)
+    assert.equal(ui.nodes.get(prompt).value, '')
+  }
+
+  ui.render({ ...state, qaReviewView: { ...state.qaReviewView, state: 'outdated' },
+    securityAuditView: { ...state.securityAuditView, correctionDecision: { attempt: 2 } } })
+  assert.equal(ui.nodes.get('#qaNode').classList.contains('findings-ready'), false)
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
+  ui.run("syncQaCard({ state: 'ready', findings: [] }); syncSecurityCard({ state: 'done', findings: [] })")
+  assert.equal(ui.nodes.get('#qaNode').classList.contains('findings-ready'), false)
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
+})
+
 test('a tela dividida abre dois seletores e mantém até quatro painéis lado a lado', () => {
   const ui = dashboard('pt-BR')
   const panes = ui.run("$('#splitPanes')")
@@ -91,6 +129,38 @@ test('a tela dividida abre dois seletores e mantém até quatro painéis lado a 
   ui.run('addSplitPane()')
   assert.deepEqual(runs(), ['entrega-1', 'entrega-2'])
   assert.equal(ui.run('CURRENT_RUN'), 'entrega-1')
+})
+
+test('adicionar painel consulta o catálogo atual e abre apenas uma demanda em andamento ainda fora da tela', async () => {
+  const ui = dashboard('pt-BR'), panes = ui.run("$('#splitPanes')")
+  panes.children = []
+  Object.defineProperty(panes, 'childElementCount', { get: () => panes.children.length })
+  panes.append = frame => panes.children.push(frame)
+  const board = ui.run("$('#splitBoard')")
+  board.showModal = () => { board.open = true }
+  ui.run(`CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'atual';
+    RUN_CATALOG = { runs: [{ root: 'equipe', run: 'concluida', complete: true },
+      { root: 'equipe', run: 'nova' }] }; openSplitBoard()`)
+  const opened = () => panes.children.map(frame => new URL(frame.src).searchParams.get('run'))
+  assert.deepEqual(opened(), ['atual', 'nova'])
+  panes.children[1].contentDocument = { URL: 'http://localhost:4949/?root=equipe&run=selecionada' }
+
+  let receivedPath
+  const latest = { runs: [{ root: 'equipe', run: 'nova', doneCount: 1, taskCount: 1 },
+    { root: 'equipe', run: 'selecionada' }, { root: 'equipe', run: 'recente', complete: false }] }
+  const click = () => ui.run('addFreshSplitPane()', {
+    AbortSignal, fetch: async path => {
+      receivedPath = path
+      return { ok: true, json: async () => latest }
+    },
+  })
+  await click()
+  assert.equal(receivedPath, '/api/runs')
+  assert.deepEqual(opened(), ['atual', 'nova', 'recente'])
+  await click()
+  assert.equal(panes.childElementCount, 3)
+  assert.match(ui.nodes.get('#splitCount').textContent, /nenhuma outra demanda em andamento/)
+  assert.equal(ui.nodes.get('#addSplitPane').disabled, false)
 })
 
 test('preferências antigas de auditoria voltam ao filtro geral sem ocultar tarefas', () => {
@@ -3568,7 +3638,7 @@ test('on a phone the pinned hub folds into a compact strip fixed to the visible 
   ui.render(graphState(120, 6))
   const hub = ui.nodes.get('#hub')
   ui.run('VIEW.y = 0; VIEW.x = -140; applyView()')
-  assert.equal(hub.classList.contains('compact'), true, 'os cinco papéis já cabem na primeira renderização estreita')
+  assert.equal(hub.classList.contains('compact'), true, 'as seis entidades já cabem na primeira renderização estreita')
   ui.run('VIEW.y = -900; VIEW.x = -140; applyView()')
   const x = ui.run('VIEW.x'), y = ui.run('VIEW.y'), hubTop = ui.run('HUB_TOP')
   assert.equal(hub.classList.contains('compact'), true)
@@ -3582,8 +3652,11 @@ test('on a phone the pinned hub folds into a compact strip fixed to the visible 
   ui.run('applyView()')
   assert.equal(hub.classList.contains('compact'), false)
   assert.equal(hub.style.transform, '')
-  assert.match(html, /#hub\.compact svg#hubPaths \{ display: none; \}/)
-  assert.match(html, /#hub\.compact \{ --hub-col: calc\(\(var\(--hub-width\) - 48px\) \/ 2\); \}/, 'as colunas usam a largura disponível do grafo e reservam espaço para a lateral')
+  assert.match(html, /#hub\.compact svg#hubPaths, \.compact-hub-connections \{ display: none; \}/)
+  assert.match(html, /#hub\.compact \{ --hub-col: calc\(\(var\(--hub-width\) - 40px\) \/ 3\); \}/, 'as três colunas reservam espaço para a lateral')
+  assert.match(html, /:is\(#qaNode, #orchNode, #securityNode\) \{ --row: 8px; \}/)
+  const compactConnections = html.match(/<svg class="compact-hub-connections"[\s\S]*?<\/svg>/)?.[0]
+  assert.deepEqual([...compactConnections.matchAll(/data-compact-role="(\w+)"/g)].map(match => match[1]), ['qa', 'security', 'plan', 'exec', 'rev'])
 })
 
 test('the hub stays hidden until the layout has placed its roles', () => {
@@ -4725,7 +4798,8 @@ test('o cabecalho ordena plano e filtros antes do status e separa resultados do 
   const separator = header.indexOf('<div class="guide-slot">')
   assert.ok(results < separator && separator < guide, 'o separador fica entre resultados e guia')
   assert.match(html, /\.guide-slot \{[^}]*padding-left: 12px;[^}]*border-left: 1px solid var\(--line\);/)
-  assert.match(html, /header \.run-menu \{ grid-column: 2 \/ 5; grid-row: 1;/)
+  assert.match(header, /<div class="run-controls">\s*<details class="run-menu"[\s\S]+?<\/details>\s*<button[^>]*id="openSplit"/)
+  assert.match(html, /header \.run-controls \{ grid-column: 2 \/ 5; grid-row: 1;/)
   assert.match(html, /header \.header-guide \{ grid-column: 4; grid-row: 2;/)
   assert.match(html, /header \.header-guide \{ grid-column: 1 \/ 4; grid-row: 3;/)
   assert.match(html, /header \.orch \{ grid-column: 3; grid-row: 2;/)
@@ -5025,7 +5099,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
     }
   }
   const ids = ['#guideTitle', '#guideDescription', '#guideCount', '#guideStepTitle', '#guideAnnouncement', '#guidePrevious', '#guideNext', '#guideSkip', '#guideIntroPanel', '#guideMockRoles', '#guideExamplePanel', '#guideGainPanel', '#guideCommandPanel']
-  const children = new Map(ids.map(id => [id, makeNode()])), roles = ['orchestrator', 'planner', 'executor', 'reviewer', 'security'].map(role => {
+  const children = new Map(ids.map(id => [id, makeNode()])), roles = ['orchestrator', 'planner', 'executor', 'reviewer', 'security', 'qa'].map(role => {
     const node = makeNode(); node.dataset.guideRole = role; return node
   })
   children.get('#guideMockRoles').querySelectorAll = () => roles
@@ -5100,7 +5174,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
   const finishOnboarding = ui.run('createPrumoOnboarding(input)', { input })
   finishOnboarding.open()
   assert.equal(root.hidden, false)
-  for (let step = 0; step < 15; step += 1) children.get('#guideNext').emit('click')
+  for (let step = 0; step < 16; step += 1) children.get('#guideNext').emit('click')
   assert.equal(children.get('#guideTitle').textContent, 'Start here')
   assert.equal(children.get('#guideNext').textContent, 'finish guide')
   assert.equal(root.hidden, false)
@@ -5130,7 +5204,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
   window.cancelAnimationFrame = () => {}
   const queuedOnboarding = ui.run('createPrumoOnboarding(input)', { input })
   queuedOnboarding.open()
-  for (let step = 0; step < 6; step += 1) children.get('#guideNext').emit('click')
+  for (let step = 0; step < 7; step += 1) children.get('#guideNext').emit('click')
   pendingFrames.shift()?.()
   children.get('#guideNext').emit('click')
   children.get('#guidePrevious').emit('click')
@@ -5150,7 +5224,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
   await new Promise(resolve => setImmediate(resolve))
   document.exitFullscreen = () => { throw new Error('saída bloqueada') }
   queuedOnboarding.open()
-  for (let step = 0; step < 6; step += 1) children.get('#guideNext').emit('click')
+  for (let step = 0; step < 7; step += 1) children.get('#guideNext').emit('click')
   const pendingBeforeClose = pendingFrames.shift()
   assert.equal(typeof pendingBeforeClose, 'function')
   queuedOnboarding.close()

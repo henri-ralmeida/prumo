@@ -2466,6 +2466,8 @@
   "In Prumo run {0} (workspace {3}), prepare a security correction phase for audit attempt {1}, containing only findings {2}. Use their recorded evidence and remediation as context, and define safe functional regression checks and an independent review for each correction. Run audit-fix-plan --attempt {1} --findings {2} to propose the phase. Show the proposal and wait for my explicit approval in this chat before applying it.": "Na execução do Prumo {0} (espaço {3}), prepare uma fase de correções de segurança para a tentativa de auditoria {1}, contendo apenas os achados {2}. Consulte as evidências e as correções registradas e defina verificações funcionais seguras e revisão independente para cada correção. Use audit-fix-plan --attempt {1} --findings {2} para propor a fase. Mostre a proposta e aguarde minha aprovação explícita neste chat antes de aplicá-la.",
   "Split screen": "tela dividida",
   "Add panel": "adicionar painel",
+  "No other plans in progress.": "nenhuma outra demanda em andamento.",
+  "Could not load plans.": "não foi possível carregar as demandas.",
   "Remove panel": "remover painel",
   "Exit split screen": "sair da tela dividida",
   "{0} panels": "{0} painéis",
