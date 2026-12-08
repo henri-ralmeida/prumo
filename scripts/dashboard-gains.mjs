@@ -216,7 +216,7 @@ export function renderManualCoordination(gain, tr, fmtMs, esc) {
 }
 
 /** Renders the run-level security audit card; empty when the run has no audit block and tolerant of a partial view. */
-export function renderSecurityAuditCards(view, tr, esc, locale) {
+export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
   // Tentativas e achados registrados tornam a auditoria visível sem estimar progresso de testes não relatados.
   const attempts = view?.attempts ?? []
   const findings = view?.findings ?? []
@@ -252,6 +252,7 @@ export function renderSecurityAuditCards(view, tr, esc, locale) {
     return `<article class="security-card security-finding" data-audit-finding="${esc(finding.id)}">
       <div class="security-card-heading"><span>${esc(finding.id)}</span><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
       <h4>${esc(finding.title)}</h4><p class="security-resolution">${esc(resolution)}</p>
+      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="security-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(tr('Include finding {0} in the prompt', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}
       ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}

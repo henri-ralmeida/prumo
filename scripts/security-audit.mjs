@@ -211,6 +211,7 @@ export function securityAuditView(state) {
     gate: audit.advisory !== true && (['running', 'pending-recheck'].includes(effective) || closed && GATE_STATES.includes(effective)),
     ...(audit.advisory === true ? { advisory: true } : {}),
     attempts: attempts.map(item => ({ n: item.n, agent: item.agent, environment: item.environment, startedAt: item.startedAt, endedAt: item.endedAt ?? null, result: item.result ?? null, digest: item.report?.digest ?? null, counts: auditCounts(item.report?.findings) })),
+    correctionDecision: audit.correctionDecision ?? null,
     counts: auditCounts(findings), blocking: blockingFindings(last).map(finding => finding.id), findings, previousBlocking,
   }
 }
@@ -379,13 +380,22 @@ export function auditGateNotice(state) {
  * of the last finished audit. The proposal is inert until the user accepts it through the existing contract acceptance.
  * Generated titles and summaries are English: they become contract text that must not change with the language of a later command.
  */
-export function securityFixPlan(state, testCommand) {
+export function securityFixPlan(state, testCommand, { findings, attempt: selectedAttempt } = {}) {
   const audit = state.securityAudit, attempt = audit?.attempts?.findLast(item => item.endedAt)
   const advisory = audit?.advisory === true && ['blocked', 'done'].includes(audit.state) && audit.correctionDecision?.attempt !== attempt?.n
   if (!attempt || !advisory && audit.state !== 'blocked') throw new AuditError('there is no blocked security audit with a finished attempt')
   const blocking = advisory ? attempt.report.findings.filter(item => !item.accepted) : blockingFindings(attempt)
   if (!blocking.length) throw new AuditError('the last security audit has no blocking finding left to fix')
-  const pending = blocking.filter(finding => !findingFixTask(state, attempt.n, finding.id))
+  let pending = blocking.filter(finding => !findingFixTask(state, attempt.n, finding.id))
+  const selecting = findings !== undefined || selectedAttempt !== undefined
+  if (selecting) {
+    const ids = typeof findings === 'string' ? findings.split(',').map(id => id.trim()) : []
+    const available = new Set(pending.map(item => item.id))
+    if (!advisory || !graphClosed(state) || String(attempt.n) !== selectedAttempt || !ids.length ||
+        new Set(ids).size !== ids.length || ids.some(id => !available.has(id)))
+      throw new AuditError('Select unique open findings from the current finished audit')
+    pending = pending.filter(item => ids.includes(item.id))
+  }
   if (!pending.length) throw new AuditError('fix tasks for security audit {0} already exist: {1}', attempt.n, blocking.map(finding => `${finding.id}=${findingFixTask(state, attempt.n, finding.id)}`).join(', '))
   const run = testCommand ?? Object.values(state.tasks).findLast(task => task.state === 'done' && Array.isArray(task.validation) && task.validation.some(step => step.kind === 'functional'))?.validation.findLast(step => step.kind === 'functional').run
   if (!run) throw new AuditError('no functional validation command can be derived from the plan; pass --test-command <command>')
@@ -405,6 +415,12 @@ export function securityFixPlan(state, testCommand) {
       summary: `Correct "${finding.title}" (${finding.cwe}, ${finding.severity}) so the attack path no longer works: ${finding.attackPath}`,
       validationSummary: `The reproduction no longer works, a regression test reproducing the attack path fails before the fix and passes after it, and the existing tests stay green. Remediation advice: ${finding.remediation}`,
       validation: [{ kind: 'functional', run, expect: `All tests pass, including a regression test that reproduces the attack path of finding ${finding.id} (${finding.cwe}) and fails without the fix` }],
+      ...(selecting ? {
+        requireReview: true,
+        summary: `Correct the recorded issue ${finding.id} (${finding.cwe}, ${finding.severity}) within the approved scope.`,
+        validationSummary: 'Independently review the correction and run safe regression checks against the expected behavior.',
+        validation: [{ kind: 'functional', run, expect: 'The corrected behavior and existing functional checks pass' }],
+      } : {}),
       tags: [findingTag(attempt.n, finding.id), 'security-fix'], touches, writeScope: touches.length ? 'files' : 'unknown',
       ...(project === undefined ? {} : { project }),
       // Advisory copy for the user's review; sync-plan does not persist it. The link that counts is the tag above.

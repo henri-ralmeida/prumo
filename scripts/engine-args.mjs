@@ -49,7 +49,7 @@ const definitions = {
   'audit-propose': [0, 'environment out'],
   'audit-enable': [0, '', 'confirmed-by-user'], 'audit-skip': [0, 'reason', 'confirmed-by-user'],
   'audit-start': [0, 'agent environment contract', 'confirmed-by-user'], 'audit-finish': [0, 'report'],
-  'audit-accept': [1, 'reason', 'confirmed-by-user'], 'audit-status': [0], 'audit-cvss': [1], 'audit-fix-plan': [0, 'out test-command'],
+  'audit-accept': [1, 'reason', 'confirmed-by-user'], 'audit-status': [0], 'audit-cvss': [1], 'audit-fix-plan': [0, 'out test-command findings attempt'],
 }
 
 const dispatchCommands = ['start', 'review', 'unblock', 'begin-discussion', 'begin-phase-discussion', 'plan-task', 'plan-phase', 'finish-phase-discussion', 'finish-phase-planning', 'audit-start']
@@ -119,7 +119,7 @@ const commandDescriptions = {
   'audit-accept': 'Accept a blocking finding with a justification',
   'audit-status': 'Show the security audit state and findings',
   'audit-cvss': 'Calculate the CVSS v4.0 score of a vector offline',
-  'audit-fix-plan': 'Propose a fix phase with one task per blocking security finding',
+  'audit-fix-plan': 'Propose a security phase for the selected findings',
 }
 
 export function engineGeneralHelp() {

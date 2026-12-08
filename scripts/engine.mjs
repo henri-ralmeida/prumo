@@ -5227,7 +5227,7 @@ const commands = {
   'audit-fix-plan'() {
     const state = loadState(runName())
     let plan
-    try { plan = securityFixPlan(state, typeof args['test-command'] === 'string' && args['test-command'].trim() ? args['test-command'].trim() : undefined) } catch (error) {
+    try { plan = securityFixPlan(state, typeof args['test-command'] === 'string' && args['test-command'].trim() ? args['test-command'].trim() : undefined, { findings: args.findings, attempt: args.attempt }) } catch (error) {
       die(tr('audit-fix-plan: {0}', refusalText(error, tr)))
     }
     const created = plan.tasks.filter(item => item.securityFinding)

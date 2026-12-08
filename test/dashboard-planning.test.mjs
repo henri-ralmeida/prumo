@@ -37,6 +37,59 @@ test('auditoria independente abre painel sem criar cards nem filtros de tarefas'
   assert.equal(ui.nodes.get('#securityCards').innerHTML, '')
 })
 
+test('o relatório monta um prompt com os achados selecionados da demanda atual', async () => {
+  const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
+  state.securityAuditView = { state: 'done', advisory: true, graphClosed: true,
+    attempts: [{ n: 2, digest: 'relatorio', endedAt: '2026-01-01T00:00:00Z' }],
+    findings: [{ id: 'F2', title: 'Corrigir F2' }, { id: 'F3', title: 'Corrigir F3', accepted: true }] }
+  ui.render(state)
+  ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()")
+  assert.match(ui.nodes.get('#securitySub').textContent, /relatório pronto/)
+  assert.match(ui.nodes.get('#securityCards').innerHTML, /data-security-select="F2"/)
+  assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /data-security-select="F3"/)
+  ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F2' }, checked: true } })")
+  assert.match(ui.nodes.get('#securityPrompt').value, /audit-fix-plan --attempt 2 --findings F2/)
+  assert.match(ui.nodes.get('#securityPrompt').value, /aprovação explícita/)
+  const prompt = ui.nodes.get('#securityPrompt')
+  const copied = []
+  await ui.run('copySecurityPrompt()', { navigator: { clipboard: { writeText: async text => { copied.push(text) } } } })
+  assert.deepEqual(copied, [prompt.value])
+  assert.match(ui.nodes.get('#securityCopyStatus').textContent, /prompt copiado/)
+  prompt.select = () => { prompt.selected = true }
+  await ui.run('copySecurityPrompt()', { navigator: {} })
+  assert.equal(prompt.selected, true)
+  ui.run("paintSecurityBoard()")
+  assert.match(ui.nodes.get('#securityCards').innerHTML, /data-security-select="F2" checked/)
+  ui.run("CURRENT_RUN = 'outra-entrega'; paintSecurityBoard()")
+  assert.equal(ui.nodes.get('#securityPrompt').value, '')
+})
+
+test('a tela dividida abre dois seletores e mantém até quatro painéis lado a lado', () => {
+  const ui = dashboard('pt-BR')
+  const panes = ui.run("$('#splitPanes')")
+  panes.children = []
+  Object.defineProperty(panes, 'childElementCount', { get: () => panes.children.length })
+  Object.defineProperty(panes, 'lastElementChild', { get: () => panes.children.at(-1) })
+  panes.append = frame => {
+    frame.remove = () => panes.children.pop()
+    panes.children.push(frame)
+  }
+  panes.replaceChildren = () => { panes.children.length = 0 }
+  const dialog = ui.run("$('#splitBoard')")
+  dialog.showModal = () => { dialog.open = true }
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'entrega-1'; RUN_CATALOG = { runs: [1,2,3,4].map(n => ({ root: 'equipe', run: 'entrega-' + n })) }; openSplitBoard()")
+  const runs = () => panes.children.map(frame => new URL(frame.src).searchParams.get('run'))
+  assert.deepEqual(runs(), ['entrega-1', 'entrega-2'])
+  ui.run('addSplitPane(); addSplitPane(); addSplitPane()')
+  assert.deepEqual(runs(), ['entrega-1', 'entrega-2', 'entrega-3', 'entrega-4'])
+  assert.equal(panes.style['--split-count'], 4)
+  assert.equal(ui.nodes.get('#addSplitPane').disabled, true)
+  ui.run('removeSplitPane(); removeSplitPane(); removeSplitPane()')
+  assert.equal(ui.nodes.get('#removeSplitPane').disabled, true)
+  assert.deepEqual(runs(), ['entrega-1', 'entrega-2'])
+  assert.equal(ui.run('CURRENT_RUN'), 'entrega-1')
+})
+
 test('preferências antigas de auditoria voltam ao filtro geral sem ocultar tarefas', () => {
   for (const value of ['security', 'ready_for_audit', 'auditing', 'audited']) {
     const ui = dashboard('pt-BR', 1000, new Map(), { state: null, urls: [] }, {
@@ -1927,6 +1980,7 @@ function dashboard(lang = 'en', width = 1000, session = new Map(), navigation = 
   const context = {
     document: {
       documentElement: element(),
+      createElement: () => element(),
       querySelector(selector) {
         const cardId = selector.match(/^\.node\[data-id="([^"]+)"\]$/)?.[1]
         if (cardId) return cards.find((node) => node.dataset.id === cardId) ?? null
