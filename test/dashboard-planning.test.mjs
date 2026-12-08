@@ -82,22 +82,27 @@ test('o card inteiro seleciona achados para o prompt e o destaque indica correç
       ui.run(update + '(event)', { event: { target: this } })
     } }
     const card = { querySelector: selector => selector === 'input[type="checkbox"]' ? input : null }
-    const click = interactive => ui.run('toggleFindingCard(event)', {
+    const click = (interactive, selection = null) => ui.run('toggleFindingCard(event)', {
+      getSelection: () => selection,
       event: { target: { closest: selector => selector === '.finding-card' ? card : interactive ? {} : null } },
     })
     click(false)
     assert.match(ui.nodes.get(prompt).value, /--findings F1/)
     click(true)
     assert.equal(input.checked, true)
+    click(false, { isCollapsed: false })
+    assert.equal(input.checked, true, 'Selecionar o texto do achado conserva a marcação.')
     click(false)
     assert.equal(ui.nodes.get(prompt).value, '')
   }
 
+  ui.run("$('#qaDialog').open = true")
   ui.render({ ...state, qaReviewView: { ...state.qaReviewView, state: 'outdated' },
     securityAuditView: { ...state.securityAuditView, correctionDecision: { attempt: 2 } } })
   assert.equal(ui.nodes.get('#qaNode').classList.contains('findings-ready'), false)
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
-  ui.run("syncQaCard({ state: 'ready', findings: [] }); syncSecurityCard({ state: 'done', findings: [] })")
+  ui.run(`syncQaCard({ state: 'ready', findings: [] })
+    syncSecurityCard({ state: 'done', graphClosed: true, advisory: true, attempts: [{ n: 1, endedAt: '2026-01-01' }] })`)
   assert.equal(ui.nodes.get('#qaNode').classList.contains('findings-ready'), false)
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
 })
@@ -138,10 +143,15 @@ test('adicionar painel consulta o catálogo atual e abre apenas uma demanda em a
   panes.append = frame => panes.children.push(frame)
   const board = ui.run("$('#splitBoard')")
   board.showModal = () => { board.open = true }
+  ui.run('openSplitBoard()')
+  assert.equal(panes.childElementCount, 0)
+  assert.notEqual(board.open, true)
   ui.run(`CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'atual';
     RUN_CATALOG = { runs: [{ root: 'equipe', run: 'concluida', complete: true },
       { root: 'equipe', run: 'nova' }] }; openSplitBoard()`)
   const opened = () => panes.children.map(frame => new URL(frame.src).searchParams.get('run'))
+  assert.deepEqual(opened(), ['atual', 'nova'])
+  ui.run('openSplitBoard()')
   assert.deepEqual(opened(), ['atual', 'nova'])
   panes.children[1].contentDocument = { URL: 'http://localhost:4949/?root=equipe&run=selecionada' }
 
@@ -161,6 +171,27 @@ test('adicionar painel consulta o catálogo atual e abre apenas uma demanda em a
   assert.equal(panes.childElementCount, 3)
   assert.match(ui.nodes.get('#splitCount').textContent, /nenhuma outra demanda em andamento/)
   assert.equal(ui.nodes.get('#addSplitPane').disabled, false)
+
+  let respond, calls = 0
+  const request = ui.run('addFreshSplitPane()', {
+    fetch: () => { calls++; return new Promise(resolve => { respond = resolve }) },
+  })
+  await ui.run('addFreshSplitPane()')
+  assert.equal(calls, 1, 'Uma consulta em andamento impede painéis duplicados.')
+  respond({ ok: false })
+  await request
+  assert.match(ui.nodes.get('#splitCount').textContent, /não foi possível carregar as demandas/)
+  assert.equal(panes.childElementCount, 3)
+
+  const stale = ui.run('addFreshSplitPane()')
+  panes.children.length = 0
+  board.open = false
+  ui.run('RUN_CATALOG = {}; openSplitBoard()')
+  assert.deepEqual(opened(), ['atual'])
+  assert.match(ui.nodes.get('#splitCount').textContent, /nenhuma outra demanda em andamento/)
+  respond({ ok: true, json: async () => latest })
+  await stale
+  assert.deepEqual(opened(), ['atual'], 'A consulta anterior só pode adicionar ao painel que a iniciou.')
 })
 
 test('preferências antigas de auditoria voltam ao filtro geral sem ocultar tarefas', () => {
