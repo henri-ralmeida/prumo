@@ -137,7 +137,7 @@ Abra uma nova sessão depois de instalar. `doctor` distingue arquivos instalados
 
 ### Operações do dashboard
 
-Use **tela dividida** para acompanhar de duas a quatro demandas lado a lado, cada uma com seu seletor e filtros. Após o relatório do **Especialista em Segurança** ficar pronto, selecione os achados e copie o prompt para o Orquestrador. A fase de segurança entra no mesmo grafo após seu aceite explícito.
+Use **tela dividida** para acompanhar de duas a quatro demandas lado a lado, cada uma com seu seletor e filtros. Após o relatório do **Spec Segurança** ficar pronto, selecione os achados e copie o prompt para o Orquestrador. A fase de segurança entra no mesmo grafo após seu aceite explícito.
 
 ```sh
 prumo dashboard status

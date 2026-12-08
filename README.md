@@ -137,7 +137,7 @@ Open a new session after installation. `doctor` distinguishes installed files, c
 
 ### Dashboard operations
 
-Use **Split screen** to monitor two to four runs side by side, each with its own run selector and filters. Open the **Security Specialist** report when it is ready, select findings, and copy the correction prompt to the Orchestrator. The new security phase stays in the same graph and requires your explicit approval.
+Use **Split screen** to monitor two to four runs side by side, each with its own run selector and filters. Open the **Spec Security** report when it is ready, select findings, and copy the correction prompt to the Orchestrator. The new security phase stays in the same graph and requires your explicit approval.
 
 ```sh
 prumo dashboard status

@@ -4,8 +4,9 @@ Historical tag and commit corrections are documented in [Release history recover
 
 ## 2.12.1 — 2026-11-10
 
-- Selecione achados no relatório do Especialista em Segurança e copie um prompt para propor, com aceite explícito, uma fase de correção no mesmo grafo.
-- Acompanhe de duas a quatro demandas lado a lado, com seletores e filtros independentes.
+- Selecione achados no relatório do Spec Segurança e copie um prompt para propor, com aceite explícito, uma fase de correção no mesmo grafo.
+- Abra a tela dividida ao lado do seletor de plano, acompanhe até quatro demandas e ajuste a quantidade de painéis sem sair do modo dividido.
+- Consulte a entidade Spec QA e o roteiro de revisão de qualidade da entrega inteira.
 - Dê tempo para o npm localizar a instalação global quando sua inicialização estiver lenta.
 
 - Mantenha cards e eventos no espaço e na execução selecionados. Mostre a revisão atual, as etapas dispensadas e as dependências aceitas pelo usuário mesmo com histórico incompleto.

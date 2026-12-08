@@ -465,7 +465,7 @@ independent review controls until everything is DONE again. Record existing cons
 commands without asking for the same approval again. If the user declines corrections, keep the findings;
 `audit-skip --reason <text> --confirmed-by-user` records that decision without implicitly accepting risks.
 Historical audits without the advisory flag retain their existing gates and re-audit requirements.
-Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility.
+Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility. For a requested quality review across the entire delivery, use [spec-qa](references/spec-qa/SKILL.md).
 
 Then point the dev at the dashboard's **results** tab (`r`): wall clock vs agent time, the
 planning/build/verify split, the critical path against the wall clock, and which tasks were reviewed
