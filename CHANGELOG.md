@@ -6,6 +6,7 @@ Historical tag and commit corrections are documented in [Release history recover
 
 - Selecione achados no relatório do Especialista em Segurança e copie um prompt para propor, com aceite explícito, uma fase de correção no mesmo grafo.
 - Acompanhe de duas a quatro demandas lado a lado, com seletores e filtros independentes.
+- Dê tempo para o npm localizar a instalação global quando sua inicialização estiver lenta.
 
 - Mantenha cards e eventos no espaço e na execução selecionados. Mostre a revisão atual, as etapas dispensadas e as dependências aceitas pelo usuário mesmo com histórico incompleto.
 - Preserve as rodadas e os tempos de atividade ao trocar de revisor. Atribua tempo e consumo somente aos papéis que atuaram e sugira o comando de planejamento individual aplicável.

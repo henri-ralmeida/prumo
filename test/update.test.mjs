@@ -340,6 +340,7 @@ test('update rejects malformed requests before applying installations', () => {
     read: () => JSON.stringify({ version: '1.0.7' }),
   })
   assert.equal(options.shell, undefined, 'npm must not receive shell:true')
+  assert.ok(options.timeout > 14000, 'A descoberta deve tolerar a inicialização lenta do npm observada no Windows')
   assert.deepEqual(state, { running: false, version: '1.0.7', packageRoot: join(source, '@henri-ralmeida', 'prumo') })
 })
 
