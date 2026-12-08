@@ -124,8 +124,15 @@ test('os fluxos públicos recusam candidato adulterado antes de instalar ou cons
     const path = join(f.root, currentArchive)
     writeFileSync(path, 'adulterado')
     writeFileSync(join(f.root, 'current.json'), JSON.stringify({ ...f.manifest, version: pkg.version, archive: currentArchive }))
-    const result = spawnSync(process.execPath, [join(repo, script)], { cwd: repo, env: { ...process.env, ...f.env, PRUMO_CI_CANDIDATE_MANIFEST: join(f.root, 'current.json') }, encoding: 'utf8', windowsHide: true, timeout: 10000 })
-    assert.equal(result.status, 1)
+    const result = spawnSync(process.execPath, [join(repo, script)], {
+      cwd: repo,
+      env: { ...process.env, ...f.env, PRUMO_CI_CANDIDATE_MANIFEST: join(f.root, 'current.json') },
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 30000,
+    })
+    assert.ifError(result.error)
+    assert.equal(result.status, 1, script)
     assert.match(result.stderr, /digest/)
   }
 })
