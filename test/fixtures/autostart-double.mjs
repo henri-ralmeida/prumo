@@ -12,7 +12,11 @@ export const dashboardStatus = async () => status;
 export const dashboardNeedsRepair = () => process.env.PRUMO_TEST_DASHBOARD_REPAIR === '1';
 export const enableDashboard = async () => result;
 export const disableDashboard = async () => result;
-export const restartDashboard = async () => result;
+export const restartDashboard = async options => {
+  const expected = process.env.PRUMO_TEST_DASHBOARD_LANG;
+  if (expected && options?.lang !== expected) throw new Error('Dashboard restart received the wrong language');
+  return result;
+};
 import { appendFileSync } from 'node:fs';
 export const stopDashboardForUpdate = async () => {
   if (process.env.PRUMO_TEST_STOP_LOG) appendFileSync(process.env.PRUMO_TEST_STOP_LOG, 'stop\\n');

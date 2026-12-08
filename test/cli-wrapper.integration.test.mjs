@@ -404,6 +404,17 @@ function updateDouble(extra = {}) {
     PRUMO_TEST_REFRESH_READ_FAILURE: '', PRUMO_TEST_READ_FAILURE_ACTIVE: '', PRUMO_TEST_REPORT_REFRESH: '', ...extra }
 }
 
+test('instalação com idioma explícito reinicia o dashboard nesse idioma', t => {
+  const f = detectedClaude(t, 'prumo-cli-dashboard-install-lang-')
+  const update = updateDouble()
+  const dashboard = dashboardDouble({ enabled: true, registered: true }, { ok: true, url: 'http://localhost:4949' })
+  const response = runCli(f.home, ['install', '--claude', '--lang', 'pt-BR'], {
+    ...update, ...dashboard, NODE_OPTIONS: `${update.NODE_OPTIONS} ${dashboard.NODE_OPTIONS}`,
+    PRUMO_LANG: 'en', PRUMO_TEST_DASHBOARD_LANG: 'pt-BR',
+  }, f.project)
+  assert.equal(response.status, 0, response.output)
+})
+
 test('instalação concluída informa ativação, reinício e falha do dashboard sem perder configuração', t => {
   for (const scenario of ['enable', 'restart', 'error', 'conflict', 'unknown', 'configuration-conflict']) {
     const f = detectedClaude(t, `prumo-cli-install-dashboard-${scenario}-`)

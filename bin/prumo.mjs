@@ -433,7 +433,7 @@ try {
       }
     }
     if (command === 'install' && !lifecycleInstall) {
-      const dashboardLang = language()
+      const dashboardLang = lang
       if (dryRun) {
         if (!globalCliContentCurrent(packageRoot, global?.packageRoot, dashboardLang)) print(t('Would refresh global Prumo CLI content from this package'))
       } else {
@@ -456,7 +456,7 @@ try {
       }
     }
     if (command === 'install') {
-      const dashboardLang = language()
+      const dashboardLang = lang
       const dashboard = await reconcileDashboardInstall(successfulHarnesses, {
         openBrowser: openDashboardBrowser,
         dryRun,
