@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import * as validationRuntime from '../scripts/validation.mjs'
 import * as readinessRuntime from '../scripts/execution-readiness.mjs'
 import { hydrateDiscoveries } from '../scripts/discovery-history.mjs'
+import { isReadyForReview } from '../scripts/review-readiness.mjs'
+import { currentStageSkips } from '../scripts/stage-skips.mjs'
 import { initializeLegacyPlanFixture } from './fixtures/legacy-plan-init.mjs'
 
 const engine = resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/engine.mjs')
@@ -2529,14 +2531,15 @@ test('selective plan-defect replanning keeps sibling phase plans current', t => 
   assert.equal(projection.phaseWorkflows.F1.discussionAttempts[0].discovery, undefined)
   const server = readFileSync(new URL('../scripts/serve.mjs', import.meta.url), 'utf8')
   const helpers = server.slice(server.indexOf('function phaseTargets('), server.indexOf('function json('))
-  const serverDerive = new Function('validation', 'readiness', 'state', `
+  const serverDerive = new Function('validation', 'readiness', 'isReadyForReview', 'currentStageSkips', 'state', `
     const { discoveryDigest, hasCurrentTaskPlan, phasePlanningContext, planningContext, usesCurrentPlanning, currentPlanningSkip } = validation;
     const { executionReadiness, isExternalBlock } = readiness;
     ${helpers}
     return derive(state);
   `)
   const hydrated = hydrateDiscoveries(f.state(), join(f.root, '.specs/graph/phase-negative'))
-  const response = JSON.parse(JSON.stringify({ ...hydrated, derived: serverDerive(validationRuntime, readinessRuntime, hydrated) }))
+  const derived = serverDerive(validationRuntime, readinessRuntime, isReadyForReview, currentStageSkips, hydrated)
+  const response = JSON.parse(JSON.stringify({ ...hydrated, derived }))
   assert.equal(response.phaseWorkflows.F1.discussionAttempts[0].discovery, undefined)
   assert.equal(response.derived.A.effective, 'ready', 'o servidor calcula prontidão antes da serialização compacta')
   assert.deepEqual(response.derived.A.executionReadiness, projection.derived.A.executionReadiness)
