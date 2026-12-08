@@ -11,7 +11,6 @@ import { packageContentManifest, packageDistributionFiles } from '../scripts/pac
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const rootFiles = ['package.json', 'SKILL.md', 'README.md', 'README.pt-BR.md', 'CHANGELOG.md', 'LICENSE']
-const bundleScripts = ['messages.json', 'region.mjs', 'i18n.mjs', 'storage.mjs', 'atomic-state.mjs', 'discovery-history.mjs', 'legacy-attempts.mjs', 'validation.mjs', 'stage-skips.mjs', 'task-renumber.mjs', 'task-scope.mjs', 'delivery-evidence.mjs', 'run-metadata.mjs', 'security-audit.mjs', 'cvss4.mjs', 'recorded-timing.mjs', 'execution-readiness.mjs', 'contract-drift.mjs', 'sync-plan-audit.mjs', 'task-identifiers.mjs', 'dashboard-diagnostics.mjs', 'dashboard-service.mjs', 'dashboard-supervisor.mjs', 'dashboard-update.mjs', 'dashboard.html', 'installation-bundle.mjs', 'engine-args.mjs', 'command-metrics.mjs', 'review-readiness.mjs', 'engine.mjs', 'serve-args.mjs', 'serve.mjs']
 
 function fixture(t, prefix) {
   const root = mkdtempSync(join(resolve(tmpdir()), prefix))
@@ -36,12 +35,7 @@ function bundleFixture(t) {
   mkdirSync(join(root, 'references', 'nested'), { recursive: true })
   writeFileSync(join(root, 'references', 'guide.md'), 'guia')
   writeFileSync(join(root, 'references', 'nested', 'detail.md'), 'detalhe')
-  mkdirSync(join(root, 'lib'), { recursive: true })
-  copyFileSync(join(repository, 'lib', 'release-notes.mjs'), join(root, 'lib', 'release-notes.mjs'))
-  for (const name of [...bundleScripts, 'planning-context.mjs', 'replanning-recovery.mjs', 'git-directory-evidence.mjs', 'release-notes.json']) {
-    mkdirSync(dirname(join(root, 'scripts', name)), { recursive: true })
-    copyFileSync(join(repository, 'scripts', name), join(root, 'scripts', name))
-  }
+  for (const name of ['lib', 'scripts']) cpSync(join(repository, name), join(root, name), { recursive: true })
   return root
 }
 

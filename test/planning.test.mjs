@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, existsSync, realpathSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync, existsSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -329,10 +329,7 @@ function startWithQuotedPaths(t, shellEnv) {
   f.finish('T1', { ...f.artifact('T1'), steps: ['Inspect', 'Report'] })
 
   const copiedScripts = join(f.root, "engine path & 'quoted'")
-  mkdirSync(copiedScripts)
-  for (const file of ['engine.mjs', 'engine-args.mjs', 'planning-context.mjs', 'replanning-recovery.mjs', 'git-directory-evidence.mjs', 'atomic-state.mjs', 'discovery-history.mjs', 'legacy-attempts.mjs', 'validation.mjs', 'stage-skips.mjs', 'task-renumber.mjs', 'task-scope.mjs', 'execution-readiness.mjs', 'storage.mjs', 'i18n.mjs',
-    'messages.json', 'region.mjs', 'sync-plan-audit.mjs', 'contract-drift.mjs', 'task-identifiers.mjs', 'review-readiness.mjs', 'command-metrics.mjs', 'delivery-evidence.mjs', 'run-metadata.mjs', 'security-audit.mjs', 'cvss4.mjs', 'recorded-timing.mjs'])
-    copyFileSync(join(dirname(engine), file), join(copiedScripts, file))
+  cpSync(dirname(engine), copiedScripts, { recursive: true })
   const copiedEngine = join(copiedScripts, 'engine.mjs')
   const home = dirname(f.root)
   const env = { ...process.env, GRAPH_FOREMAN_HOME: home, GRAPH_ROOT: f.root, PRUMO_HOME: home,
