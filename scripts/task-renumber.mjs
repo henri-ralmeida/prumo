@@ -223,7 +223,7 @@ export function renumberTasks(original, originalPlan, mapping, { contextDigests 
     digests = next
     for (const [before, after] of pairs) for (const [key, value] of Object.entries(before)) {
       if (typeof value !== 'string' || !bindingKey(key) || key === 'discoveryArtifact') continue
-      if (key === 'context' && value.startsWith('[')) {
+      if ((key === 'context' || key === 'planContext') && value.startsWith('[')) {
         // Contextos de fase são tuplas JSON, não texto livre nem comandos.
         const context = JSON.parse(value)
         after[key] = JSON.stringify([context[0], context[1], context[2], remapPhase(context[3]),
