@@ -163,3 +163,32 @@ test('Spec QA conserva a entrega e encaminha somente a correção selecionada at
   f.ok('qa-cancel', '--reason', 'Fixture review ended', '--confirmed-by-user')
   assert.equal(f.state().qaReview.attempts.at(-1).cancellation.confirmedByUser, true)
 })
+
+test('as skills das entidades Spec só ensinam comandos e opções que o motor aceita', async () => {
+  const { engineGeneralHelp, parseEngineArgs } = await import('../scripts/engine-args.mjs')
+  // A skill orienta o agente: um comando ou uma opção inexistente faria o fluxo falhar na hora de executar.
+  const known = new Set(engineGeneralHelp().map(item => item.command))
+  const seen = []
+  for (const name of ['spec-qa', 'spec-security']) {
+    const text = readFileSync(new URL(`../references/${name}/SKILL.md`, import.meta.url), 'utf8')
+    for (const [, span] of text.matchAll(/`([a-z][a-z-]+(?: [^`]*)?)`/g)) {
+      const [command, ...rest] = span.replace(/<[^>]*>/g, 'value').match(/"[^"]*"|\S+/g)
+      if (!known.has(command)) continue
+      seen.push(command)
+      assert.doesNotThrow(() => parseEngineArgs(command, rest.map(token => token.replace(/^"|"$/g, ''))), `${name}: ${span}`)
+    }
+  }
+  for (const command of ['qa-propose', 'qa-start', 'qa-finish', 'qa-cancel', 'qa-fix-plan', 'audit-propose', 'audit-start', 'audit-fix-plan', 'audit-skip', 'audit-accept', 'sync-plan'])
+    assert.ok(seen.includes(command), `as skills Spec descrevem ${command}`)
+})
+
+test('o relatório de exemplo da skill Spec QA passa pela mesma validação do qa-finish', async () => {
+  const { finishQaReview } = await import('../scripts/qa-review.mjs')
+  // O exemplo é copiado por agentes; se o motor o recusasse, a revisão terminaria sem relatório.
+  const text = readFileSync(new URL('../references/spec-qa/SKILL.md', import.meta.url), 'utf8')
+  const report = JSON.parse(text.match(/```json\n([\s\S]*?)```/)[1])
+  const state = { qaReview: { attempts: [{ n: 1, contract: { partial: true, delivery: report.delivery, scenarios: report.results.map(({ id }) => ({ id })) } }] } }
+  const attempt = finishQaReview(state, report, '2026-01-01T00:00:00.000Z')
+  assert.deepEqual(attempt.report.results.map(item => item.outcome), ['fail', 'limited'])
+  assert.deepEqual(attempt.report.findings.map(item => item.scenarios), [['reservation-retry']])
+})
