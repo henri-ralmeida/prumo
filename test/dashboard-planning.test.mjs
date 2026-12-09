@@ -170,7 +170,7 @@ test('a varredura de segurança antecipada aparece como relatório parcial e abr
   assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /data-security-select/)
 })
 
-test('a tela dividida abre dois seletores e mantém até quatro painéis lado a lado', () => {
+test('a tela dividida abre dois painéis e aceita quantos painéis houver demandas em andamento', () => {
   const ui = dashboard('pt-BR')
   const panes = ui.run("$('#splitPanes')")
   panes.children = []
@@ -183,20 +183,142 @@ test('a tela dividida abre dois seletores e mantém até quatro painéis lado a 
   panes.replaceChildren = () => { panes.children.length = 0 }
   const dialog = ui.run("$('#splitBoard')")
   dialog.showModal = () => { dialog.open = true }
-  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'entrega-1'; RUN_CATALOG = { runs: [1,2,3,4].map(n => ({ root: 'equipe', run: 'entrega-' + n })) }; openSplitBoard()")
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'entrega-1'; RUN_CATALOG = { runs: [1,2,3,4,5,6].map(n => ({ root: 'equipe', run: 'entrega-' + n })) }; openSplitBoard()")
   const runs = () => panes.children.map(frame => new URL(frame.src).searchParams.get('run'))
   assert.deepEqual(runs(), ['entrega-1', 'entrega-2'])
-  ui.run('addSplitPane(); addSplitPane(); addSplitPane()')
-  assert.deepEqual(runs(), ['entrega-1', 'entrega-2', 'entrega-3', 'entrega-4'])
-  assert.equal(panes.style['--split-count'], 4)
-  assert.equal(ui.nodes.get('#addSplitPane').disabled, true)
-  ui.run('removeSplitPane(); removeSplitPane(); removeSplitPane(); removeSplitPane()')
+  ui.run('addSplitPane(); addSplitPane(); addSplitPane(); addSplitPane()')
+  assert.deepEqual(runs(), ['entrega-1', 'entrega-2', 'entrega-3', 'entrega-4', 'entrega-5', 'entrega-6'])
+  assert.equal(panes.style['--split-count'], 6)
+  // There is no panel cap: adding stops only when no other run in progress is left to show.
+  assert.equal(ui.nodes.get('#addSplitPane').disabled, false)
+  assert.equal(ui.run('addSplitPane()'), false)
+  assert.deepEqual(panes.children.map(frame => frame.style.width), Array(6).fill((100 / 6).toFixed(4) + '%'))
+  ui.run('removeSplitPane(); removeSplitPane(); removeSplitPane(); removeSplitPane(); removeSplitPane(); removeSplitPane()')
   assert.equal(ui.nodes.get('#removeSplitPane').disabled, true)
   assert.deepEqual(runs(), ['entrega-1'])
   assert.match(ui.nodes.get('#splitCount').textContent, /1 painel/)
   ui.run('addSplitPane()')
   assert.deepEqual(runs(), ['entrega-1', 'entrega-2'])
   assert.equal(ui.run('CURRENT_RUN'), 'entrega-1')
+})
+
+test('a tela dividida organiza os painéis lado a lado, empilhados ou em grade, com divisores e encaixe por arraste', () => {
+  const ui = dashboard('pt-BR')
+  const panes = ui.run("$('#splitPanes')")
+  panes.children = []
+  Object.defineProperty(panes, 'childElementCount', { get: () => panes.children.length })
+  Object.defineProperty(panes, 'lastElementChild', { get: () => panes.children.at(-1) })
+  panes.append = frame => {
+    frame.remove = () => panes.children.splice(panes.children.indexOf(frame), 1)
+    panes.children.push(frame)
+  }
+  panes.replaceChildren = () => { panes.children.length = 0 }
+  const dialog = ui.run("$('#splitBoard')")
+  dialog.showModal = () => { dialog.open = true }
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c', 'd'].map(run => ({ root: 'equipe', run })) }; openSplitBoard(); addSplitPane()")
+  const [a, b, c] = panes.children
+  const box = frame => [frame.style.left, frame.style.top, frame.style.width, frame.style.height]
+  const pct = value => (value * 100).toFixed(4) + '%'
+  const top = (fraction) => `calc(${pct(fraction)} + 26px)`, height = (fraction) => `calc(${pct(fraction)} - 26px)`
+  assert.deepEqual(box(c), [pct(2 / 3), top(0), pct(1 / 3), height(1)], 'New panels open side by side.')
+  const chrome = () => ui.nodes.get('#splitChrome').innerHTML
+  assert.equal((chrome().match(/class="split-bar"/g) ?? []).length, 3)
+  assert.equal((chrome().match(/role="separator"/g) ?? []).length, 2)
+  assert.match(chrome(), /aria-label="mover painel 3: arraste até a borda de outro painel ou use as setas para encostá-lo num lado"/)
+  assert.match(chrome(), /<span>c<\/span>/)
+
+  // Dropping a panel on the bottom edge of another stacks the two in that column.
+  ui.run('splitMove(target, "bottom", anchor)', { target: c, anchor: a })
+  assert.deepEqual(box(a), [pct(0), top(0), pct(0.5), height(0.5)])
+  assert.deepEqual(box(c), [pct(0), top(0.5), pct(0.5), height(0.5)])
+  assert.deepEqual(box(b), [pct(0.5), top(0), pct(0.5), height(1)])
+  assert.match(chrome(), /aria-orientation="horizontal"/)
+  assert.equal(panes.children.indexOf(c), 2, 'Moving a panel never reorders the frames, which would reload them.')
+
+  // The centre of another panel swaps their places.
+  ui.run('splitMove(target, "center", anchor)', { target: b, anchor: a })
+  assert.deepEqual(box(b), [pct(0), top(0), pct(0.5), height(0.5)])
+  assert.deepEqual(box(a), [pct(0.5), top(0), pct(0.5), height(1)])
+
+  // Divider keys resize only the two neighbours and stop at a usable minimum size.
+  const divider = (key, index = 0) => ui.run('splitKey(event)', { event: { key, preventDefault() {}, target: { closest: selector => selector === '[data-split-divider]' ? { dataset: { splitDivider: String(index) } } : null } } })
+  const vertical = ui.run('splitView.dividers.findIndex(item => item.node.dir === "row")')
+  divider('ArrowRight', vertical)
+  assert.deepEqual(box(a).slice(0, 3), [pct(0.52), top(0), pct(0.48)])
+  divider('ArrowDown', vertical)
+  assert.equal(a.style.left, pct(0.52), 'Up and down arrows do not move a vertical divider.')
+  ui.run('splitResize(splitView.dividers[index], 5)', { index: vertical })
+  assert.equal(a.style.width, pct(0.14), 'A panel keeps at least 140 px.')
+
+  // Arrow keys on a panel's move handle dock it to that side of the whole board.
+  const handle = (key, index) => ui.run('splitKey(event)', { event: { key, preventDefault() {}, target: { closest: selector => selector === '[data-split-move]' ? { dataset: { splitMove: String(index) } } : null } } })
+  handle('ArrowUp', ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: a }))
+  assert.deepEqual(box(a), [pct(0), top(0), pct(1), height(1 / 3)], 'Docked panels share the stack equally.')
+  handle('Enter', 0)
+  assert.deepEqual(box(a), [pct(0), top(0), pct(1), height(1 / 3)], 'Other keys leave the layout unchanged.')
+
+  // Dragging a handle shows where the panel will land, then docks it there.
+  const pointer = (name, x, y, index) => ui.run(`${name}(event)`, { event: { clientX: x, clientY: y, pointerId: 1, preventDefault() {}, target: { closest: selector => selector === '[data-split-move]' && index !== undefined ? { dataset: { splitMove: String(index) }, setPointerCapture() {} } : null } } })
+  pointer('splitPointerDown', 500, 10, ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: a }))
+  assert.equal(dialog.classList.contains('split-dragging'), true)
+  pointer('splitPointerMove', 502, 11)
+  assert.equal(ui.run('splitDrag.drop'), null, 'A small movement is not a drag.')
+  pointer('splitPointerMove', 990, 400)
+  assert.equal(ui.run('splitDrag.drop.side'), 'right')
+  assert.match(chrome(), /class="split-drop" style="left:50\.0000%;top:0\.0000%;width:50\.0000%;height:100\.0000%"/)
+  pointer('splitPointerUp')
+  assert.equal(dialog.classList.contains('split-dragging'), false)
+  assert.deepEqual(box(a), [pct(0.5), top(0), pct(0.5), height(1)])
+  pointer('splitPointerDown', 100, 300, ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: b }))
+  pointer('splitPointerMove', 150, 620)
+  assert.equal(ui.run('splitDrag.drop.side'), 'bottom')
+  assert.equal(ui.run('splitDrag.drop.target === anchor', { anchor: c }), true)
+  pointer('splitPointerMove', 750, 350)
+  assert.equal(ui.run('splitDrag.drop.side'), 'center')
+  pointer('splitPointerMove', 20, 2)
+  pointer('splitPointerMove', 300, 2)
+  pointer('splitPointerMove', 300, 690)
+  assert.equal(ui.run('splitDrag.drop.side'), 'bottom')
+  assert.equal(ui.run('splitDrag.drop.target'), undefined, 'The board edge docks to the whole board.')
+  pointer('splitPointerMove', 2, 300)
+  pointer('splitPointerUp')
+  assert.deepEqual(box(b), [pct(0), top(0), pct(1 / 3), height(1)])
+
+  // Dragging a divider follows the pointer from where the drag started.
+  const dividerIndex = ui.run('splitView.dividers.findIndex(item => item.node.dir === "row")')
+  ui.run('splitPointerDown(event)', { event: { clientX: 333, clientY: 300, pointerId: 2, preventDefault() {}, target: { closest: selector => selector === '[data-split-divider]' ? { dataset: { splitDivider: String(dividerIndex) }, setPointerCapture() {} } : null } } })
+  ui.run('splitPointerMove(event)', { event: { clientX: 433, clientY: 300 } })
+  assert.match(chrome(), /class="split-divider active"/)
+  assert.equal(Number.parseFloat(b.style.width).toFixed(2), (100 / 3 + 10).toFixed(2))
+  pointer('splitPointerUp')
+  pointer('splitPointerUp')
+
+  // Presets rebuild the layout from the current panels.
+  ui.run("splitPreset('grid')")
+  assert.deepEqual([b, c, a].map(frame => frame.style.width), [pct(0.5), pct(0.5), pct(1)], 'The grid keeps the current reading order.')
+  ui.run("splitPreset('col')")
+  assert.deepEqual([a, b, c].map(frame => frame.style.height), [height(1 / 3), height(1 / 3), height(1 / 3)])
+  ui.run("splitPreset('row')")
+  assert.deepEqual([a, b, c].map(frame => frame.style.top), [top(0), top(0), top(0)])
+
+  // A panel's close button removes that panel; the last panel stays.
+  const close = index => ui.run('splitClick(event)', { event: { target: { closest: selector => selector === '[data-split-close]' ? { dataset: { splitClose: String(index) } } : null } } })
+  close(ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: b }))
+  assert.deepEqual(panes.children, [a, c])
+  assert.deepEqual([a, c].map(frame => frame.style.width), [pct(0.5), pct(0.5)])
+  ui.run('splitClick(event)', { event: { target: { closest: () => null } } })
+  close(0)
+  close(0)
+  assert.deepEqual(panes.children, [a])
+  assert.equal(ui.nodes.get('#removeSplitPane').disabled, true)
+  ui.run("splitPreset('grid'); splitMove(target, 'left', target)", { target: a })
+  assert.deepEqual(box(a), [pct(0), top(0), pct(1), height(1)])
+  ui.run('splitPointerMove(event); splitPointerUp()', { event: { clientX: 0, clientY: 0 } })
+  dialog.close = () => ui.run('closeSplitPanes()')
+  dialog.close()
+  assert.equal(ui.nodes.get('#splitChrome').innerHTML, '')
+  ui.run("splitPreset('row')")
+  assert.equal(ui.nodes.get('#splitChrome').innerHTML, '')
 })
 
 test('adicionar painel consulta o catálogo atual e abre apenas uma demanda em andamento ainda fora da tela', async () => {
