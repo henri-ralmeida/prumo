@@ -6860,3 +6860,11 @@ test('a auditoria pendente aparece no resumo lateral e na lista de execuções s
   assert.equal((options.match(/auditoria de segurança pendente/g) ?? []).length, 2, 'rotulo acessivel e texto visivel somente da execucao com portao aberto')
   assert.match(options, /no prumo<i aria-hidden="true"/)
 })
+
+test('todos os ícones das entidades usam a mesma grade e o mesmo traço', () => {
+  // Uma grade diferente afina o traço ao escalar e faz um card parecer mais apagado que os outros.
+  const icons = [...html.matchAll(/<svg class="ric" viewBox="([^"]+)"/g)].map(match => match[1])
+  assert.ok(icons.length >= 12, 'painel e guia desenham as seis entidades')
+  assert.deepEqual([...new Set(icons)], ['0 0 24 24'])
+  assert.match(html, /\.role \.ric :is\(path, circle, line\) \{ stroke: currentColor; stroke-width: 1\.8;/)
+})
