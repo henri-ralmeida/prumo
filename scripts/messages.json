@@ -440,6 +440,8 @@
   "Run source plan: {0}; checked plan: {1}": "Plano fonte da execução: {0}; plano verificado: {1}",
   "WARNING: task {0} {1} is marked as a code claim; provide {2}. Check the cited behavior independently; a reference alone does not prove it": "AVISO: a tarefa {0}, {1}, está marcada como afirmação sobre código; informe {2}. Confira o comportamento citado de forma independente; a referência, sozinha, não o comprova",
   "Preserved task {0} differs in fields: {1}": "Tarefa preservada {0} difere nos campos: {1}",
+  "WARNING: renumber-tasks moved this run source to {0}; the plan file with the original name {1} still exists and is not read by sync-plan. Edit {0} instead": "AVISO: renumber-tasks passou a fonte desta execução para {0}; o arquivo de plano com o nome original {1} ainda existe e o sync-plan não o lê. Edite {0}",
+  "The checked plan {0} is not the plan this run uses as its source; edit {1} (renumber-tasks creates a new source file) or pass it with --plan": "O plano verificado {0} não é o plano que a execução usa como fonte; edite {1} (renumber-tasks cria um novo arquivo fonte) ou informe-o com --plan",
   "sync-plan warning: new leaf task {0} is cited by blocked task {1}": "sync-plan aviso: a nova tarefa folha {0} é citada pela tarefa bloqueada {1}",
   "no state changes; plan differs for preserved tasks: {0}. Use refresh-contract for an approved validation change; do not fail/retry completed work to refresh a contract.": "nenhum estado alterado; o plano difere nas tarefas concluídas preservadas: {0}. Crie uma tarefa de acompanhamento; não reescreva o histórico concluído.",
   "run \"{0}\" already matches plan ({1} tasks)": "a execução \"{0}\" já corresponde ao plano ({1} tarefas)",

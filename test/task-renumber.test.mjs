@@ -842,3 +842,127 @@ test('falha na troca atômica mantém estado, fonte e log anteriores ativos e li
   f.ok('renumber-tasks', '--map', mapping, '--confirmed-by-user')
   assert.equal(f.state().tasks.T1.previousTaskId, 'T3')
 })
+
+for (const lang of ['en', 'pt-BR']) test(`sync-plan cita a fonte da execução e avisa sobre o plano com o nome original após renumerar (${lang})`, t => {
+  const f = fixture(t)
+  f.planPhase()
+  f.ok('authorize', '--scope', 'phase:F1', '--confirmed-by-user')
+  f.ok('start', 'T3', '--agent', 'executor')
+  f.ok('review', 'T3', '--agent', 'reviewer')
+  f.ok('validate', 'T3', '--ok', '--evidence', 'Critérios e resultado conferidos', '--cwd', f.project)
+  f.ok('done', 'T3')
+  f.ok('renumber-tasks', '--map', mapping, '--confirmed-by-user')
+  const renumbered = f.state().plan.source
+  assert.notEqual(renumbered, f.planPath)
+  const run = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan', '--plan', f.planPath, '--dry-run')
+  const output = run.stdout + run.stderr
+  assert.ok(output.includes(JSON.stringify(renumbered)), output)
+  assert.match(output, lang === 'en' ? /differs in fields: phase, title/ : /difere nos campos: phase, title/)
+  assert.match(output, lang === 'en' ? /not the plan this run uses as its source/ : /não é o plano que a execução usa como fonte/)
+  // Contraprova: o plano fonte da própria execução não gera o aviso.
+  const own = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan', '--plan', renumbered, '--dry-run')
+  assert.doesNotMatch(own.stdout + own.stderr, lang === 'en' ? /not the plan this run uses/ : /não é o plano que a execução usa/)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`sync-plan que grava com outro plano não afirma que ele não é a fonte (${lang})`, t => {
+  const f = fixture(t)
+  f.planPhase()
+  f.ok('authorize', '--scope', 'phase:F1', '--confirmed-by-user')
+  f.ok('start', 'T3', '--agent', 'executor')
+  f.ok('review', 'T3', '--agent', 'reviewer')
+  f.ok('validate', 'T3', '--ok', '--evidence', 'Critérios e resultado conferidos', '--cwd', f.project)
+  f.ok('done', 'T3')
+  f.ok('renumber-tasks', '--map', mapping, '--confirmed-by-user')
+  const run = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  const output = run.stdout + run.stderr
+  assert.equal(run.status, 0, output)
+  assert.equal(f.state().plan.source, f.planPath)
+  assert.match(output, lang === 'en' ? /differs in fields/ : /difere nos campos/)
+  assert.doesNotMatch(output, lang === 'en' ? /not the plan this run uses/ : /não é o plano que a execução usa/)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`sync-plan sem --plan avisa que o plano com o nome original não é mais lido após renumerar (${lang})`, t => {
+  const f = fixture(t)
+  f.planPhase()
+  f.ok('authorize', '--scope', 'phase:F1', '--confirmed-by-user')
+  f.ok('start', 'T3', '--agent', 'executor')
+  f.ok('review', 'T3', '--agent', 'reviewer')
+  f.ok('validate', 'T3', '--ok', '--evidence', 'Critérios e resultado conferidos', '--cwd', f.project)
+  f.ok('done', 'T3')
+  const warning = lang === 'en' ? /plan file with the original name .* still exists and is not read by sync-plan/ : /arquivo de plano com o nome original .* ainda existe e o sync-plan não o lê/
+  // Contraprova: antes de renumerar, o arquivo com o nome original é a própria fonte e não há aviso.
+  assert.doesNotMatch(f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan').stdout, warning)
+  f.ok('renumber-tasks', '--map', mapping, '--confirmed-by-user')
+  const renumbered = f.state().plan.source
+  // Editar o arquivo com o nome original não muda o que a execução compara; a saída precisa apontar o arquivo certo.
+  const original = JSON.parse(readFileSync(f.planPath, 'utf8'))
+  original.tasks.find(task => task.id === 'T2').title = 'Título editado no arquivo errado'
+  writeFileSync(f.planPath, JSON.stringify(original))
+  const matches = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan')
+  assert.equal(matches.status, 0, matches.stdout + matches.stderr)
+  assert.match(matches.stdout, lang === 'en' ? /already matches plan/ : /já corresponde ao plano/)
+  assert.match(matches.stdout, warning)
+  assert.ok(matches.stdout.includes(JSON.stringify(f.planPath)) && matches.stdout.includes(JSON.stringify(renumbered)), matches.stdout)
+  // Na recusa sem mudança de estado a saída cita a fonte, o campo divergente e o arquivo com o nome original.
+  const source = JSON.parse(readFileSync(renumbered, 'utf8'))
+  source.tasks.find(task => task.id === 'T1').title = 'Título divergente da tarefa concluída'
+  writeFileSync(renumbered, JSON.stringify(source))
+  const refused = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan')
+  assert.equal(refused.status, 0, refused.stdout + refused.stderr)
+  assert.match(refused.stdout, lang === 'en' ? /no state changes; plan differs for preserved tasks: T1/ : /nenhum estado alterado; o plano difere nas tarefas concluídas preservadas: T1/)
+  assert.match(refused.stdout, lang === 'en' ? /Preserved task T1 differs in fields: title/ : /Tarefa preservada T1 difere nos campos: title/)
+  assert.ok(refused.stdout.includes(JSON.stringify(renumbered)), refused.stdout)
+  assert.match(refused.stdout, warning)
+  // Sem o arquivo com o nome original no disco não há o que avisar.
+  rmSync(f.planPath)
+  assert.doesNotMatch(f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan').stdout, warning)
+  // Sem a cópia do estado anterior no backup o nome original é desconhecido; o sync-plan continua respondendo.
+  writeFileSync(f.planPath, JSON.stringify(original))
+  rmSync(join(f.state().taskIdMigrations.at(-1).backup, 'state.json'))
+  const unknown = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan')
+  assert.equal(unknown.status, 0, unknown.stdout + unknown.stderr)
+  assert.doesNotMatch(unknown.stdout, warning)
+})
+
+test('sync-plan pela cópia central não manda editar um arquivo-fonte que não existe mais', t => {
+  const f = fixture(t)
+  f.planPhase()
+  f.ok('authorize', '--scope', 'phase:F1', '--confirmed-by-user')
+  f.ok('start', 'T3', '--agent', 'executor')
+  f.ok('review', 'T3', '--agent', 'reviewer')
+  f.ok('validate', 'T3', '--ok', '--evidence', 'Critérios e resultado conferidos', '--cwd', f.project)
+  f.ok('done', 'T3')
+  const plan = JSON.parse(readFileSync(f.planPath, 'utf8'))
+  plan.tasks.find(task => task.id === 'T3').title = 'Título divergente da tarefa concluída'
+  const central = join(f.root, '.specs', 'graph', 'plans', 'plan.json')
+  mkdirSync(dirname(central), { recursive: true })
+  writeFileSync(central, JSON.stringify(plan))
+  rmSync(f.planPath)
+  const run = f.cliWithEnv({}, 'sync-plan', '--dry-run')
+  assert.equal(run.status, 0, run.stdout + run.stderr)
+  assert.match(run.stdout, /Preserved task T3 differs in fields: title/)
+  assert.doesNotMatch(run.stdout, /not the plan this run uses as its source/)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`sync-plan com --plan para outro arquivo após renumerar não manda editar a fonte que ele substitui (${lang})`, t => {
+  const f = fixture(t)
+  f.planPhase()
+  f.ok('renumber-tasks', '--map', mapping, '--confirmed-by-user')
+  const renumbered = f.state().plan.source
+  const warning = lang === 'en' ? /plan file with the original name/ : /arquivo de plano com o nome original/
+  // O plano informado em --plan passa a ser a fonte da execução; apontar o arquivo renumerado seria a orientação errada.
+  const third = join(f.root, 'terceiro.plan.json')
+  writeFileSync(third, readFileSync(renumbered, 'utf8'))
+  const preview = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan', '--plan', third, '--dry-run')
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr)
+  assert.doesNotMatch(preview.stdout + preview.stderr, warning)
+  const swapped = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan', '--plan', third)
+  assert.equal(swapped.status, 0, swapped.stdout + swapped.stderr)
+  assert.doesNotMatch(swapped.stdout + swapped.stderr, warning)
+  assert.equal(f.state().plan.source, third)
+  // Depois da troca a fonte não veio da renumeração; o aviso não volta a cada sync-plan.
+  const later = f.cliWithEnv({ PRUMO_LANG: lang }, 'sync-plan')
+  assert.equal(later.status, 0, later.stdout + later.stderr)
+  assert.doesNotMatch(later.stdout + later.stderr, warning)
+  assert.ok(!(later.stdout + later.stderr).includes(JSON.stringify(renumbered)), later.stdout)
+})

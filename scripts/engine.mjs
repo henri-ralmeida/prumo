@@ -1160,10 +1160,34 @@ function printSyncPlanAudit(changes, diagnostics) {
   }
 }
 
+const samePlanFile = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+
+// renumber-tasks grava a fonte da execução num arquivo novo e mantém o plano com o nome original no disco; editar esse arquivo
+// não muda o que o sync-plan lê, inclusive quando ele roda sem --plan e responde que nada mudou.
+function printOriginalPlansAfterRenumber(state, source) {
+  // O aviso só vale quando o plano verificado é a fonte criada pelo próprio renumber-tasks. Com --plan apontando outro arquivo,
+  // esse arquivo é que passa a ser a fonte; e depois de uma troca de fonte pelo sync-plan, a fonte já não veio da renumeração.
+  if (!/[\\/][^\\/]*-renumbered-[0-9a-f-]{36}\.plan\.json$/.test(String(state.plan.source)) ||
+      !samePlanFile(resolve(state.plan.source), source)) return
+  const originals = new Set()
+  for (const migration of [...(state.taskIdMigrations ?? []), ...(state.phaseIdMigrations ?? [])]) {
+    let original
+    // Sem a cópia do estado anterior no backup não há nome original conhecido; o sync-plan segue sem o aviso.
+    try { original = JSON.parse(readFileSync(join(migration.backup, 'state.json'), 'utf8')).plan.source } catch { continue }
+    if (existsSync(original) && !samePlanFile(resolve(original), source)) originals.add(original)
+  }
+  for (const original of originals)
+    log('[prumo] ' + tr('WARNING: renumber-tasks moved this run source to {0}; the plan file with the original name {1} still exists and is not read by sync-plan. Edit {0} instead', JSON.stringify(state.plan.source), JSON.stringify(original)))
+}
+
 function printPreservedPlanDifferences(changes, storedSource, source) {
   log('[prumo] ' + tr('Run source plan: {0}; checked plan: {1}', JSON.stringify(storedSource ?? '-'), JSON.stringify(source)))
   for (const change of changes.filter(item => item.preserved))
     log('[prumo] ' + tr('Preserved task {0} differs in fields: {1}', displayIdentifier(change.task), change.fields.map(field => field.field).join(', ')))
+  // Após renumber-tasks a fonte do run é um arquivo novo; editar o arquivo com o nome original não altera o que a execução compara.
+  // Sem o arquivo-fonte no disco a execução lê a cópia central, e o aviso não manda editar um arquivo inexistente.
+  if (storedSource && existsSync(storedSource) && !samePlanFile(resolve(storedSource), source))
+    log('[prumo] ' + tr('The checked plan {0} is not the plan this run uses as its source; edit {1} (renumber-tasks creates a new source file) or pass it with --plan', JSON.stringify(source), JSON.stringify(storedSource)))
 }
 
 function readPlan(planPath, state) {
@@ -2827,6 +2851,7 @@ const commands = {
         existsSync(centralSource) ? centralSource : die('sync-plan needs --plan <plan.json> once')
     }
     const { plan, source } = readPlan(planPath, state)
+    printOriginalPlansAfterRenumber(state, source)
     const qa = auditAction(() => verifyQaCorrectionPlan(state, plan, args['complete-qa'], {
       proposed: args.propose === true, confirmed: args['confirmed-by-user'] === true, dryRun: args['dry-run'] === true,
     }))
@@ -3116,7 +3141,7 @@ const commands = {
         !state.tasks[id]?.executionAuthorization)),
     })
     printSyncPlanAudit(changes, diagnostics)
-    if (preserved.length) printPreservedPlanDifferences(changes, storedSource, source)
+    if (preserved.length) printPreservedPlanDifferences(changes, state.plan.source, source)
     if (removed.length) log('[prumo] ' + tr('Removed tasks: {0}; complete records and identifiers remain preserved in removal history', removed.join(', ')))
     log(
       `[prumo] run "${name}" synced: +${added.length}, updated ${updated.length}, metadata ${metadataUpdated.length}, ` +
