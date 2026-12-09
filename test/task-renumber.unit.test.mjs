@@ -143,6 +143,7 @@ test('vínculos atuais mudam com as referências e evidência inválida permanec
   state.tasks.T3.taskPlan = { research: [], steps: [], digest: 'corrompido', scope: 'obsoleto' }
   state.phaseWorkflows.F1.context = JSON.stringify([state.plan.name, '', 0, 'F1', [['T1', phasePlanningContext(state, state.tasks.T1)]]])
   state.phaseWorkflows.F1.originalContext = JSON.stringify([state.plan.name, '', 0, 'F1', [['T1', 'hash-obsoleto']]])
+  state.tasks.T3.retryPlan = { planContext: state.phaseWorkflows.F1.originalContext }
   const result = renumberTasks(state, plan, { T1: 'T2', T2: 'T1' })
   const nextPlan = result.state.tasks.T1.taskPlan
   assert.equal(nextPlan.digest, taskPlanDigest(nextPlan))
@@ -155,7 +156,8 @@ test('vínculos atuais mudam com as referências e evidência inválida permanec
   assert.equal(result.state.tasks.T3.taskPlan.digest, 'corrompido')
   assert.equal(result.state.tasks.T3.taskPlan.scope, 'obsoleto')
   assert.equal(JSON.parse(result.state.phaseWorkflows.F1.context)[4][0][0], 'T2')
-  assert.equal(JSON.parse(result.state.phaseWorkflows.F1.originalContext)[4][0][1], 'hash-obsoleto')
+  assert.equal(result.state.phaseWorkflows.F1.originalContext, state.phaseWorkflows.F1.originalContext)
+  assert.deepEqual(JSON.parse(result.state.tasks.T3.retryPlan.planContext)[4], [['T2', 'hash-obsoleto']])
 })
 
 test('histórico transitivo é calculado por contexto e passe, sem repetir todo o grafo por campo', () => {
