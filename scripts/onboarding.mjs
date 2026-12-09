@@ -65,8 +65,8 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
   const intro = find('#guideIntroPanel'), roles = find('#guideMockRoles')
   const graph = find('#guideExamplePanel'), gain = find('#guideGainPanel'), command = find('#guideCommandPanel')
   const steps = [
-    { title: 'Why use Prumo?', heading: 'Overview', description: 'An approved plan becomes visible work: clear dependencies, coordinated agents and independent review before completion.', target: 'intro' },
-    { title: 'People and roles', heading: 'Entities', demos: [
+    { title: 'Why use Prumo?', heading: 'Overview', panel: 'intro', description: 'An approved plan becomes visible work: clear dependencies, coordinated agents and independent review before completion.', target: 'intro' },
+    { title: 'People and roles', heading: 'Entities', panel: 'roles', demos: [
       { title: 'The orchestrator', description: 'The Orchestrator discusses scope and coordinates the work.', target: 'orchestrator' },
       { title: 'The planner', description: 'The Planner records the approved plan as tasks.', target: 'planner' },
       { title: 'The executor', description: 'The Executor works on authorized tasks and records evidence.', target: 'executor' },
@@ -74,7 +74,13 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
       { title: 'Spec Security', description: 'After delivery, Spec Security reviews the approved scope with your consent. Open its shield beside the Orchestrator to see its status and report.', target: 'security' },
       { title: 'Spec QA', description: 'Spec QA checks the whole delivery against the approved business scenarios. When the report is ready, select findings and copy the prompt to your main chat. Approved corrections enter the same graph and are independently reviewed.', target: 'qa' },
     ] },
-    { title: 'Explore this dashboard', heading: 'Dashboard', demos: [
+    { title: 'Spec Entities', heading: 'Spec Entities', panel: 'roles', demos: [
+      { title: 'What Spec entities are', description: 'Spec QA and Spec Security are independent specialists outside the build loop. You call them from your main chat; they inspect the delivery without changing code and record a report with evidence.', target: 'specs' },
+      { title: 'Spec QA in practice', description: 'Spec QA turns the approved business scope into scenarios and checks them end to end. Ask for it after delivery, or earlier for a partial review of the work in progress.', target: 'qa' },
+      { title: 'Spec Security in practice', description: 'Spec Security tests only the approved scope in a local environment and scores each finding with CVSS. An early scan on request is partial; the audit of the finished delivery is still offered.', target: 'security' },
+      { title: 'Reading their signals', description: 'A colored status means the report is ready. A pulsing card means there are findings to select: open it, tick the findings and copy the prompt to your main chat. Only corrections you approve become tasks in the same graph.', target: 'signals' },
+    ] },
+    { title: 'Explore this dashboard', heading: 'Dashboard', panel: 'board', demos: [
       { title: 'Phases and tasks', description: 'Phases organize the plan. Task IDs identify the work; their colors show the current state. Click a phase or a task.', target: 'board' },
       { title: 'Filters and counts', description: 'Try the filters. They change the visible cards; completed totals exclude skipped tasks and preserve the full plan.', target: 'filters' },
       { title: 'Maximum simultaneous agents', description: 'The default is 3 simultaneous agents per run, shared by discussion, planning, execution and review. Open the agents control to change it. Apply to all runs updates current runs and saves the default for future runs on this computer; leave it unchecked to change only the selected run.', target: 'agents' },
@@ -82,12 +88,12 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
       { title: 'Progress and activity', description: 'Green counts completed tasks. The other colored segments show discussion, planning, execution and review in progress, without increasing completion.', target: 'activity' },
       { title: 'Security audit cards', description: 'After delivery is DONE, an independent audit can run with your approval. It has its own results panel and no task cards or task filters. Only correction tasks approved in the main chat, after the report finishes, enter planning, execution and independent review.', target: 'security' },
     ] },
-    { title: 'Run results', heading: 'Results', demos: [
+    { title: 'Run results', heading: 'Results', panel: 'results', demos: [
       { title: 'Gain with Prumo', description: 'Compare the full baseline with measured parallel activity and the separate manual coordination estimate.', target: 'gain' },
       { title: 'Recorded agent activity', description: 'Discussion, Planning, Execution and Review count only evidenced activity. Waiting time is excluded.', target: 'times' },
       { title: 'Manual coordination estimate', description: 'Planning, execution and review dispatches use a fixed assumption of 3 minutes per command. Expand the list to inspect the count.', target: 'commands' },
     ] },
-    { title: 'Start here', heading: 'How to use', description: 'First create and approve a plan in your coding environment’s planning mode. Then start Prumo to turn that approved plan into a task graph.', target: 'command' },
+    { title: 'Start here', heading: 'How to use', panel: 'command', description: 'First create and approve a plan in your coding environment’s planning mode. Then start Prumo to turn that approved plan into a task graph.', target: 'command' },
   ]
   let stepIndex = 0, demoIndex = 0, dismissed = true
   let fullscreenOwned = false, fullscreenPending = false
@@ -139,20 +145,25 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
     previous.disabled = stepIndex === 0 && demoIndex === 0
     previous.textContent = translate('back')
     next.textContent = translate(stepIndex === steps.length - 1 ? 'finish guide' : 'next')
-    const roleStep = stepIndex === 1, boardStep = stepIndex === 2, resultsStep = stepIndex === 3
-    intro.hidden = stepIndex !== 0
+    const panel = steps[stepIndex].panel
+    const roleStep = panel === 'roles', boardStep = panel === 'board', resultsStep = panel === 'results'
+    intro.hidden = panel !== 'intro'
     roles.hidden = !roleStep
     graph.hidden = !boardStep
     gain.hidden = !resultsStep
-    command.hidden = stepIndex !== 4
+    command.hidden = panel !== 'command'
     for (const role of roles?.querySelectorAll('[data-guide-role]') ?? []) {
-      mark(role, roleStep && role.dataset.guideRole === content.target)
-      role.setAttribute('aria-pressed', String(roleStep && role.dataset.guideRole === content.target))
-      if (['qa', 'security'].includes(role.dataset.guideRole)) {
-        const active = roleStep && content.target === role.dataset.guideRole
-        role.classList.toggle('live', active)
+      const spec = ['qa', 'security'].includes(role.dataset.guideRole)
+      // The overview of the specialists lights both together; a single specialist pulses as on the dashboard when its findings are ready.
+      const selected = roleStep && (role.dataset.guideRole === content.target || spec && ['specs', 'signals'].includes(content.target))
+      mark(role, selected)
+      role.setAttribute('aria-pressed', String(selected))
+      if (spec) {
+        const working = selected && content.target === 'specs'
+        role.classList.toggle('live', working)
+        role.classList.toggle('findings-ready', selected && !working)
         const status = role.querySelector?.('.os')
-        if (status) status.textContent = translate(active ? role.dataset.guideRole === 'qa' ? 'checking business flows' : 'Auditing locally' : 'idle')
+        if (status) status.textContent = translate(working ? role.dataset.guideRole === 'qa' ? 'checking business flows' : 'Auditing locally' : selected ? 'Report ready' : 'idle')
       }
     }
     if (boardStep || resultsStep) scheduleDemo(boardStep ? content.target === 'security' ? 'security' : 'board' : 'results', content.target)
@@ -239,8 +250,10 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
   next.addEventListener('click', nextStep)
   skip.addEventListener('click', close)
   for (const role of roles?.querySelectorAll('[data-guide-role]') ?? []) role.addEventListener('click', () => {
-    stepIndex = 1
-    demoIndex = steps[1].demos.findIndex(item => item.target === role.dataset.guideRole)
+    const shows = step => step.panel === 'roles' && step.demos.some(item => item.target === role.dataset.guideRole)
+    // A click stays in the current roles step when that step explains the entity.
+    if (!shows(steps[stepIndex])) stepIndex = steps.findIndex(shows)
+    demoIndex = steps[stepIndex].demos.findIndex(item => item.target === role.dataset.guideRole)
     render()
   })
   document.addEventListener('fullscreenchange', () => {
