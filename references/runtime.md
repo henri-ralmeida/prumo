@@ -545,6 +545,11 @@ The dashboard shows the selected stages and reasons. Earlier attempts, failures 
 history; completed tasks are not reopened, files/commits are not undone, and external blocks or paused
 runs still require their normal explicit resolution. Inspect state after each transition before dispatch.
 
+Record the user's actual request as the reason when no further explanation was supplied. Recommend a
+waiver only with concrete context, such as an existing external delivery or a step the user identifies as
+redundant, and describe what remains unverified; recommend redoing a stage when its work needs another
+attempt. A recommendation is never permission to apply it.
+
 ### User-requested stage redo
 
 `redo-execution <task> --reason <text> --confirmed-by-user` accepts running or reviewing tasks.

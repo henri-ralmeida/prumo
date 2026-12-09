@@ -149,11 +149,10 @@ agent state before selecting exactly one current flow:
 | Every task terminal | Close-out and results flow (§6) | — |
 | Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: follow its run, workspace, attempt and findings exactly | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
 
-A prompt copied from the dashboard starts with a `Prumo · … corrections · run … · …` line. It selects the
-run and workspace and asks for a correction proposal. Generate that proposal and show it; the copy itself is
-not approval, because the tasks do not exist yet. The user's single explicit approval of the exact proposal
-is the acceptance of its tasks: apply it and carry every task through planning, execution and independent
-review without asking for the same approval again, unless the proposal changes.
+A dashboard prompt starts with `Prumo · … corrections · run … · …`: it selects the run and workspace and
+asks for a correction proposal. Show the proposal; the copy is not approval, since its tasks do not exist yet.
+One explicit approval of the exact proposal accepts its tasks: carry each through planning, execution and
+independent review without asking for the same approval again, unless the proposal changes.
 
 Persisted state wins over conversational recollection. Never route a task to an executor merely because
 the user requested implementation or because a plan file exists: its current discussion, planning,
@@ -389,19 +388,10 @@ These hold in every state; each one protects the property that makes the graph t
   replaces the current role in its slot, with no hidden reservation ([dispatch.md](references/dispatch.md#capacity)).
 - **Gates are the user's choice.** Use `skip-stages <task> --stages discussion,planning,execution,review`
   with the selected subset, `--reason` and `--confirmed-by-user` only after the user names the task and
-  stages to dispense. One explicit choice can cover all four. Do not infer it from “continue”, cost,
-  failures or a general execution authorization. Explain relevant alternatives and their consequences,
-  then wait for the choice; never present skipping as necessary just to make a failing check pass.
-  Record the actual request as the reason when no further explanation was supplied. Stop the selected
-  native worker before dispensing its active stage. Other tasks retain their controls and workers.
-  Execution dispensed advances to actual review; review dispensed waits for actual execution to stop.
-  If every remaining requirement is completed or dispensed, the task becomes DONE by user decision,
-  releases dependents and shows its waivers. Preserve history and never fabricate an attempt or receipt.
-  Recommend a waiver only with concrete context, such as an existing external delivery or a step the
-  user identifies as redundant; describe what remains unverified. Recommend redoing a stage when its
-  work needs another attempt. A recommendation is never permission to apply it.
-  After every transition inspect persisted state before dispatch: a previously authorized future waiver
-  may complete the task as soon as its remaining prerequisites finish. See [runtime.md](references/runtime.md#explicit-task-stage-waivers).
+  stages to dispense; never infer it from “continue”, cost, failures or a general execution authorization,
+  and never present skipping as the way to make a failing check pass. Preserve history, never fabricate an
+  attempt or receipt, and inspect persisted state after every transition before dispatch. Waiver effects,
+  recommendations and DONE by user decision: [runtime.md](references/runtime.md#explicit-task-stage-waivers).
 - **Eligibility is not permission.** A phase opens only when every external dependency of every unfinished member is `done` or `skipped`,
   and even then it waits for the user to choose it.
 - **A named task in the user's request is a hard scope boundary.** Its prerequisites and internal
