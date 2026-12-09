@@ -2195,7 +2195,7 @@ function dashboard(lang = 'en', width = 1000, session = new Map(), navigation = 
     localStorage: options.localStorage ?? { getItem: () => null, setItem() {} },
     sessionStorage: { getItem: (key) => session.get(key) ?? null, setItem: (key, value) => session.set(key, value) },
     fetch: async () => ({ ok: true, json: async () => ({}) }),
-    URL, URLSearchParams,
+    URL, URLSearchParams, AbortSignal,
     innerWidth: width + 330, innerHeight: 800,
     performance: { now: () => 0 }, CSS: { escape: (text) => text },
     matchMedia: undefined,
@@ -6867,4 +6867,107 @@ test('todos os ícones das entidades usam a mesma grade e o mesmo traço', () =>
   assert.ok(icons.length >= 12, 'painel e guia desenham as seis entidades')
   assert.deepEqual([...new Set(icons)], ['0 0 24 24'])
   assert.match(html, /\.role \.ric :is\(path, circle, line\) \{ stroke: currentColor; stroke-width: 1\.8;/)
+})
+
+test('painel avisa quando deixa de receber o estado do motor e volta ao normal ao reconsultar', async () => {
+  const ui = dashboard('pt-BR')
+  const state = { run: 'rede', createdAt: instant(0), plan: { name: 'Rede', phases: [] },
+    tasks: { T1: { id: 'T1', title: 'Executar', state: 'running', deps: [], tags: [], touches: [], attempts: [], validations: [], notes: [] } },
+    derived: { T1: { effective: 'reviewing', blockedBy: [] } } }
+  let online = true
+  ui.run('SELECTED_ROOT = "root"; SELECTED_RUN = "rede"; fetch = inputFetch', { inputFetch: async input => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (!online) throw new Error('Servidor indisponivel')
+    if (path === '/api/runs') return { ok: true, json: async () => ({ currentRoot: 'root', current: 'rede', runs: [] }) }
+    if (path === '/api/state') return { ok: true, json: async () => state }
+    return { ok: true, json: async () => ({ events: [], revision: 'rede', next: 0, total: 0, complete: true }) }
+  } })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice')?.hidden, true, 'estado recente não mostra aviso')
+  online = false
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 5000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, 'falha curta ainda dentro do limite não alerta')
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 11000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, false)
+  assert.match(ui.nodes.get('#staleNotice').textContent, /desatualizado.*\d{2}:\d{2}:\d{2}/)
+  online = true
+  await ui.run('refreshNow()')
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, 'a reconsulta bem-sucedida remove o aviso')
+  assert.equal(ui.run("eff('T1')"), 'reviewing', 'o selo segue o estado efetivo do motor, não o estado bruto')
+})
+
+test('consulta sem resposta do servidor expira, mostra o aviso e mantém a reconsulta periódica', async () => {
+  const ui = dashboard('pt-BR')
+  const state = { run: 'rede', createdAt: instant(0), plan: { name: 'Rede', phases: [] },
+    tasks: { T1: { id: 'T1', title: 'Executar', state: 'running', deps: [], tags: [], touches: [], attempts: [], validations: [], notes: [] } },
+    derived: {} }
+  const signals = [], timers = []
+  let hanging = false
+  const signal = () => { const listeners = []; const item = { ms: 0, addEventListener: (_, listener) => listeners.push(listener), abort: () => listeners.forEach(fn => fn()) }; return item }
+  ui.run('SELECTED_ROOT = "root"; SELECTED_RUN = "rede"; fetch = inputFetch; AbortSignal = inputSignal; setTimeout = inputTimeout', {
+    inputSignal: { timeout: ms => { const item = signal(); item.ms = ms; signals.push(item); return item } },
+    inputTimeout: (callback, ms) => { timers.push(ms); return timers.length },
+    inputFetch: async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      // Servidor preso: só a expiração da própria consulta encerra a espera.
+      if (hanging) return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('expirou'))))
+      if (path === '/api/runs') return { ok: true, json: async () => ({ currentRoot: 'root', current: 'rede', runs: [] }) }
+      if (path === '/api/state') return { ok: true, json: async () => state }
+      return { ok: true, json: async () => ({ events: [], revision: 'rede', next: 0, total: 0, complete: true }) }
+    } })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true)
+  assert.ok(signals.length >= 2 && signals.every(item => item.ms === 10000), 'toda consulta do ciclo tem prazo de resposta')
+  hanging = true
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 11000 })
+  timers.length = 0
+  const pending = ui.run('tick()')
+  const settled = await Promise.race([pending.then(() => true), new Promise(resolve => setImmediate(() => resolve(false)))])
+  assert.equal(settled, false, 'a consulta aguarda o servidor até o prazo')
+  signals.at(-1).abort()
+  assert.equal(await Promise.race([pending.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 200))]), true,
+    'o prazo encerra a consulta presa')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, false)
+  assert.match(ui.nodes.get('#staleNotice').textContent, /desatualizado/)
+  assert.deepEqual(timers, [1500], 'a próxima consulta periódica continua agendada')
+})
+
+test('painel aberto com o servidor fora do ar avisa que ainda não recebeu o estado', async () => {
+  const ui = dashboard('pt-BR')
+  ui.run('fetch = async () => { throw new Error("Servidor indisponivel") }')
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, 'primeiros segundos ainda dentro do limite')
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 11000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, false)
+  assert.match(ui.nodes.get('#staleNotice').textContent, /ainda não recebeu o estado do motor/)
+})
+
+test('tela dividida pausa a consulta sem acusar painel desatualizado', async () => {
+  const ui = dashboard('pt-BR')
+  const state = { run: 'rede', createdAt: instant(0), plan: { name: 'Rede', phases: [] }, tasks: {}, derived: {} }
+  ui.run('SELECTED_ROOT = "root"; SELECTED_RUN = "rede"; fetch = inputFetch', { inputFetch: async input => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/runs') return { ok: true, json: async () => ({ currentRoot: 'root', current: 'rede', runs: [] }) }
+    if (path === '/api/state') return { ok: true, json: async () => state }
+    return { ok: true, json: async () => ({ events: [], revision: 'rede', next: 0, total: 0, complete: true }) }
+  } })
+  await ui.run('tick()')
+  ui.run('fetch = async () => { throw new Error("Servidor indisponivel") }')
+  ui.run("$('#splitBoard').open = true; Date.now = () => later", { later: Date.parse(instant(100)) + 60000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, 'a pausa intencional não é falha de leitura')
+  ui.run("$('#splitBoard').open = false; Date.now = () => later", { later: Date.parse(instant(100)) + 65000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, 'a contagem recomeça ao sair da pausa')
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 71000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, false, 'falha que continua após a pausa volta a alertar')
+
+  const generation = ui.run('document.hidden = true; TICK_GENERATION')
+  ui.run('refreshNow()')
+  assert.equal(ui.run('TICK_GENERATION'), generation, 'aba oculta não abre nova consulta ao receber foco')
 })
