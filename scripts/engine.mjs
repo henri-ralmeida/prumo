@@ -4716,7 +4716,10 @@ const commands = {
             scope.legacyFingerprint !== last.scopeCheck?.fingerprint &&
             scope.baselineOrderFingerprint !== last.scopeCheck?.fingerprint &&
             scope.newFilesFirstFingerprint !== last.scopeCheck?.fingerprint) {
-          const changes = tr('Delivery changed after scope validation; validate again')
+          /* Os caminhos são os que diferem da linha de base da tentativa; o recibo da validação não guarda
+             conteúdo por arquivo, então a recusa não afirma quais deles mudaram depois da validação. */
+          const changes = tr('Delivery changed after scope validation; validate again') +
+            (scope.paths.length ? '. ' + tr('Delivery paths compared with the attempt baseline: {0}', scope.paths.join(', ')) : '')
           die(scope.excludedPaths.length ? changes + '. ' + scopeAttributionHint(id, scope.excludedPaths) : changes)
         }
       } catch (error) {

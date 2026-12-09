@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync, chmodSync, statSync } from 'node:fs'
+import { writeFileSync, chmodSync, statSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { fixture, check } from './fixtures/approved-graph.mjs'
@@ -63,6 +63,30 @@ test('commit de varios arquivos preserva fingerprint ordenado e done sem aceitar
   f.ok('done', 'T1')
   assert.equal(f.state().tasks.T1.state, 'done')
   assert.deepEqual(f.state().tasks.T1.validations, approved.validations)
+})
+
+test('done recusado por entrega que mudou depois da validacao lista os caminhos da entrega e separa os de trabalho concorrente', t => {
+  const f = fixture(t, { git: true, tasks: [{ id: 'T1', writeScope: 'files', touches: ['own.txt'] }, { id: 'T2', writeScope: 'files', touches: ['other.txt'] }] })
+  f.plan.scopePolicy = 'explicit'; f.writePlan(); f.ok('sync-plan', '--plan', f.source)
+  f.skipTaskPlan('T1'); f.skipTaskPlan('T2'); f.ok('authorize', '--scope', 'run', '--confirmed-by-user')
+  f.ok('start', 'T1', '--agent', 'executor-a'); f.ok('start', 'T2', '--agent', 'executor-b')
+  const own = join(f.project, 'own.txt'), other = join(f.project, 'other.txt')
+  writeFileSync(own, 'entrega propria\n'); writeFileSync(other, 'entrega concorrente\n')
+  f.ok('review', 'T1', '--agent', 'reviewer')
+  f.ok('validate', 'T1', '--ok', '--evidence', 'Entrega conferida', '--cwd', f.project, '--scope-evidence', 'other.txt pertence a entrega concorrente registrada')
+  writeFileSync(other, 'entrega concorrente continuou\n')
+  // A recusa mostra todos os caminhos da entrega e aponta so os do escopo concorrente para atribuicao do revisor.
+  const refused = f.rejects(/Delivery changed after scope validation; validate again/, 'done', 'T1')
+  assert.match(refused, /Delivery paths compared with the attempt baseline: (own\.txt, other\.txt|other\.txt, own\.txt)\./)
+  assert.match(refused, /Paths overlapping recorded concurrent work: other\.txt\. /)
+  assert.match(refused, /validate T1 --ok --evidence <evidence> --scope-evidence <paths and attribution>/)
+  // Sem nenhum caminho diferente da linha de base, a recusa continua sem lista vazia.
+  rmSync(own); rmSync(other)
+  assert.doesNotMatch(f.rejects(/Delivery changed after scope validation; validate again/, 'done', 'T1'), /Delivery paths|concurrent work/)
+  // Contraprova: sem mudanca posterior a entrega continua aceita.
+  writeFileSync(own, 'entrega propria\n'); writeFileSync(other, 'entrega concorrente\n')
+  f.ok('done', 'T1')
+  assert.equal(f.state().tasks.T1.state, 'done')
 })
 
 for (const legacy of [false, true]) test(`commit do conteudo ja revisado preserva aprovacao e permissoes, recibo legado ${legacy}`, t => {
