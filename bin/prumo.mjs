@@ -205,6 +205,8 @@ try {
       if (result.origin || result.path) print(t('origin: {0}; path: {1}', result.origin ?? t('unknown'), result.path ?? t('unknown')))
       if (result.preservedDashboard) print(t('Dashboard on port {0} belongs to another environment and was preserved; origin: {1}; path: {2}',
         result.preservedDashboard.port, result.preservedDashboard.origin ?? t('unknown'), result.preservedDashboard.path))
+      if (result.occupant) print(t('Dashboard on port {0} was not stopped; version: {1}; origin: {2}; path: {3}',
+        result.occupant.port, result.occupant.version ?? t('unknown'), result.occupant.origin ?? t('unknown'), result.occupant.path ?? t('unknown')))
       if (action === 'enable' && result.registered && result.process === 'running') {
         const { reports } = registeredReports({ projects: values.project ?? [] })
         for (const report of reports) {

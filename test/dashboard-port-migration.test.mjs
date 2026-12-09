@@ -224,6 +224,52 @@ for (const action of [enableDashboard, restartDashboard]) for (const [platform, 
   })
 }
 
+for (const action of [enableDashboard, restartDashboard]) test(`${action.name} informa a instalação do dashboard que não pôde ser encerrado`, async t => {
+  const w = world(t, 'linux', 'xdg', { legacy: 'unprovable' })
+  stageLegacyRegistration(w, 'xdg')
+  const originalFetch = w.options.fetch
+  const other = join(w.home, 'Prumo Package')
+  w.options.fetch = async (url, init) => {
+    if (String(url).includes(':4950/') && String(url).endsWith('/about')) return {
+      ok: true, json: async () => ({ product: 'prumo', version: '2.11.7', origin: 'global', path: other }),
+    }
+    return originalFetch(url, init)
+  }
+  const result = await action(w.options)
+  assert.equal(result.ok, false)
+  assert.deepEqual(w.state.killed, [])
+  assert.deepEqual(result.occupant, { port: LEGACY_DASHBOARD_PORT, version: '2.11.7', origin: 'global', path: other })
+})
+
+// Dashboards antigos podem não expor a identidade do pacote: o que não foi informado aparece como desconhecido,
+// em vez de ser inventado a partir desta instalação.
+for (const healthVersion of ['2.8.0', undefined]) test(`restartDashboard sem identidade do pacote informa a versão ${healthVersion ?? 'desconhecida'}`, async t => {
+  const w = world(t, 'linux', 'xdg', { legacy: 'unprovable' })
+  stageLegacyRegistration(w, 'xdg')
+  const originalFetch = w.options.fetch
+  w.options.fetch = async (url, init) => {
+    if (String(url).includes(':4950/')) {
+      if (String(url).endsWith('/about')) return { ok: false }
+      return { ok: true, json: async () => ({ product: 'prumo', mode: 'global', readOnly: true, version: healthVersion, pid: 4242 }) }
+    }
+    return originalFetch(url, init)
+  }
+  const result = await restartDashboard(w.options)
+  assert.equal(result.ok, false)
+  assert.deepEqual(w.state.killed, [])
+  assert.deepEqual(result.occupant, { port: LEGACY_DASHBOARD_PORT, version: healthVersion ?? null, origin: null, path: null })
+})
+
+// Uma falha do próprio mecanismo de parada não é um processo de outra instalação: nenhum ocupante é atribuído.
+test('restartDashboard com falha do mecanismo de parada não atribui ocupante', async t => {
+  const w = world(t, 'linux', 'systemd', { failStop: true })
+  stageLegacyRegistration(w, 'systemd')
+  const result = await restartDashboard(w.options)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /^Startup process stop failed: /)
+  assert.equal('occupant' in result, false)
+})
+
 for (const action of [enableDashboard, restartDashboard]) {
   test(`${action.name} com a 4949 ocupada por processo alheio informa o conflito e não encerra o dashboard antigo`, async t => {
     const w = world(t, 'linux', 'xdg', { newAlien: true })

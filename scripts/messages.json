@@ -2340,6 +2340,7 @@
   "{0} deferred; other eligible phase tasks can continue planning": "{0} adiada; as outras tarefas elegíveis da fase podem continuar o planejamento",
   "Defer a task without blocking the remaining phase planning": "Adia uma tarefa sem bloquear o planejamento restante da fase",
   "Discard a task plan with explicit user confirmation and preserve its history": "Descarta um plano de tarefa com confirmação explícita do usuário e preserva seu histórico",
+  "Dashboard on port {0} was not stopped; version: {1}; origin: {2}; path: {3}": "O dashboard na porta {0} não foi encerrado; versão: {1}; origem: {2}; caminho: {3}",
   "Dashboard on port {0} belongs to another environment and was preserved; origin: {1}; path: {2}": "O dashboard na porta {0} pertence a outro ambiente e foi preservado; origem: {1}; caminho: {2}",
   "WARNING: dashboard health or run catalog on port {0} is unavailable; execution can continue. Inspect prumo dashboard status before changing any process.": "AVISO: a saúde ou o catálogo de execuções do dashboard na porta {0} está indisponível; a execução pode continuar. Consulte prumo dashboard status antes de alterar qualquer processo.",
   "WARNING: engine version {0} differs from dashboard version {1}; inspect prumo dashboard status and update the managed installation.": "AVISO: a versão {0} do motor difere da versão {1} do dashboard; consulte prumo dashboard status e atualize a instalação gerenciada.",

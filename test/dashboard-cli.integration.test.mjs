@@ -89,6 +89,12 @@ export const readDashboardEvents = () => result('logs').events
       assert.doesNotMatch(r.stdout, /kill|Stop process|encerre|Stop the/)
     }
   })
+  for (const [lang, line] of [['en', /was not stopped; version: 2\.11\.7; origin: global; path: \/outra\/instalacao/], ['pt-BR', /não foi encerrado; versão: 2\.11\.7; origem: global; caminho: \/outra\/instalacao/]])
+    await t.test(`enable informa a instalação do processo que não foi encerrado em ${lang}`, () => {
+      const r = run(['enable'], { ...base, ok: false, error: 'Falha de serviço simulada', occupant: { port: 4950, version: '2.11.7', origin: 'global', path: '/outra/instalacao' } }, false, lang)
+      assert.equal(r.status, 2, r.output)
+      assert.match(r.stdout, line)
+    })
   for (const events of [[], [{ at: '2026-01-01T00:00:00Z', event: 'listening', pid: 4321 }]]) {
     await t.test(`logs mostra ${events.length} registro(s)`, () => {
       const r = run(['logs'], { ...base, events })
