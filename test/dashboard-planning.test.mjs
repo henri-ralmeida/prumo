@@ -5248,7 +5248,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
   const finishOnboarding = ui.run('createPrumoOnboarding(input)', { input })
   finishOnboarding.open()
   assert.equal(root.hidden, false)
-  for (let step = 0; step < 16; step += 1) children.get('#guideNext').emit('click')
+  for (let step = 0; step < 20; step += 1) children.get('#guideNext').emit('click')
   assert.equal(children.get('#guideTitle').textContent, 'Start here')
   assert.equal(children.get('#guideNext').textContent, 'finish guide')
   assert.equal(root.hidden, false)
