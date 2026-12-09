@@ -316,6 +316,10 @@ No secrets, tokens or personal data anywhere in the report. Use placeholders suc
 3. `audit-finish --report <report.json>` validates and records the report and digest. Findings retain their
    scores and critical/high classification, but the delivery remains DONE. Do not create correction tasks
    while the auditor is still working. Open **Audit overview** for evidence and recorded findings.
+   When the user explicitly asks for an early scan before every task is done, add `--allow-in-progress`
+   to `audit-propose` and `audit-start`. The brief tells the auditor to report unfinished areas as limits.
+   Its report is partial: it blocks nothing, creates no correction tasks and the audit of the finished
+   delivery is still offered when the graph closes. A pre-authorized audit stays scheduled.
 4. Present the finished findings in the main chat and ask whether to create corrections in the same graph.
    `audit-fix-plan --out <fixes.json>` proposes one task per unaccepted finding, including medium/low/info,
    with source scope and regression criteria. It does not change state. Keep only corrections the user

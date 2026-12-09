@@ -107,6 +107,25 @@ test('o card inteiro seleciona achados para o prompt e o destaque indica correç
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
 })
 
+test('a varredura de segurança antecipada aparece como relatório parcial e abre o painel sem oferecer correções', () => {
+  const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
+  const finding = { id: 'F1', title: 'Rota sem autorização', severity: 'high' }
+  state.securityAuditView = { state: 'running', partial: true, graphClosed: false, attempts: [{ n: 1, partial: true }], findings: [] }
+  ui.render(state)
+  assert.match(ui.nodes.get('#securitySub').textContent, /verificando o trabalho em andamento/)
+  state.securityAuditView = { state: 'partial', partial: true, advisory: true, graphClosed: false,
+    attempts: [{ n: 1, partial: true, result: 'partial', endedAt: '2026-01-01T00:00:00Z' }], findings: [finding] }
+  ui.render(state)
+  assert.match(ui.nodes.get('#securitySub').textContent, /relatório parcial de segurança/)
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
+  const board = ui.run("$('#securityBoard')")
+  board.showModal = () => { board.open = true }
+  ui.run('openSecurity()')
+  assert.equal(board.open, true)
+  assert.match(ui.nodes.get('#securityCards').innerHTML, /relatório parcial de segurança/)
+  assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /data-security-select/)
+})
+
 test('a tela dividida abre dois seletores e mantém até quatro painéis lado a lado', () => {
   const ui = dashboard('pt-BR')
   const panes = ui.run("$('#splitPanes')")

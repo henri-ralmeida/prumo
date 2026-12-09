@@ -36,13 +36,17 @@ export function openQaReview(state) {
   return attempt && !attempt.endedAt ? attempt : null
 }
 
-export function proposeQaReview(state, environment) {
-  if (!graphClosed(state)) throw new AuditError('Spec QA requires a finished delivery with at least one completed task')
+export function proposeQaReview(state, environment, { allowInProgress = false } = {}) {
+  const partial = !graphClosed(state)
+  if (partial && !allowInProgress) throw new AuditError('Spec QA requires a finished delivery with at least one completed task')
   if (!hasText(environment)) throw new AuditError('Describe the approved test environment with --environment')
   const scope = delivery(state)
+  const tasks = scope.tasks.filter(task => task.state === 'done' || (partial && task.state !== 'skipped'))
+  if (!tasks.length) throw new AuditError('Spec QA needs at least one task in scope')
   return {
     schema: 1, run: state.run, delivery: digest(scope), environment: environment.trim(), scope,
-    scenarios: scope.tasks.filter(task => task.state === 'done').map(task => ({
+    ...(partial ? { partial: true } : {}),
+    scenarios: tasks.map(task => ({
       id: 'delivery-' + task.id, tasks: [task.id], behavior: task.title,
       expected: task.validationSummary || task.summary || task.title,
     })),
@@ -56,9 +60,9 @@ export function startQaReview(state, contract, { agent, at, dispatchOwners, used
   if (auditAgentsInUse(state, dispatchOwners).has(normalized) || openAuditAttempt(state)?.agent?.trim().toLowerCase() === normalized)
     throw new AuditError('Spec QA requires an independent agent; {0} already worked on the delivery or is running its security review', agent)
   if (used >= cap) throw new AuditError('no agent slot available for Spec QA ({0}/{1} in use)', used, cap)
-  const current = proposeQaReview(state, contract?.environment)
+  const current = proposeQaReview(state, contract?.environment, { allowInProgress: contract?.partial === true })
   if (contract.schema !== current.schema || contract.run !== state.run || contract.delivery !== current.delivery ||
-      !isDeepStrictEqual(contract.scope, current.scope))
+      contract.partial !== current.partial || !isDeepStrictEqual(contract.scope, current.scope))
     throw new AuditError('Spec QA contract does not match the current delivery; propose it again')
   const delivered = new Set(current.scenarios.flatMap(scenario => scenario.tasks))
   const ids = new Set(), covered = new Set()
@@ -89,7 +93,7 @@ export function qaReviewBrief(state) {
 export function finishQaReview(state, report, at) {
   const attempt = openQaReview(state)
   if (!attempt) throw new AuditError('There is no running Spec QA review')
-  if (!graphClosed(state) || attempt.contract.delivery !== digest(delivery(state)))
+  if (!attempt.contract.partial && attempt.contract.delivery !== digest(delivery(state)))
     throw new AuditError('Delivery changed during the QA review; cancel it and approve a new contract')
   if (!isRecord(report) || report.attempt !== attempt.n || report.delivery !== attempt.contract.delivery || !hasText(report.summary) ||
       !Array.isArray(report.results) || !Array.isArray(report.findings))
@@ -133,14 +137,15 @@ export function cancelQaReview(state, reason, at) {
 export function qaReviewView(state) {
   const attempt = state.qaReview?.attempts?.at(-1)
   if (!attempt?.report) {
-    if (openQaReview(state)) return { state: 'running', attempt: attempt.n, agent: attempt.agent, startedAt: attempt.startedAt }
+    if (openQaReview(state)) return { state: 'running', attempt: attempt.n, agent: attempt.agent, startedAt: attempt.startedAt,
+      ...(attempt.contract.partial ? { partial: true } : {}) }
     return { state: graphClosed(state) ? 'available' : 'idle' }
   }
-  const current = graphClosed(state) && attempt.contract.delivery === digest(delivery(state))
+  const current = attempt.contract.delivery === digest(delivery(state))
   const corrections = attempt.corrections
   const scenarios = new Map(attempt.contract.scenarios.map(item => [item.id, item]))
   return {
-    state: corrections ? 'corrections' : current ? 'ready' : 'outdated',
+    state: corrections ? 'corrections' : !current ? 'outdated' : attempt.contract.partial ? 'partial' : 'ready',
     attempt: attempt.n, agent: attempt.agent, finishedAt: attempt.endedAt, environment: attempt.contract.environment,
     summary: attempt.report.summary,
     results: attempt.report.results.map(result => ({ ...scenarios.get(result.id), ...result })),

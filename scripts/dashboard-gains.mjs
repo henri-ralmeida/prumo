@@ -223,11 +223,11 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
   const previous = view?.state === 'running' ? view.previousBlocking ?? [] : []
   const emptyStates = { enabled: 'Scheduled after delivery', 'awaiting-decision': 'Awaiting your decision', skipped: 'Audit skipped',
     running: 'The audit is running. Findings appear when the auditor submits its report.', done: 'No findings recorded.',
-    blocked: 'Findings require a decision', 'pending-recheck': 'Awaiting re-audit' }
+    blocked: 'Findings require a decision', 'pending-recheck': 'Awaiting re-audit', partial: 'Partial security report' }
   const empty = emptyStates[view?.state] ?? (view && view.state !== 'optional' ? 'unknown' : 'No security audit has started. Ask the orchestrator to enable it after delivery.')
   if (!attempts.length && !findings.length && !previous.length) return `<p class="security-empty">${esc(tr(empty))}</p>`
   const time = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(locale) : tr('Not recorded')
-  const states = { done: 'Audit completed', blocked: 'Findings require a decision', failed: 'Failed', cancelled: 'Cancelled by user' }
+  const states = { done: 'Audit completed', blocked: 'Findings require a decision', failed: 'Failed', cancelled: 'Cancelled by user', partial: 'Partial security report' }
   const attemptCards = attempts.map((attempt, index) => {
     const running = view.state === 'running' && index === attempts.length - 1 && !attempt.endedAt
     const label = running ? 'Auditing locally' : states[attempt.result] ?? 'Unknown'
@@ -265,7 +265,7 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
 
 export function renderSecurityAuditPanel(view, tr, esc) {
   if (!view) return ''
-  const states = { enabled: 'Pre-authorized', 'awaiting-decision': 'Awaiting decision', skipped: 'Audit skipped', running: 'Running', blocked: 'Blocked', 'pending-recheck': 'Pending re-check', done: 'Done' }
+  const states = { enabled: 'Pre-authorized', 'awaiting-decision': 'Awaiting decision', skipped: 'Audit skipped', running: 'Running', blocked: 'Blocked', 'pending-recheck': 'Pending re-check', done: 'Done', partial: 'Partial report' }
   const severities = ['critical', 'high', 'medium', 'low', 'info']
   const findings = view.findings ?? [], previous = view.state === 'running' ? view.previousBlocking ?? [] : []
   const chips = severities.map(severity => `<span class="sev sev-${severity}">${esc(tr(severity))} · ${esc(view.counts?.[severity] ?? 0)}</span>`).join('')

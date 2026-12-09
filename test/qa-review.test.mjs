@@ -4,6 +4,40 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixture } from './fixtures/approved-graph.mjs'
 
+test('Spec QA pode revisar uma demanda em andamento após o aceite do escopo parcial', t => {
+  const f = fixture(t, { tasks: [{ id: 'T1' }, { id: 'T2' }] })
+  const read = (...args) => JSON.parse(f.ok(...args))
+  const propose = (...args) => ['qa-propose', '--environment', 'Isolated fixture', ...args]
+  const contractPath = join(f.home, 'partial-contract.json')
+  const reportPath = join(f.home, 'partial-report.json')
+  const start = ['qa-start', '--contract', contractPath, '--agent', 'qa']
+  f.skipTaskPlan()
+  f.ok('start', 'T1', '--agent', 'builder')
+  const tasks = f.state().tasks
+  f.rejects(/finished delivery/, ...propose())
+  f.ok(...propose('--allow-in-progress', '--out', contractPath))
+  const contract = JSON.parse(readFileSync(contractPath, 'utf8'))
+  assert.equal(contract.partial, true)
+  assert.deepEqual(contract.scenarios.map(scenario => scenario.tasks), [['T1'], ['T2']])
+  assert.equal(contract.scope.tasks[0].state, 'running')
+  f.rejects(/requires --confirmed-by-user/, ...start)
+  f.ok(...start, '--confirmed-by-user')
+  assert.equal(read('brief', '--role', 'qa').contract.partial, true)
+  const report = {
+    attempt: 1, delivery: contract.delivery, summary: 'Some checks depend on unfinished work.',
+    results: contract.scenarios.map(item => ({ id: item.id, outcome: 'limited', evidence: 'The fixture has no completed implementation for this scenario.' })),
+    findings: [],
+  }
+  writeFileSync(reportPath, JSON.stringify(report))
+  f.ok('qa-finish', '--report', reportPath)
+  assert.equal(read('qa-status').state, 'partial')
+  assert.deepEqual(f.state().tasks, tasks)
+  f.rejects(/current finished QA review/, 'qa-fix-plan', '--attempt', '1', '--findings', 'Q1')
+  f.ok('review', 'T1', '--agent', 'reviewer')
+  f.rejects(/does not match/, ...start, '--confirmed-by-user')
+  assert.equal(read('qa-status').state, 'outdated')
+})
+
 test('Spec QA conserva a entrega e encaminha somente a correção selecionada até a revisão independente', t => {
   const f = fixture(t, { tasks: [{ id: 'T1' }, { id: 'T2' }] })
   const contractPath = join(f.home, 'qa-contract.json')

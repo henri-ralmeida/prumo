@@ -210,7 +210,8 @@ export function securityAuditView(state) {
     // The run stays complete for the dashboard; the gate says the demand must not be declared closed yet.
     gate: audit.advisory !== true && (['running', 'pending-recheck'].includes(effective) || closed && GATE_STATES.includes(effective)),
     ...(audit.advisory === true ? { advisory: true } : {}),
-    attempts: attempts.map(item => ({ n: item.n, agent: item.agent, environment: item.environment, startedAt: item.startedAt, endedAt: item.endedAt ?? null, result: item.result ?? null, digest: item.report?.digest ?? null, counts: auditCounts(item.report?.findings) })),
+    ...(last?.partial ? { partial: true } : {}),
+    attempts: attempts.map(item => ({ n: item.n, ...(item.partial ? { partial: true } : {}), agent: item.agent, environment: item.environment, startedAt: item.startedAt, endedAt: item.endedAt ?? null, result: item.result ?? null, digest: item.report?.digest ?? null, counts: auditCounts(item.report?.findings) })),
     correctionDecision: audit.correctionDecision ?? null,
     counts: auditCounts(findings), blocking: blockingFindings(last).map(finding => finding.id), findings, previousBlocking,
   }
@@ -236,7 +237,8 @@ export function securityBrief(state, command) {
     role: 'security', run: state.run, runPause: state.runPause ?? null,
     context: { name: state.plan.name, description: state.plan.description, phases: state.plan.phases ?? [], scopePolicy: state.plan.scopePolicy ?? null, cwd: state.plan.cwd ?? null },
     tasks, audit, previousBlocking,
-    ...(state.securityAudit?.contract ? { auditContract: state.securityAudit.contract } : {}),
+    ...(openAuditAttempt(state)?.partial ? { partial: 'The user asked for an early scan of work in progress. Audit what each task delivered so far, list unfinished areas as limits in the summary, and do not report missing work as a finding.' } : {}),
+    ...(openAuditAttempt(state)?.contract ?? state.securityAudit?.contract ? { auditContract: openAuditAttempt(state)?.contract ?? state.securityAudit.contract } : {}),
     ...(previousBlocking.length ? { revalidation: 'Revalidate every unaccepted entry of previousBlocking against the current delivery before anything else: rerun its reproduction. Accepted entries are history only: do not retest them or report them again. Report again, with fresh evidence, each unaccepted finding that still reproduces; omit those that no longer reproduce and say so in the summary. List the ids of the unaccepted previous blocking findings you retested in the top-level revalidates of the report (the report is refused if any is missing). Then audit the delivery for new findings.' } : {}),
     rulesOfEngagement: ['Attack only the approved scope and the validated local environment.', 'Nothing destructive against real data; no data leaves this machine; no real credentials.', 'No load or denial-of-service testing; do not install tools on your own.', 'Clean up proof-of-concept artifacts; stop and report if real personal data appears.'],
     reference: 'references/security-audit.md',
@@ -275,6 +277,8 @@ export function markAuditDecisionIfClosed(state, at = new Date().toISOString()) 
   if (!graphClosed(state)) return
   const audit = state.securityAudit
   if (!audit) state.securityAudit = { state: 'awaiting-decision', advisory: true, announcedAt: at }
+  // An early scan does not cover the finished delivery, so the user is asked about the final audit.
+  else if (audit.state === 'partial') state.securityAudit = { ...audit, state: 'awaiting-decision', advisory: true, announcedAt: at }
   // Work added after a passed audit was never audited, so the user is asked again without blocking.
   else if (audit.state === 'done' && audit.attempts?.at(-1) && Object.keys(state.tasks).some(id => !audit.attempts.at(-1).taskIds?.includes(id)))
     state.securityAudit = { ...audit, state: 'awaiting-decision', announcedAt: at }
@@ -291,36 +295,47 @@ export function skipAudit(state, reason, at) {
   const audit = state.securityAudit
   if (audit?.state === 'running') throw new AuditError('security audit is running; audit-finish it first')
   if (audit?.advisory && audit.correctionDecision?.choice === 'corrections-created' && audit.state !== 'awaiting-decision' && audit.correctionDecision.attempt === audit.attempts?.at(-1)?.n) throw new AuditError('Correction tasks created')
-  if (audit?.advisory && audit.state !== 'awaiting-decision' && audit.attempts?.at(-1)?.endedAt)
+  if (audit?.advisory && audit.state !== 'awaiting-decision' && audit.attempts?.at(-1)?.endedAt && !audit.attempts.at(-1).partial)
     return { ...audit, state: 'done', correctionDecision: { choice: 'no-corrections', attempt: audit.attempts.at(-1).n, reason, at, confirmedByUser: true } }
   if (audit?.state === 'blocked') throw new AuditError('security audit is blocked by findings; it cannot be skipped. Use audit-accept or fix the work and audit-start again')
   if (audit?.state === 'done') throw new AuditError('security audit is already done')
   return { ...(audit ?? {}), state: 'skipped', skip: { reason, at, confirmedByUser: true } }
 }
 /** Validates every precondition of audit-start and returns the next block; nothing is recorded by a refusal. */
-export function startAudit(state, { agent, environment, contract, at, dispatchOwners, used, cap }) {
+export function startAudit(state, { agent, environment, contract, at, dispatchOwners, used, cap, allowInProgress = false }) {
   const audit = state.securityAudit
-  if (!graphClosed(state)) {
+  // An early scan runs only at the user's explicit request; its report is partial and never replaces the audit of the finished delivery.
+  const partial = !graphClosed(state)
+  if (partial) {
     const tasks = Object.values(state.tasks ?? {})
     if (audit?.state === 'blocked') throw new AuditError('security audit is blocked and tasks were reopened; finish the work before auditing again')
     if (tasks.every(task => ['done', 'skipped'].includes(task.state))) throw new AuditError('there is no delivered task to audit: every task was skipped')
-    throw new AuditError('the security audit starts only when every task is done or skipped')
+    if (!allowInProgress) throw new AuditError('the security audit starts only when every task is done or skipped')
   }
   if (audit?.state === 'running') throw new AuditError('security audit is already running')
-  if (audit?.state === 'done') throw new AuditError('security audit is already done')
+  if (audit?.state === 'done' && !partial) throw new AuditError('security audit is already done')
   if (auditAgentsInUse(state, dispatchOwners).has(agent.trim().toLowerCase())) throw new AuditError('{0} already executed, reviewed or planned a task; the auditor must be independent', agent)
   if (used >= cap) throw new AuditError('no agent slot available for the auditor ({0}/{1} in use)', used, cap)
   const origin = isLocalAuditEnvironment(environment) ?? (() => { throw new AuditError('the audit environment must be a local host (localhost, 127.0.0.1, [::1], *.localhost or *.test)') })()
   const acceptedContract = contract ?? audit?.contract
   if (acceptedContract) validateAuditContract(state, acceptedContract, origin)
   const attempt = { n: (audit?.attempts?.length ?? 0) + 1, agent, environment: origin, startedAt: at, confirmedByUser: true, taskIds: Object.keys(state.tasks), reportSchema: REPORT_SCHEMA,
-    ...(acceptedContract ? { contract: structuredClone(acceptedContract) } : {}) }
-  return { audit: { ...(audit ?? {}), ...(acceptedContract ? { contract: structuredClone(acceptedContract), advisory: true } : {}), state: 'running', attempts: [...(audit?.attempts ?? []), attempt] }, attempt }
+    ...(acceptedContract ? { contract: structuredClone(acceptedContract) } : {}),
+    ...(partial ? { partial: true, stateBefore: audit?.state ?? null } : {}) }
+  // The contract of an early scan stays on its attempt: the finished delivery needs its own approved contract.
+  return { audit: { ...(audit ?? {}), ...(acceptedContract ? { ...(partial ? {} : { contract: structuredClone(acceptedContract) }), advisory: true } : {}), state: 'running', attempts: [...(audit?.attempts ?? []), attempt] }, attempt }
 }
 /** Stores the validated report on the running attempt and derives the audit result from the blocking findings. */
 export function recordAuditReport(state, attempt, { report, findings, path, digest, at }) {
   attempt.report = { path, digest, summary: report.summary, environment: attempt.environment, findings, ...(report.tools ? { tools: report.tools } : {}), ...(report.revalidates ? { revalidates: report.revalidates } : {}) }
   attempt.endedAt = at
+  if (attempt.partial) {
+    // A partial report informs the work in progress: it neither blocks nor closes the audit, and a pre-authorized audit stays scheduled.
+    attempt.result = 'partial'
+    state.securityAudit.state = attempt.stateBefore === 'enabled' ? 'enabled' : 'partial'
+    markAuditDecisionIfClosed(state, at)
+    return auditCounts(findings)
+  }
   attempt.result = blockingFindings(attempt).length ? 'blocked' : 'done'
   state.securityAudit.state = attempt.result
   return auditCounts(findings)
@@ -446,8 +461,8 @@ function auditScope(state) {
     tasks: Object.values(state.tasks).map(task => ({ state: task.state, ...businessContract(state.plan, task).task })) }))
 }
 
-export function proposeAuditContract(state, environment) {
-  if (!graphClosed(state)) throw new AuditError('Finish every delivery task before proposing the audit')
+export function proposeAuditContract(state, environment, { allowInProgress = false } = {}) {
+  if (!graphClosed(state) && !allowInProgress) throw new AuditError('Finish every delivery task before proposing the audit')
   const origin = isLocalAuditEnvironment(environment)
   if (!origin) throw new AuditError('The audit contract needs a local environment')
   return { schema: 1, run: state.run, environment: origin,

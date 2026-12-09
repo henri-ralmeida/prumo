@@ -467,6 +467,10 @@ commands without asking for the same approval again. If the user declines correc
 Historical audits without the advisory flag retain their existing gates and re-audit requirements.
 Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility. For a requested quality review across the entire delivery, use [spec-qa](references/spec-qa/SKILL.md). Present the QA scope before starting the review, and let the user select findings in the Spec QA card and approve the proposed corrections in the main chat.
 
+When the user explicitly requests QA before delivery, propose a snapshot with `qa-propose --allow-in-progress` and show the scope and isolated environment for approval. Partial reports record what is verifiable on that snapshot. A review of the completed delivery is required before findings can become correction tasks.
+
+When the user explicitly asks for an early security scan, show the contract from `audit-propose --allow-in-progress` and, after approval, run `audit-start --allow-in-progress`. The partial report records limits due to unfinished work, blocks nothing and creates no correction tasks; the audit of the finished delivery is still offered when every task is done.
+
 Then point the dev at the dashboard's **results** tab (`r`): wall clock vs agent time, the
 planning/build/verify split, the critical path against the wall clock, and which tasks were reviewed
 above the median cost without ever being rejected. That last list is the input to the NEXT

@@ -5181,7 +5181,7 @@ const commands = {
 
   'audit-propose'() {
     const state = loadState(runName())
-    const contract = auditAction(() => proposeAuditContract(state, args.environment))
+    const contract = auditAction(() => proposeAuditContract(state, args.environment, { allowInProgress: args['allow-in-progress'] === true }))
     const text = JSON.stringify(contract, null, 2) + '\n'
     if (!args.out) return console.log(text.trimEnd())
     try { writeFileSync(resolve(args.out), text, { flag: 'wx' }) } catch (error) { die(error.message) }
@@ -5219,7 +5219,7 @@ const commands = {
       if (!contract || typeof contract !== 'object' || Array.isArray(contract)) die(tr('Invalid audit contract'))
     }
     const occ = occupancy(state)
-    const { audit, attempt } = auditAction(() => startAudit(state, { agent, environment: args.environment, contract, at: new Date().toISOString(), dispatchOwners, used: occ.busy.length, cap: occ.cap }))
+    const { audit, attempt } = auditAction(() => startAudit(state, { agent, environment: args.environment, contract, at: new Date().toISOString(), dispatchOwners, used: occ.busy.length, cap: occ.cap, allowInProgress: args['allow-in-progress'] === true }))
     state.securityAudit = audit
     saveState(name, state)
     emit(name, 'security_audit_start', null, { agent, environment: attempt.environment, attempt: attempt.n })
@@ -5277,7 +5277,7 @@ const commands = {
 
   'qa-propose'() {
     const state = loadState(runName())
-    outputQaArtifact(auditAction(() => proposeQaReview(state, args.environment)), args.out)
+    outputQaArtifact(auditAction(() => proposeQaReview(state, args.environment, { allowInProgress: args['allow-in-progress'] === true })), args.out)
   },
 
   'qa-start'() {

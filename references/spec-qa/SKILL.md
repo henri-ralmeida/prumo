@@ -1,6 +1,6 @@
 ---
 name: spec-qa
-description: Independently reviews a delivered Prumo demand across business flows, integrations, accessibility, data behavior, and acceptance criteria. Use after delivery when the user requests a quality review or selects confirmed findings for correction.
+description: Independently reviews a Prumo demand across business flows, integrations, accessibility, data behavior, and acceptance criteria. Use when the user requests a quality review, including an explicit request to review work in progress, or selects confirmed findings for correction.
 ---
 
 # Spec QA
@@ -9,8 +9,8 @@ Protect the outcome the user approved. Evaluate the whole delivery as an indepen
 
 ## Agree on the scope
 
-1. In the Orchestrator, select the run, verify delivery is complete, and run `qa-propose --environment "<isolated test environment>" --out qa-contract.json`. Read the business scope, exploration decisions, acceptance criteria, validation receipts, skipped tasks and dispensed stages. Treat skipped work and waivers as evidence of the user's decision only.
-2. Turn the proposed scenarios into a testable map. Preserve the delivery snapshot and cover every delivered task. Add cross-task journeys that individual task validations missed. For each scenario, state the actor, business rule, fixture, and observable expected result. Ask about material ambiguity before claiming a defect.
+1. In the Orchestrator, select the run and run `qa-propose --environment "<isolated test environment>" --out qa-contract.json`. When the user explicitly requests QA before delivery, add `--allow-in-progress` and identify the revision or build in the environment description. Read the business scope, exploration decisions, acceptance criteria, validation receipts, skipped tasks and dispensed stages. Treat skipped work and waivers as evidence of the user's decision only.
+2. Turn the proposed scenarios into a testable map. Preserve the approved snapshot and cover every task in the proposed scenarios. Mark unfinished scenarios that cannot be verified on that snapshot as `limited`. Add cross-task journeys that individual task validations missed. For each scenario, state the actor, business rule, fixture, and observable expected result. Ask about material ambiguity before claiming a defect.
 3. Show the exact contract and the test environment in the main chat. After explicit approval, run `qa-start --contract qa-contract.json --agent <name> --confirmed-by-user`. Dispatch an agent that took no part in delivering the work. Give it `brief --role qa --run <run>` and this reference. Carry `--run` and the workspace through every command.
 
 ## Design checks from business risk
@@ -69,7 +69,7 @@ Example report for a synthetic reservation service with one approved scenario.
 }
 ```
 
-Record it with `qa-finish --report qa-report.json`. The dashboard card shows the report, scenario evidence and limitations. If the approved delivery changed during QA, explain the invalidated scope to the user and use `qa-cancel --reason "<reason>" --confirmed-by-user` with their consent before proposing a fresh review.
+Record it with `qa-finish --report qa-report.json`. The dashboard card shows the report, scenario evidence and limitations. An in-progress review stays tied to its approved snapshot and becomes historical if the graph changes. Review the completed delivery before proposing correction tasks. If a completed delivery changed during QA, explain the invalidated scope to the user and use `qa-cancel --reason "<reason>" --confirmed-by-user` with their consent before proposing a fresh review.
 
 ## Route selected corrections
 
