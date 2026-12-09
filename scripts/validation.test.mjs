@@ -71,7 +71,8 @@ function fixture(t, task = {}, planOptions = {}, { init = true, lang = 'en' } = 
   const planPath = join(root, 'plan.json')
   writeFileSync(planPath, JSON.stringify(plan))
   const env = { ...process.env, GRAPH_FOREMAN_HOME: home, GRAPH_ROOT: root, PRUMO_HOME: home, PRUMO_ROOT: root, PRUMO_LANG: lang }
-  const options = { env, cwd: project, encoding: 'utf8', timeout: 20000 }
+  // O prazo cobre o processo inteiro da fixture, inclusive a inicialização com c8.
+  const options = { env, cwd: project, encoding: 'utf8', timeout: 60000 }
   function cli(...args) {
     const r = spawnSync(process.execPath, [engine, ...args], options)
     assert.ifError(r.error)
