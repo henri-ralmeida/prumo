@@ -429,8 +429,8 @@ SOFTWARE. -->
   }
   .orchestrator-frame { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   .orchestrator-frame path { fill: none; stroke: var(--line); stroke-width: 2; vector-effect: non-scaling-stroke; }
-  .role.live > .orchestrator-frame path { stroke: var(--accent); }
-  .role:is(:focus-visible, [aria-pressed="true"]) > .orchestrator-frame path { stroke: var(--accent); stroke-width: 5; }
+  .role.live > .orchestrator-frame path { stroke: var(--role-line); }
+  .role:is(:focus-visible, [aria-pressed="true"]) > .orchestrator-frame path { stroke: var(--role); stroke-width: 3; }
   .role.live .ric { color: var(--role); }
   .role.live .os { color: color-mix(in srgb, var(--role) 78%, var(--text)); }
   .role.live .obeat { color: var(--role); }
@@ -1209,8 +1209,11 @@ SOFTWARE. -->
   .guide-controls button:focus-visible, .guide-head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .guide-controls button:disabled { opacity: .48; cursor: default; }
   .guide-controls #guideNext { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
-  .prumo-guide-target { z-index: 1; outline: 2px solid var(--accent) !important; outline-offset: -2px; scroll-margin-block: 12px;
+  .prumo-guide-target:not(.guide-role) { z-index: 1; outline: 2px solid var(--accent) !important; outline-offset: -2px; scroll-margin-block: 12px;
     box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent) 20%, transparent) !important; }
+  /* Each entity in the guide is highlighted in its own color, as on the dashboard, instead of the generic guide accent. */
+  .guide-role.prumo-guide-target { z-index: 1; border-color: var(--role); }
+  .guide-role.role-orchestrator.prumo-guide-target { border-color: transparent; }
   #agentsBox.prumo-guide-target { position: relative; outline-offset: 4px;
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 20%, transparent) !important; }
   #onboarding.presenting { inset: 0; width: auto; max-height: none; height: 100dvh; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; display: flex; flex-direction: column;
@@ -1771,7 +1774,9 @@ function createPrumoOnboarding({ root, launcher, document, window, translate = v
         role.classList.toggle('live', working)
         role.classList.toggle('findings-ready', selected && !working)
         const status = role.querySelector?.('.os')
-        if (status) status.textContent = translate(working ? role.dataset.guideRole === 'qa' ? 'checking business flows' : 'Auditing locally' : selected ? 'Report ready' : 'idle')
+        const key = working ? role.dataset.guideRole === 'qa' ? 'checking business flows' : 'Auditing locally' : selected ? 'Report ready' : 'idle'
+        // The dashboard re-translates every [data-i18n] node on refresh, so the key must follow the shown status.
+        if (status) { status.textContent = translate(key); status.dataset.i18n = key }
       }
     }
     if (boardStep || resultsStep) scheduleDemo(boardStep ? content.target === 'security' ? 'security' : 'board' : 'results', content.target)

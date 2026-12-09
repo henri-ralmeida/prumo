@@ -163,7 +163,9 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
         role.classList.toggle('live', working)
         role.classList.toggle('findings-ready', selected && !working)
         const status = role.querySelector?.('.os')
-        if (status) status.textContent = translate(working ? role.dataset.guideRole === 'qa' ? 'checking business flows' : 'Auditing locally' : selected ? 'Report ready' : 'idle')
+        const key = working ? role.dataset.guideRole === 'qa' ? 'checking business flows' : 'Auditing locally' : selected ? 'Report ready' : 'idle'
+        // The dashboard re-translates every [data-i18n] node on refresh, so the key must follow the shown status.
+        if (status) { status.textContent = translate(key); status.dataset.i18n = key }
       }
     }
     if (boardStep || resultsStep) scheduleDemo(boardStep ? content.target === 'security' ? 'security' : 'board' : 'results', content.target)
