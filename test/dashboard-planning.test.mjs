@@ -50,6 +50,8 @@ test('o relatório monta um prompt com os achados selecionados da demanda atual'
   ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F2' }, checked: true } })")
   assert.match(ui.nodes.get('#securityPrompt').value, /audit-fix-plan --attempt 2 --findings F2/)
   assert.match(ui.nodes.get('#securityPrompt').value, /aprovação explícita/)
+  assert.match(ui.nodes.get('#securityPrompt').value, /^Prumo · correções Spec Segurança · execução "entrega" · auditoria 2\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
+  assert.match(ui.nodes.get('#securityPrompt').value, /sem perguntar de novo/)
   const prompt = ui.nodes.get('#securityPrompt')
   const copied = []
   await ui.run('copySecurityPrompt()', { navigator: { clipboard: { writeText: async text => { copied.push(text) } } } })
@@ -62,6 +64,28 @@ test('o relatório monta um prompt com os achados selecionados da demanda atual'
   assert.match(ui.nodes.get('#securityCards').innerHTML, /data-security-select="F2" checked/)
   ui.run("CURRENT_RUN = 'outra-entrega'; paintSecurityBoard()")
   assert.equal(ui.nodes.get('#securityPrompt').value, '')
+})
+
+test('a auditoria que bloqueia a entrega traz os achados bloqueantes marcados e travados no prompt', () => {
+  const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
+  state.securityAuditView = { state: 'blocked', graphClosed: true, blocking: ['F1', 'F2'],
+    attempts: [{ n: 3, digest: 'bloqueio', endedAt: '2026-01-01T00:00:00Z' }],
+    findings: [{ id: 'F1', title: 'Crítico', severity: 'critical' }, { id: 'F2', title: 'Alto', severity: 'high', fixTask: 'T9' },
+      { id: 'F3', title: 'Baixo', severity: 'low' }] }
+  ui.render(state)
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), true, 'Achados bloqueantes sem correção pedem ação')
+  ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()")
+  const cards = ui.nodes.get('#securityCards').innerHTML
+  assert.match(cards, /data-security-select="F1" checked disabled> obrigatório: bloqueia a entrega/)
+  assert.doesNotMatch(cards, /data-security-select="F[23]"/, 'Achado com tarefa de correção ou fora do bloqueio fica fora')
+  const value = ui.nodes.get('#securityPrompt').value
+  assert.match(value, /^Prumo · correções Spec Segurança · execução "entrega" · auditoria 3\n/)
+  assert.match(value, /bloqueia a entrega com os achados F1\./)
+  assert.match(value, /audit-fix-plan --out <arquivo>/)
+  assert.doesNotMatch(value, /--findings/, 'A auditoria bloqueante corrige todos os bloqueantes, sem seleção livre')
+  ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F1' }, checked: false } })")
+  assert.equal(ui.nodes.get('#securityPrompt').value, value, 'Um achado obrigatório não pode ser desmarcado')
+  assert.equal(ui.nodes.get('#securityPromptSection').hidden, false)
 })
 
 test('o card inteiro seleciona achados para o prompt e o destaque indica correções disponíveis', () => {

@@ -192,3 +192,17 @@ test('o relatório de exemplo da skill Spec QA passa pela mesma validação do q
   assert.deepEqual(attempt.report.results.map(item => item.outcome), ['fail', 'limited'])
   assert.deepEqual(attempt.report.findings.map(item => item.scenarios), [['reservation-retry']])
 })
+
+test('todo prompt de correção copiado do painel começa com o marcador que a skill do Prumo reconhece', () => {
+  // O marcador faz o chat principal acionar o Prumo; prompt e skill precisam usar o mesmo texto.
+  const messages = JSON.parse(readFileSync(new URL('../scripts/messages.json', import.meta.url), 'utf8'))
+  const prompts = Object.keys(messages).filter(key => key.includes('In Prumo run {0}'))
+  assert.equal(prompts.length, 3)
+  for (const key of prompts) {
+    assert.match(key, /^Prumo · Spec (QA|Security) corrections · run \{0\} · (review|audit) \{1\}\n/)
+    assert.match(messages[key], /^Prumo · correções Spec (QA|Segurança) · execução \{0\} · (revisão|auditoria) \{1\}\n/)
+  }
+  const skill = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
+  assert.match(skill.split('---')[1], /starts with "Prumo ·"/)
+  assert.match(skill, /\| Message starting with `Prumo ·` \|/)
+})

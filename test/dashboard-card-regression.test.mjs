@@ -56,6 +56,7 @@ test('cards preservam o título completo e seleção de QA fica vinculada ao rel
   select('Q1', true); select('Q99', true); select('Q2', true); select('Q2', false)
   const prompt = nodes.get('#qaPrompt').value
   assert.match(prompt, /qa-fix-plan --attempt 1 --findings Q1/)
+  assert.match(prompt, /^Prumo · (Spec QA corrections|correções Spec QA) · \S+ "agenda" · \S+ 1\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
   assert.match(prompt, /"agenda".*"demo"/)
   assert.doesNotMatch(prompt, /Q2|Q99/)
   await ui.run('copyQaPrompt()')

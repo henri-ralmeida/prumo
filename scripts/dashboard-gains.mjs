@@ -252,7 +252,7 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
     return `<article class="security-card security-finding finding-card" data-audit-finding="${esc(finding.id)}">
       <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
       <h4 class="finding-title">${esc(finding.title)}</h4><p class="security-resolution">${esc(resolution)}</p>
-      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(tr('Include finding {0} in the prompt', finding.id))}</label>` : ''}
+      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Include finding {0} in the prompt', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}
       ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}

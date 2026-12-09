@@ -1,6 +1,6 @@
 ---
 name: prumo
-description: Executes an approved global plan as a task GRAPH with explicit user control of stage waivers, persistent executors and independent review by default. User-completed tasks preserve every dispensed stage. Includes PO First and a live dashboard.
+description: Executes an approved global plan as a task GRAPH with explicit user control of stage waivers, persistent executors and independent review by default. User-completed tasks preserve every dispensed stage. Includes PO First and a live dashboard. Also use whenever a message starts with "Prumo ·", the marker of a prompt copied from the Prumo dashboard.
 ---
 
 # /prumo [plan|run]
@@ -147,6 +147,13 @@ agent state before selecting exactly one current flow:
 | `failed` | Classify unchanged-contract correction versus an explicit contract change before retrying | review.md |
 | `blocked` | Resolve or wait for the recorded blocker; never route around it | recovery.md |
 | Every task terminal | Close-out and results flow (§6) | — |
+| Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: follow its run, workspace, attempt and findings exactly | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
+
+A prompt copied from the dashboard starts with a `Prumo · … corrections · run … · …` line. It selects the
+run and workspace and asks for a correction proposal. Generate that proposal and show it; the copy itself is
+not approval, because the tasks do not exist yet. The user's single explicit approval of the exact proposal
+is the acceptance of its tasks: apply it and carry every task through planning, execution and independent
+review without asking for the same approval again, unless the proposal changes.
 
 Persisted state wins over conversational recollection. Never route a task to an executor merely because
 the user requested implementation or because a plan file exists: its current discussion, planning,
