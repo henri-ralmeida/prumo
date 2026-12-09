@@ -38,6 +38,11 @@ for (const lang of ['en', 'pt-BR']) test(`done keeps the literal command and poi
   const refused = f.rejects(/\bdone\b.*--cwd/, 'done', 'T1', '--cwd', f.project)
   assert.match(refused, /validate <task> --cwd/)
   assert.match(refused, /done --help/)
+  // A recusa lista as opções que done aceita, para que o agente corrija a chamada sem consultar a ajuda.
+  assert.match(refused, /--help, --run <name>, --lang <en\|pt-BR>, --force/)
+  assert.match(refused, lang === 'en' ? /Accepted options for done:/ : /Opções aceitas por done:/)
+  // Uma opção desconhecida diferente continua com a recusa genérica e o nome literal do comando.
+  assert.match(f.rejects(/Unknown option --typo for done; use done --help/, 'done', 'T1', '--typo'), /done --help/)
 })
 
 test('commit de varios arquivos preserva fingerprint ordenado e done sem aceitar conteudo ou modo alterado', t => {

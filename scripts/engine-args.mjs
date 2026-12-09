@@ -158,7 +158,7 @@ export function parseEngineArgs(command, tokens) {
     const token = tokens[i] === '-r' ? '--run' : tokens[i]
     if (!token.startsWith('--')) { args._.push(token); continue }
     const key = token.slice(2)
-    if (command === 'done' && key === 'cwd') throw new Error('done does not support --cwd. It uses the recorded validation and delivery scope. Use validate <task> --cwd <path> to validate in the intended directory, or done --help for supported options.')
+    if (command === 'done' && key === 'cwd') throw new Error(`done does not support --cwd. It uses the recorded validation and delivery scope. Use validate <task> --cwd <path> to validate in the intended directory. Accepted options for done: ${engineCommandHelp('done').flags.join(', ')}; see done --help.`)
     if (command === 'start' && key === 'cwd') throw new Error('start does not support --cwd; use start <task> --agent <executor> --run <run> and wait for success before dispatching the agent. Set the project directory with init --cwd or sync-plan --cwd; validate also accepts --cwd.')
     if (command === 'validate' && key === 'agent') throw new Error('validate does not accept --agent; it uses the reviewer recorded by review <task> --agent <reviewer>. Use validate <task> --ok|--failed --evidence <observations>; functional run fields must contain shell commands, while manual inspection uses validationMode: inspection.')
     if (!stringFlags.has(key) && !booleanFlags.has(key)) throw new Error(`Unknown option --${key} for ${command}; use ${command} --help`)
