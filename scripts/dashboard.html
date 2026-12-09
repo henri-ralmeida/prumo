@@ -345,10 +345,11 @@ SOFTWARE. -->
   :is(#execNode, .role-executor) { --role: var(--running); --role-bg: #22150e; --role-line: #8a4f2c; --role-track: #34200f; }
   :is(#revNode, .role-reviewer) { --role: var(--review); --role-bg: #0d1822; --role-line: #24587a; --role-track: #12293a; }
   :is(#securityNode, .role-security) { --role: #6ed3b1; --role-bg: #10221d; --role-line: #327c64; --role-track: #163c30; }
-  #securityNode, #qaNode { cursor: pointer; }
+  #securityNode, #qaNode { cursor: pointer; text-align: start; }
   :is(#qaNode, .role-qa) { --role: var(--qa-accent); --role-bg: #271623; --role-line: #8e5077; --role-track: #522c46; text-align: start; }
   :root { --qa-accent: #ee9acb; }
-  #qaNode.report-ready .os, #qaNode.report-ready .ric { color: var(--qa-accent); }
+  /* Relatório pronto colore ícone e status nos dois especialistas; só achados selecionáveis acendem o card inteiro. */
+  .role.report-ready :is(.os, .ric) { color: var(--role); }
   .role.findings-ready {
     border-color: var(--role-line); background: var(--role-bg);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--role) 35%, transparent);
@@ -387,7 +388,7 @@ SOFTWARE. -->
   #qaPromptSection[hidden] { display: none; }
   #qaPrompt { resize: vertical; width: 100%; min-height: 90px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
   #copyQaPrompt { justify-self: start; }
-  #securityNode:not(.live, .findings-ready), .role-security:not(.live) { --role: var(--faint); }
+  #securityNode:not(.live, .findings-ready, .report-ready), .role-security:not(.live) { --role: var(--faint); }
   .role-security[aria-pressed="true"] { background: var(--role-bg); border-color: var(--role-line); }
   .role-security[aria-pressed="true"] .ric { color: var(--role); }
   #securityDialog { margin: auto; width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid #327c64; border-radius: 14px; color: var(--text); background: var(--card); }
@@ -1409,7 +1410,7 @@ SOFTWARE. -->
         <path class="s-flow" data-compact-role="rev" style="--connection-color:var(--review)" d="M300 56V67H500V78"/>
       </svg>
       <div id="orchNode" class="role" role="button" tabindex="0" onclick="openOrchestrator()" onkeydown="orchestratorKey(event)" aria-haspopup="dialog" aria-controls="orchestratorDialog" data-prumo-guide-anchor="role-orchestrator"><svg class="orchestrator-frame" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M6 0H94L100 50 94 100H6L0 50Z"/></svg><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="7" r="4"/><path d="M15 11v5M6 24v-4h18v4M15 16v8"/><circle class="f" cx="6" cy="26" r="2"/><circle class="f" cx="15" cy="26" r="2"/><circle class="f" cx="24" cy="26" r="2"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" id="orchSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
-      <div id="securityNode" class="role" role="button" tabindex="0" onclick="openSecurity()" onkeydown="securityKey(event)" aria-haspopup="dialog" aria-controls="securityDialog" data-prumo-guide-anchor="role-security"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" id="securitySub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
+      <button id="securityNode" type="button" class="role" onclick="openSecurity()" aria-haspopup="dialog" aria-controls="securityDialog" data-prumo-guide-anchor="role-security"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" id="securitySub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></button>
       <button id="qaNode" type="button" class="role" aria-haspopup="dialog" aria-controls="qaDialog" onclick="openQaReview()"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12l1.5 1.5L12 11m2 2h3M8 17l1.5 1.5L12 16m2 2h3"/></svg><span class="rt"><span class="oh" data-i18n="Spec QA">Spec QA</span><span class="os" id="qaSub">idle</span></span><span class="obeat"></span><i class="obar"></i></button>
       <div id="planNode" class="role" data-prumo-guide-anchor="role-planner"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h6"/><circle cx="18" cy="17" r="3"/></svg><span class="rt"><span class="oh"><span data-i18n="planner">planner</span></span><span class="os" id="planSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
       <div id="execNode" class="role" data-prumo-guide-anchor="role-executor"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span class="rt"><span class="oh"><span data-i18n="executor">executor</span><b class="rn" id="execCount"></b></span><span class="os" id="execSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
@@ -5055,6 +5056,7 @@ function syncSecurityCard(view) {
   setText('#securityAgent', view?.attempts?.at(-1)?.agent ?? tr('Not assigned'))
   const node = $('#securityNode')
   node.classList.toggle('live', state === 'running')
+  node.classList.toggle('report-ready', Boolean(ended) && (view?.partial || ['done', 'blocked'].includes(state)))
   node.classList.toggle('findings-ready', selectableSecurityFindings(view).length > 0)
 }
 
@@ -5070,10 +5072,6 @@ function closeRoleDialogOutside(event) {
   if (event.target !== dialog) return
   const { left, right, top, bottom } = dialog.getBoundingClientRect()
   if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close()
-}
-
-function securityKey(event) {
-  if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSecurity() }
 }
 
 function syncOrchestratorCard() {

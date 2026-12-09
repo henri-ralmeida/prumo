@@ -105,6 +105,10 @@ test('o card inteiro seleciona achados para o prompt e o destaque indica correç
     syncSecurityCard({ state: 'done', graphClosed: true, advisory: true, attempts: [{ n: 1, endedAt: '2026-01-01' }] })`)
   assert.equal(ui.nodes.get('#qaNode').classList.contains('findings-ready'), false)
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
+  for (const node of ['#qaNode', '#securityNode'])
+    assert.equal(ui.nodes.get(node).classList.contains('report-ready'), true, 'Relatório sem achados fica colorido nos dois especialistas, sem acender o card')
+  ui.run("syncSecurityCard({ state: 'running', attempts: [{ n: 2 }] })")
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('report-ready'), false)
 })
 
 test('o Orquestrador tem silhueta própria e a mesma tipografia dos outros papéis no painel e no guia', () => {
@@ -337,15 +341,10 @@ test('hacker ético permanece visível sem auditoria e distingue estados reais n
     ui.run('syncSecurityCard({ state: "enabled" }); syncSecurityCard(null)')
     assert.equal(ui.nodes.get('#securityAgent').textContent, lang === 'en' ? 'Not assigned' : 'Não atribuído')
     const dialog = ui.run("document.querySelector('#securityDialog')")
-    let opens = 0, prevented = 0
+    let opens = 0
     dialog.showModal = () => { opens++; dialog.open = true }
     ui.run('openSecurity(); openSecurity()')
     assert.equal(opens, 1)
-    for (const key of ['Enter', ' ', 'Escape']) {
-      dialog.open = false
-      ui.run('securityKey(event)', { event: { key, preventDefault() { prevented++ } } })
-    }
-    assert.equal(opens, 3); assert.equal(prevented, 2)
     const viewport = ui.nodes.get('#viewport')
     viewport.getBoundingClientRect = () => ({ width: 768, height: 900 })
     ui.run('VIEW.y = 0; freezeHub()')
@@ -354,7 +353,7 @@ test('hacker ético permanece visível sem auditoria e distingue estados reais n
     ui.run('freezeHub()')
     assert.equal(ui.nodes.get('#hub').classList.contains('compact'), false)
   }
-  assert.match(html, /id="securityNode"[^>]*tabindex="0"[^>]*aria-controls="securityDialog"/)
+  assert.match(html, /<button id="securityNode" type="button"[^>]*aria-controls="securityDialog"/, 'O card da Segurança é um botão nativo, como o do QA, e abre com Enter e Espaço sem atalho próprio')
   assert.match(html, /id="securityDialog"[^>]*aria-labelledby="securityTitle"/)
   assert.match(html, /overload tests are prohibited/)
   assert.match(html, /does not replace the reviewer/)
