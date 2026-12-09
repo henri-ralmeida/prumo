@@ -525,6 +525,23 @@ SOFTWARE. -->
           transition: color .2s var(--ease), border-color .2s var(--ease), background-color .2s var(--ease); }
   .lbtn:hover { background: var(--card); border-color: color-mix(in srgb, var(--text) 26%, var(--line)); }
   .lbtn:focus-visible, .filter-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Cada ação do cabeçalho e da tela dividida tem ícone desenhado por CSS: o texto dos botões é traduzido e trocado em tempo de execução, e o ícone precisa sobreviver a essas trocas sem alterar o nome acessível. */
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit) { display: inline-flex; align-items: center; gap: 7px; }
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)[hidden] { display: none; }
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before {
+    content: ''; flex: none; width: 15px; height: 15px; background: currentColor; mask: var(--header-icon) center / contain no-repeat; }
+  #openSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cpath d='M12 4v16'/%3E%3C/svg%3E"); }
+  #agentLimitMenu > summary { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3'/%3E%3Cpath d='M3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M21 20a6 6 0 0 0-3.5-5.4'/%3E%3C/svg%3E"); }
+  #resBtn { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V11M10 20V5M16 20v-6M21 20H3'/%3E%3C/svg%3E"); }
+  #resBtn[aria-pressed="true"] { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='6' r='2.5'/%3E%3Ccircle cx='18' cy='12' r='2.5'/%3E%3Ccircle cx='6' cy='18' r='2.5'/%3E%3Cpath d='M8.3 7l7.4 4M8.3 17l7.4-4'/%3E%3C/svg%3E"); }
+  #guideButton { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9.6 9.3a2.5 2.5 0 1 1 3.3 2.4c-.6.3-.9.8-.9 1.5v.6M12 17v.1'/%3E%3C/svg%3E"); }
+  #addSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cpath d='M12 9v6M9 12h6'/%3E%3C/svg%3E"); }
+  #removeSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cpath d='M9 12h6'/%3E%3C/svg%3E"); }
+  #exitSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5M10 16l-4-4 4-4M6 12h10'/%3E%3C/svg%3E"); }
+  @media (max-width: 460px) {
+    #openSplit { font-size: 0; gap: 0; padding-inline: 11px; }
+    #agentUsageLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  }
   .agent-limit-menu { position: relative; flex: none; }
   .agent-limit-menu > summary { display: flex; align-items: center; gap: 10px; list-style: none; }
   .agent-limit-menu > summary::-webkit-details-marker { display: none; }
@@ -1427,7 +1444,7 @@ SOFTWARE. -->
       <span id="splitCount" aria-live="polite"></span>
       <button type="button" id="addSplitPane" class="lbtn" onclick="addFreshSplitPane()" data-i18n="Add panel">Add panel</button>
       <button type="button" id="removeSplitPane" class="lbtn" onclick="removeSplitPane()" data-i18n="Remove panel">Remove panel</button>
-      <button type="button" class="lbtn" onclick="document.querySelector('#splitBoard').close()" data-i18n="Exit split screen">Exit split screen</button>
+      <button type="button" id="exitSplit" class="lbtn" onclick="document.querySelector('#splitBoard').close()" data-i18n="Exit split screen">Exit split screen</button>
     </div>
     <div id="splitPanes"></div>
   </dialog>
@@ -2655,13 +2672,15 @@ function addSplitPane(reveal = true, catalog = RUN_CATALOG) {
 async function addFreshSplitPane() {
   const board = $('#splitBoard'), panes = $('#splitPanes')
   if (!board.open || splitAddPending || panes.childElementCount >= SPLIT_LIMIT) return
+  // The catalog refreshed by the dashboard answers at once; the server is asked only when it has no plan in progress left to show.
+  if (addSplitPane(true, RUN_CATALOG)) return
   const first = panes.children[0]
   const sameBoard = () => board.open && panes.children[0] === first
   splitAddPending = true
   syncSplitControls()
   let message = ''
   try {
-    const response = await fetch('/api/runs', { signal: AbortSignal.timeout(5000) })
+    const response = await fetch('/api/runs', { signal: AbortSignal.timeout(15000) })
     if (!response.ok) throw new Error('Could not load plans.')
     const catalog = await response.json()
     if (sameBoard() && !addSplitPane(true, catalog)) message = 'No other plans in progress.'

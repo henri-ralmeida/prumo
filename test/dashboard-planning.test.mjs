@@ -111,6 +111,14 @@ test('o card inteiro seleciona achados para o prompt e o destaque indica correç
   assert.equal(ui.nodes.get('#securityNode').classList.contains('report-ready'), false)
 })
 
+test('cada ação do cabeçalho e da tela dividida tem ícone sem perder o texto traduzido nem o estado oculto', () => {
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+  for (const selector of ['#openSplit', '#agentLimitMenu > summary', '#resBtn', '#guideButton', '#addSplitPane', '#removeSplitPane', '#exitSplit'])
+    assert.ok(css.includes(`  ${selector} { --header-icon: url("data:image/svg+xml,`), selector)
+  assert.match(css, /#exitSplit\)\[hidden\] \{ display: none; \}/, 'Painéis embutidos continuam sem o botão de tela dividida')
+  assert.match(html, /<button type="button" id="exitSplit" class="lbtn"[^>]*data-i18n="Exit split screen">Exit split screen<\/button>/)
+})
+
 test('o Orquestrador tem silhueta própria e a mesma tipografia dos outros papéis no painel e no guia', () => {
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
   assert.equal(html.match(/class="orchestrator-frame"[^>]*><path d="M6 0H94L100 50 94 100H6L0 50Z"\/>/g)?.length, 2)
@@ -195,6 +203,7 @@ test('adicionar painel consulta o catálogo atual e abre apenas uma demanda em a
       return { ok: true, json: async () => latest }
     },
   })
+  ui.run('RUN_CATALOG = { runs: [] }')
   await click()
   assert.equal(receivedPath, '/api/runs')
   assert.deepEqual(opened(), ['atual', 'nova', 'recente'])
@@ -213,6 +222,14 @@ test('adicionar painel consulta o catálogo atual e abre apenas uma demanda em a
   await request
   assert.match(ui.nodes.get('#splitCount').textContent, /não foi possível carregar as demandas/)
   assert.equal(panes.childElementCount, 3)
+
+  ui.run("RUN_CATALOG = { runs: [{ root: 'equipe', run: 'em-memoria' }] }")
+  let fetched = 0
+  await ui.run('addFreshSplitPane()', { fetch: async () => { fetched++; return { ok: false } } })
+  assert.equal(fetched, 0, 'Uma demanda em andamento já conhecida entra sem esperar o servidor.')
+  assert.deepEqual(opened(), ['atual', 'nova', 'recente', 'em-memoria'])
+  panes.children.pop()
+  ui.run("RUN_CATALOG = { runs: [] }")
 
   const stale = ui.run('addFreshSplitPane()')
   panes.children.length = 0
