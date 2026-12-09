@@ -107,6 +107,14 @@ test('o card inteiro seleciona achados para o prompt e o destaque indica correç
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
 })
 
+test('o Orquestrador tem silhueta própria e a mesma tipografia dos outros papéis no painel e no guia', () => {
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+  assert.equal(html.match(/class="orchestrator-frame"[^>]*><path d="M6 0H94L100 50 94 100H6L0 50Z"\/>/g)?.length, 2)
+  assert.match(css, /:is\(#orchNode, \.role-orchestrator\) \{\s*clip-path: polygon\(6% 0, 94% 0, 100% 50%, 94% 100%, 6% 100%, 0 50%\)/)
+  assert.doesNotMatch(css, /(#orchNode|role-orchestrator)[^{}]*\.(oh|os|ric)\b[^{}]*\{[^}]*(font-size|font-weight|width)/,
+    'Nome, status e ícone do Orquestrador seguem as regras comuns dos cards')
+})
+
 test('a varredura de segurança antecipada aparece como relatório parcial e abre o painel sem oferecer correções', () => {
   const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
   const finding = { id: 'F1', title: 'Rota sem autorização', severity: 'high' }
