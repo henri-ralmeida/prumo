@@ -5278,7 +5278,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
   window.cancelAnimationFrame = () => {}
   const queuedOnboarding = ui.run('createPrumoOnboarding(input)', { input })
   queuedOnboarding.open()
-  for (let step = 0; step < 7; step += 1) children.get('#guideNext').emit('click')
+  for (let step = 0; step < 11; step += 1) children.get('#guideNext').emit('click')
   pendingFrames.shift()?.()
   children.get('#guideNext').emit('click')
   children.get('#guidePrevious').emit('click')
@@ -5298,7 +5298,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
   await new Promise(resolve => setImmediate(resolve))
   document.exitFullscreen = () => { throw new Error('saída bloqueada') }
   queuedOnboarding.open()
-  for (let step = 0; step < 7; step += 1) children.get('#guideNext').emit('click')
+  for (let step = 0; step < 11; step += 1) children.get('#guideNext').emit('click')
   const pendingBeforeClose = pendingFrames.shift()
   assert.equal(typeof pendingBeforeClose, 'function')
   queuedOnboarding.close()
