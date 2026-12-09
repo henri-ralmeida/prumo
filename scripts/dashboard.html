@@ -332,7 +332,6 @@ SOFTWARE. -->
   #hub .role[role="button"] { cursor: pointer; }
   #hub .role[role="button"]:focus-visible { outline: 2px solid var(--role); outline-offset: 4px; }
   #orchNode { font: inherit; text-align: left; cursor: pointer; }
-  #orchNode:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
   :is(#orchestratorDialog, #qaDialog) { margin: auto; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px;
     border: 1px solid var(--accent); border-radius: 14px; color: var(--text); background: var(--card); }
   :is(#orchestratorDialog, #qaDialog)::backdrop { background: #0009; }
@@ -341,7 +340,7 @@ SOFTWARE. -->
   #orchestratorStatus { display: block; color: var(--accent); font: 500 12px/1.5 var(--font-mono); }
   #orchestratorDialog button { margin-top: 20px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer; }
   #orchestratorDialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  :is(#orchNode, .role-orchestrator) { width: 260px; height: 64px; border-radius: 14px; padding: 10px 14px; }
+  :is(#orchNode, .role-orchestrator) { width: 260px; height: 64px; }
   :is(#planNode, .role-planner) { --role: var(--planning); --role-bg: #18142a; --role-line: #57489a; --role-track: #241d3d; }
   :is(#execNode, .role-executor) { --role: var(--running); --role-bg: #22150e; --role-line: #8a4f2c; --role-track: #34200f; }
   :is(#revNode, .role-reviewer) { --role: var(--review); --role-bg: #0d1822; --role-line: #24587a; --role-track: #12293a; }
@@ -424,16 +423,26 @@ SOFTWARE. -->
   :is(.role .obar, .node .nbar, .par .rbar)::after { content: ''; position: absolute; top: 0; left: 0; width: 40%; height: 2px;
                  background: var(--role); opacity: 0; transform: translateX(-100%); }
   .role.live { background: var(--role-bg); border-color: var(--role-line); }
-  #orchNode.live { border-color: var(--role); box-shadow: 0 0 0 4px rgba(232, 176, 75, .10), 0 14px 40px rgba(232, 176, 75, .14); }
-  #orchNode.live::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
-    box-shadow: 0 0 0 6px rgba(232, 176, 75, .18), 0 14px 48px rgba(232, 176, 75, .24); animation: glow 2.4s ease-in-out infinite; }
+  :is(#orchNode, .role-orchestrator) {
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    justify-content: center; padding: 0; text-align: center; border-color: transparent; border-radius: 0;
+  }
+  :is(#orchNode, .role-orchestrator) > .rt { position: relative; top: 23%; }
+  :is(#orchNode, .role-orchestrator) > .rt { max-width: 48%; }
+  :is(#orchNode, .role-orchestrator) .oh { justify-content: center; }
+  :is(#orchNode, .role-orchestrator) > :is(.ric, .obeat) { position: absolute; bottom: 8%; }
+  :is(#orchNode, .role-orchestrator) > .ric { left: 19%; width: 18px; height: 18px; }
+  :is(#orchNode, .role-orchestrator) > .obeat { right: 17%; }
+  .orchestrator-frame { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .orchestrator-frame path { fill: none; stroke: var(--line); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .role.live > .orchestrator-frame path { stroke: var(--accent); }
+  .role:is(:focus-visible, [aria-pressed="true"]) > .orchestrator-frame path { stroke: var(--accent); stroke-width: 5; }
   .role.live .ric { color: var(--role); }
   .role.live .os { color: color-mix(in srgb, var(--role) 78%, var(--text)); }
   .role.live .obeat { color: var(--role); }
   .role.live .obar { background: var(--role-track); }
   :is(.role.live .obar, .node .nbar, .par .rbar)::after { opacity: 1; animation: slide 1.8s ease-in-out infinite; }
   @keyframes slide { to { transform: translateX(260%); } }
-  @keyframes glow { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
   /* Estrutura que sustenta os papéis e linha vertical que sustenta as fases. */
   svg#edges #structPaths path, svg#edges #structPaths line, svg#hubPaths path { fill: none; stroke-width: 1.5; }
   :is(svg#edges, svg#hubPaths) .s-frame { stroke: #6a5222; }
@@ -476,6 +485,8 @@ SOFTWARE. -->
     top: calc(var(--hub-top) + var(--row)) !important;
   }
   #hub.compact :is(#qaNode, #planNode) { --column: 0; }
+  #hub.compact #orchNode { height: 56px !important; border-radius: 0; padding: 0; }
+  #hub.compact #orchNode .rt { top: 28%; max-width: 72%; }
   #hub.compact :is(#orchNode, #execNode) { --column: 1; }
   #hub.compact :is(#securityNode, #revNode) { --column: 2; }
   #hub.compact :is(#qaNode, #orchNode, #securityNode) { --row: 8px; }
@@ -483,11 +494,19 @@ SOFTWARE. -->
   #hub.compact .role .ric, #hub.compact #orchNode .ric { width: 16px; height: 16px; }
   #hub.compact .role .oh, #hub.compact #orchNode .oh { font-size: 12px; }
   #hub.compact .role .os { font-size: 9.5px; }
+  #hub.compact #orchNode .oh { font-size: 10.5px; white-space: nowrap; }
+  #hub.compact #orchNode .os { font-size: 8px; }
+  #hub.compact #orchNode > :is(.ric, .obeat) { bottom: 5%; width: 12px; height: 12px; }
+  #hub.compact #orchNode > .ric { left: 16%; }
+  #hub.compact #orchNode > .obeat { right: 16%; }
   @media (max-width: 460px) {
     #hub.compact :is(.ric, .obeat, .rn) { display: none; }
     #hub.compact .role.findings-ready .obeat { display: block; width: 10px; height: 10px; }
     #hub.compact .role { padding-inline: 5px; }
     #hub.compact .role .oh { overflow-wrap: anywhere; }
+    #hub.compact #orchNode { width: var(--hub-col) !important; height: 66px !important; margin-left: -4px; }
+    #hub.compact #orchNode .rt { position: absolute; top: auto; bottom: 2px; width: 76%; gap: 0; }
+    #hub.compact #orchNode .oh { font-size: 9px; }
   }
 
   /* ---- faixas das fases. */
@@ -1228,7 +1247,7 @@ SOFTWARE. -->
   .guide-purpose p { padding-left: 18px; border-left: 2px solid var(--accent); }
   .guide-entities { display: grid; grid-template-columns: repeat(3,220px); justify-content: center; gap: 38px 36px; margin: 56px 0; }
   .guide-entities .role { position: relative; text-align: left; font: inherit; cursor: pointer; }
-  .guide-entities .role-orchestrator { grid-column: 2; grid-row: 1; justify-self: center; }
+  .guide-entities .role-orchestrator { grid-column: 2; grid-row: 1; justify-self: center; text-align: center; }
   .guide-entities .role-security { grid-column: 3; grid-row: 1; align-self: center; }
   .guide-entities .role-qa { grid-column: 1; grid-row: 1; align-self: center; }
   .guide-entities :is(.role-planner, .role-executor, .role-reviewer) { grid-row: 2; }
@@ -1282,10 +1301,14 @@ SOFTWARE. -->
   #onboarding.presenting .guide-purpose { gap: calc(28 * var(--guide-unit)); margin-top: calc(40 * var(--guide-unit)); }
   #onboarding.presenting .guide-entities { grid-template-columns: repeat(3, calc(220 * var(--guide-unit))); gap: calc(38 * var(--guide-unit)) calc(36 * var(--guide-unit)); margin-block: calc(40 * var(--guide-unit)); }
   #onboarding.presenting .guide-entities .role { width: calc(220 * var(--guide-unit)); height: calc(88 * var(--guide-unit)); padding: calc(10 * var(--guide-unit)) calc(14 * var(--guide-unit)); }
-  #onboarding.presenting .guide-entities .role-orchestrator { width: calc(260 * var(--guide-unit)); }
+  #onboarding.presenting .guide-entities .role-orchestrator { width: calc(260 * var(--guide-unit)); padding: 0; }
   #onboarding.presenting .guide-entities .ric { width: calc(24 * var(--guide-unit)); height: calc(24 * var(--guide-unit)); }
+  #onboarding.presenting .guide-entities .role-orchestrator > .ric { width: calc(18 * var(--guide-unit)); height: calc(18 * var(--guide-unit)); }
   #onboarding.presenting .guide-entities .oh { font-size: calc(18 * var(--guide-unit)); }
   #onboarding.presenting .guide-entities .os { font-size: calc(12 * var(--guide-unit)); white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+  #onboarding.presenting .guide-entities .role-orchestrator > .rt { position: absolute; top: auto; bottom: 6%; width: 54%; max-width: 54%; }
+  #onboarding.presenting .guide-entities .role-orchestrator .oh { font-size: calc(16 * var(--guide-unit)); }
+  #onboarding.presenting .guide-entities .role-orchestrator .os { font-size: calc(11 * var(--guide-unit)); line-height: 1.15; }
   #onboarding.presenting .guide-preview { width: min(calc(1440 * var(--guide-unit)), 100%); }
   #onboarding.presenting .guide-preview iframe { height: clamp(470px, 62vh, 1200px); }
   #onboarding.presenting .guide-harnesses { width: min(calc(1080 * var(--guide-unit)), 100%); }
@@ -1304,9 +1327,9 @@ SOFTWARE. -->
   #guideMockRoles { position: relative; }
   .guide-role-connections { position: absolute; top: calc(88 * var(--guide-unit)); left: 0; width: 100%; height: calc(38 * var(--guide-unit)); overflow: visible; pointer-events: none; }
   .guide-role-connections path { fill: none; stroke-width: 1.5; }
-  :is(.guide-security-connection, .guide-qa-connection) { position: absolute; top: calc(44 * var(--guide-unit)); width: calc(16 * var(--guide-unit)); height: calc(2 * var(--guide-unit)); overflow: visible; pointer-events: none; }
-  .guide-security-connection { left: calc(50% + 130 * var(--guide-unit)); }
-  .guide-qa-connection { right: calc(50% + 130 * var(--guide-unit)); }
+  :is(.guide-security-connection, .guide-qa-connection) { position: absolute; top: calc(44 * var(--guide-unit)); width: calc(84 * var(--guide-unit)); height: calc(2 * var(--guide-unit)); overflow: visible; pointer-events: none; }
+  .guide-security-connection { left: calc(50% + 62 * var(--guide-unit)); }
+  .guide-qa-connection { right: calc(50% + 62 * var(--guide-unit)); }
   :is(.guide-security-connection, .guide-qa-connection) path { fill: none; stroke: var(--faint); stroke-width: 1.5; }
   #guideMockRoles:has([data-guide-role="security"].live) .guide-security-connection path { stroke: #6ed3b1; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 3 6; animation: flow9 .7s linear infinite; }
   #guideMockRoles:has([data-guide-role="qa"].live) .guide-qa-connection path { stroke: var(--qa-accent); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 3 6; animation: flow9 .7s linear infinite; }
@@ -1404,7 +1427,7 @@ SOFTWARE. -->
         <path class="s-flow" data-compact-role="exec" style="--connection-color:var(--running)" d="M300 56V78"/>
         <path class="s-flow" data-compact-role="rev" style="--connection-color:var(--review)" d="M300 56V67H500V78"/>
       </svg>
-      <div id="orchNode" class="role" role="button" tabindex="0" onclick="openOrchestrator()" onkeydown="orchestratorKey(event)" aria-haspopup="dialog" aria-controls="orchestratorDialog" data-prumo-guide-anchor="role-orchestrator"><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 4 26 24H4Z"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" id="orchSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
+      <div id="orchNode" class="role" role="button" tabindex="0" onclick="openOrchestrator()" onkeydown="orchestratorKey(event)" aria-haspopup="dialog" aria-controls="orchestratorDialog" data-prumo-guide-anchor="role-orchestrator"><svg class="orchestrator-frame" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0 100 100H0Z"/></svg><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="7" r="4"/><path d="M15 11v5M6 24v-4h18v4M15 16v8"/><circle class="f" cx="6" cy="26" r="2"/><circle class="f" cx="15" cy="26" r="2"/><circle class="f" cx="24" cy="26" r="2"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" id="orchSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
       <div id="securityNode" class="role" role="button" tabindex="0" onclick="openSecurity()" onkeydown="securityKey(event)" aria-haspopup="dialog" aria-controls="securityDialog" data-prumo-guide-anchor="role-security"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" id="securitySub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
       <button id="qaNode" type="button" class="role" aria-haspopup="dialog" aria-controls="qaDialog" onclick="openQaReview()"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12l1.5 1.5L12 11m2 2h3M8 17l1.5 1.5L12 16m2 2h3"/></svg><span class="rt"><span class="oh" data-i18n="Spec QA">Spec QA</span><span class="os" id="qaSub">idle</span></span><span class="obeat"></span><i class="obar"></i></button>
       <div id="planNode" class="role" data-prumo-guide-anchor="role-planner"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h6"/><circle cx="18" cy="17" r="3"/></svg><span class="rt"><span class="oh"><span data-i18n="planner">planner</span></span><span class="os" id="planSub"><span data-i18n="idle">idle</span></span></span><span class="obeat"></span><i class="obar"></i></div>
@@ -1520,7 +1543,7 @@ SOFTWARE. -->
     <p data-i18n="Approve the plan. Follow the work. Verify the result.">Approve the plan. Follow the work. Verify the result.</p>
     <div class="guide-purpose"><p data-i18n="Dependencies tell each agent what can start.">Dependencies tell each agent what can start.</p><p data-i18n="Independent review protects the completion gate.">Independent review protects the completion gate.</p><p data-i18n="The dashboard makes progress and measured gains visible.">The dashboard makes progress and measured gains visible.</p></div>
   </section>
-  <section id="guideMockRoles" class="guide-entities" hidden><svg class="guide-role-connections" viewBox="0 0 732 38" preserveAspectRatio="none" aria-hidden="true"><path style="stroke:var(--faint)" d="M366 0V19"/><path style="stroke:#241d3d" d="M366 19H110V38"/><path class="s-flow" data-role="plan" style="stroke:var(--planning)" d="M366 0V19H110V38"/><path style="stroke:#34200f" d="M366 19V38"/><path class="s-flow" data-role="exec" style="stroke:var(--running)" d="M366 0V19V38"/><path style="stroke:#12293a" d="M366 19H622V38"/><path class="s-flow" data-role="rev" style="stroke:var(--review)" d="M366 0V19H622V38"/></svg><svg class="guide-qa-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg><svg class="guide-security-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg><button type="button" class="role guide-role role-orchestrator live" data-guide-role="orchestrator" aria-pressed="false"><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 4 26 24H4Z"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" data-i18n="Coordinates the approved plan">Coordinates the approved plan</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-qa" data-guide-role="qa" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12l1.5 1.5L12 11m2 2h3M8 17l1.5 1.5L12 16m2 2h3"/></svg><span class="rt"><span class="oh" data-i18n="Spec QA">Spec QA</span><span class="os" data-i18n="checking business flows">checking business flows</span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-security" data-guide-role="security" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" data-i18n="Auditing locally">Auditing locally</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-planner live" data-guide-role="planner" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h6"/><circle cx="18" cy="17" r="3"/></svg><span class="rt"><span class="oh"><span data-i18n="planner">planner</span></span><span class="os" data-i18n="Turns scope into tasks">Turns scope into tasks</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-executor live" data-guide-role="executor" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span class="rt"><span class="oh"><span data-i18n="executor">executor</span><b class="rn"></b></span><span class="os" data-i18n="Implements and records evidence">Implements and records evidence</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-reviewer live" data-guide-role="reviewer" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M7.5 10.5l2 2 3.5-4M15.5 15.5L20 20"/></svg><span class="rt"><span class="oh"><span data-i18n="reviewer">reviewer</span></span><span class="os" data-i18n="Verifies independently">Verifies independently</span></span></span><span class="obeat"></span><i class="obar"></i></button></section>
+  <section id="guideMockRoles" class="guide-entities" hidden><svg class="guide-role-connections" viewBox="0 0 732 38" preserveAspectRatio="none" aria-hidden="true"><path style="stroke:var(--faint)" d="M366 0V19"/><path style="stroke:#241d3d" d="M366 19H110V38"/><path class="s-flow" data-role="plan" style="stroke:var(--planning)" d="M366 0V19H110V38"/><path style="stroke:#34200f" d="M366 19V38"/><path class="s-flow" data-role="exec" style="stroke:var(--running)" d="M366 0V19V38"/><path style="stroke:#12293a" d="M366 19H622V38"/><path class="s-flow" data-role="rev" style="stroke:var(--review)" d="M366 0V19H622V38"/></svg><svg class="guide-qa-connection" viewBox="0 0 84 2" aria-hidden="true"><path d="M0 1H84"/></svg><svg class="guide-security-connection" viewBox="0 0 84 2" aria-hidden="true"><path d="M0 1H84"/></svg><button type="button" class="role guide-role role-orchestrator live" data-guide-role="orchestrator" aria-pressed="false"><svg class="orchestrator-frame" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0 100 100H0Z"/></svg><svg class="ric" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="7" r="4"/><path d="M15 11v5M6 24v-4h18v4M15 16v8"/><circle class="f" cx="6" cy="26" r="2"/><circle class="f" cx="15" cy="26" r="2"/><circle class="f" cx="24" cy="26" r="2"/></svg><span class="rt"><span class="oh"><span data-i18n="orchestrator">orchestrator</span></span><span class="os" data-i18n="Coordinates the approved plan">Coordinates the approved plan</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-qa" data-guide-role="qa" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12l1.5 1.5L12 11m2 2h3M8 17l1.5 1.5L12 16m2 2h3"/></svg><span class="rt"><span class="oh" data-i18n="Spec QA">Spec QA</span><span class="os" data-i18n="checking business flows">checking business flows</span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-security" data-guide-role="security" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span class="rt"><span class="oh"><span data-i18n="Spec Security">Spec Security</span></span><span class="os" data-i18n="Auditing locally">Auditing locally</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-planner live" data-guide-role="planner" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h6"/><circle cx="18" cy="17" r="3"/></svg><span class="rt"><span class="oh"><span data-i18n="planner">planner</span></span><span class="os" data-i18n="Turns scope into tasks">Turns scope into tasks</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-executor live" data-guide-role="executor" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span class="rt"><span class="oh"><span data-i18n="executor">executor</span><b class="rn"></b></span><span class="os" data-i18n="Implements and records evidence">Implements and records evidence</span></span></span><span class="obeat"></span><i class="obar"></i></button><button type="button" class="role guide-role role-reviewer live" data-guide-role="reviewer" aria-pressed="false"><svg class="ric" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M7.5 10.5l2 2 3.5-4M15.5 15.5L20 20"/></svg><span class="rt"><span class="oh"><span data-i18n="reviewer">reviewer</span></span><span class="os" data-i18n="Verifies independently">Verifies independently</span></span></span><span class="obeat"></span><i class="obar"></i></button></section>
   <section id="guideExamplePanel" class="guide-preview" hidden><p class="guide-loading" role="status" hidden></p><iframe id="guideBoardFrame" title="Practice dashboard" data-i18n-title="Practice dashboard"></iframe><iframe id="guideSecurityFrame" title="Practice security audit" data-i18n-title="Practice security audit" hidden></iframe></section>
   <section id="guideGainPanel" class="guide-preview" hidden><p class="guide-loading" role="status" hidden></p><iframe id="guideResultsFrame" title="Practice results" data-i18n-title="Practice results"></iframe></section>
   <section id="guideCommandPanel" class="guide-harnesses" hidden>
@@ -4145,8 +4168,8 @@ function render(s, events = []) {
       : `H ${x + (x < cx ? 4 : -4)} Q ${x} ${busY} ${x} ${busY + 4} V ${ROLES_Y}`
   }
   const hubHtml = [
-    `<path class="${s.qaReviewView?.state === 'running' ? 's-flow' : ''}" data-connection="qa" stroke="${s.qaReviewView?.state === 'running' ? 'var(--qa-accent)' : 'var(--faint)'}" d="M ${ox} ${oy + ORCH_H / 2} H ${roleX.plan + ROLE_W}"/>`,
-    `<path class="s-security${s.securityAuditView?.state === 'running' ? ' s-flow' : ''}" data-connection="security" stroke="${s.securityAuditView?.state === 'running' ? '#6ed3b1' : 'var(--faint)'}" stroke-dasharray="${s.securityAuditView?.state === 'running' ? '3 6' : 'none'}" d="M ${ox + ORCH_W} ${oy + ORCH_H / 2} H ${roleX.rev}"/>`,
+    `<path class="${s.qaReviewView?.state === 'running' ? 's-flow' : ''}" data-connection="qa" stroke="${s.qaReviewView?.state === 'running' ? 'var(--qa-accent)' : 'var(--faint)'}" d="M ${cx - ORCH_W / 5} ${oy + ORCH_H / 2} H ${roleX.plan + ROLE_W}"/>`,
+    `<path class="s-security${s.securityAuditView?.state === 'running' ? ' s-flow' : ''}" data-connection="security" stroke="${s.securityAuditView?.state === 'running' ? '#6ed3b1' : 'var(--faint)'}" stroke-dasharray="${s.securityAuditView?.state === 'running' ? '3 6' : 'none'}" d="M ${cx + ORCH_W / 5} ${oy + ORCH_H / 2} H ${roleX.rev}"/>`,
     `<path class="s-frame" data-connection="orchestrator" style="stroke:#6a5222" d="M ${cx} ${ocy} V ${busY}"/>`,
     ...Object.keys(live).map((key) => `<path class="s-frame" data-connection="${key}" style="stroke:${track[key]}" d="M ${cx} ${busY} ${branch(key)}"/>`),
     ...Object.keys(live).filter((key) => live[key]).map((key) =>

@@ -34,7 +34,7 @@ export function dashboardWithCatalog(html) {
     .replace(/\/\*PRUMO_GAIN_HELPERS_START\*\/[\s\S]*?\/\*PRUMO_GAIN_HELPERS_END\*\//, () => helpers)
     .replace(/\/\*PRUMO_GUIDE_START\*\/[\s\S]*?\/\*PRUMO_GUIDE_END\*\//, () => guide)
     .replace(/(<section id="guideMockRoles"[^>]*>)[\s\S]*?<\/section>/, (_match, opening) => opening + guideConnections +
-      ['qa', 'security'].map(role => '<svg class="guide-' + role + '-connection" viewBox="0 0 16 2" aria-hidden="true"><path d="M0 1H16"/></svg>').join('') + guideRoles + '</section>')
+      ['qa', 'security'].map(role => '<svg class="guide-' + role + '-connection" viewBox="0 0 84 2" aria-hidden="true"><path d="M0 1H84"/></svg>').join('') + guideRoles + '</section>')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
