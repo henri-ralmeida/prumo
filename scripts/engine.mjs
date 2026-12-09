@@ -3640,7 +3640,7 @@ const commands = {
     saveState(name, state)
     emit(name, 'phase_discussion_skipped', null, { phase: phaseId, decisionId: decision.decisionId,
       reason: decision.reason, confirmedByUser: true, members: decision.targets })
-    log(`[prumo] ${phaseId} discussion skipped by explicit user choice; ready for the planning decision (${targets.length} task(s))`)
+    log(`[prumo] ${phaseId} discussion skipped by explicit user choice; ready for the planning decision (${targets.length} task(s): ${targets.map(task => task.id).join(", ")})`)
   },
 
   'finish-phase-discussion'() {
@@ -3814,7 +3814,7 @@ const commands = {
     saveState(name, state)
     emit(name, 'phase_planning_skipped', null, { phase: phaseId, decisionId: decision.decisionId,
       reason: decision.reason, confirmedByUser: true, members: decision.targets })
-    log(`[prumo] ${phaseId} planning skipped by explicit user choice; ${targets.length} task(s) ready when dependencies allow`)
+    log(`[prumo] ${phaseId} planning skipped by explicit user choice; ${targets.length} task(s) ready when dependencies allow: ${targets.map(task => task.id).join(", ")}`)
   },
 
   'finish-phase-planning'() {
@@ -4183,12 +4183,12 @@ const commands = {
     const state = loadState(name)
     const task = getTask(state, id)
     assertIndividualSkipAllowed(state, task)
-    if (!['pending', 'failed'].includes(task.state)) die(`${id} must be pending or failed to skip planning`)
+    if (!['pending', 'failed'].includes(task.state)) die(tr('{0} must be pending or failed to skip planning', id))
     if (!usesCurrentPlanning(state, task)) die(`${id} is a legacy task without current planning gates`)
     if (task.contractConfirmationRequired || individualPhaseConfirmation(state, task))
       die(tr('{0} requires a fresh answered contract confirmation; finish the discussion before skipping planning', id))
     if (task.discussionRequired && !currentTaskDiscussionDecision(state, task))
-      die(`${id} needs a completed discussion or an explicit user-confirmed discussion skip`)
+      die(tr('{0} needs a completed discussion or an explicit user-confirmed discussion skip', id))
     const decision = { ...explicitSkipDecision('skip-planning'), task: id,
       scope: phasePlanningContext(state, task), context: planningContext(state, task),
       contextSnapshot: taskContextSnapshot(state, task) }
