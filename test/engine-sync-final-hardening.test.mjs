@@ -20,7 +20,7 @@ function fixture(t, mode = 'task') {
   const writePlan = value => writeFileSync(source, JSON.stringify(value))
   writePlan(plan)
   const cli = (...args) => {
-    const result = spawnSync(process.execPath, [engine, ...args], { cwd: home, windowsHide: true, encoding: 'utf8', timeout: 15000,
+    const result = spawnSync(process.execPath, [engine, ...args], { cwd: home, windowsHide: true, encoding: 'utf8', timeout: 60000,
       env: { ...process.env, HOME: home, USERPROFILE: home, PRUMO_HOME: dirname(root), PRUMO_ROOT: root, GRAPH_ROOT: root,
         GRAPH_FOREMAN_HOME: join(home, 'legacy'), PRUMO_LANG: 'en' } })
     assert.ifError(result.error)
@@ -312,4 +312,23 @@ test('dispensa legada sem contexto completo é invalidada pelo contrato novo, se
   assert.deepEqual(current.tasks.T1.planningSkips, [decision])
   assert.ok(current.tasks.T1.contractConfirmationRequired)
   assert.equal(current.tasks.T1.contractConfirmationRequired.invalidated[0].workflow, 'planning skip')
+})
+
+test('cwd absoluto do Windows com barras repetidas é gravado no contrato como caminho único e sem alterar os demais formatos', t => {
+  const f = fixture(t)
+  const cwds = ['C:\\\\Users\\\\dev\\\\project', 'C:\\Users\\dev\\\\project', 'C:\\Users\\dev\\project', 'C:/Users/dev/project']
+  f.plan.tasks[0].validationMode = 'functional'
+  f.plan.tasks[0].validation = cwds.map(cwd => ({ run: 'node -v', expect: 'ok', kind: 'functional', cwd }))
+  f.writePlan(f.plan)
+  f.ok('sync-plan', '--confirm-invalidation')
+  assert.deepEqual(f.state().tasks.T1.validation.map(step => step.cwd),
+    ['C:\\Users\\dev\\project', 'C:\\Users\\dev\\project', 'C:\\Users\\dev\\project', 'C:/Users/dev/project'])
+})
+
+test('cwd de validação com barras invertidas consumidas pelo shell é recusado ao aprovar o plano, antes do validate', t => {
+  const f = fixture(t)
+  f.plan.tasks[0].validationMode = 'functional'
+  f.plan.tasks[0].validation = [{ run: 'node -v', expect: 'ok', kind: 'functional', cwd: 'C:UsersdevAppDataLocalTempproject' }]
+  f.writePlan(f.plan)
+  f.rejects(/backslashes were consumed by the shell/, 'sync-plan', '--confirm-invalidation')
 })

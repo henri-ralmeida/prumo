@@ -1222,6 +1222,21 @@ function approvedTaskRemovals(state, plan) {
   return requested
 }
 
+// A validation cwd written as a Windows drive path breaks in two shell-quoting cases. Backslashes consumed by the shell
+// leave a drive-relative path (C:Users...proj) that names no fixed folder: refuse it when the contract is built, so the
+// error appears at plan approval instead of at validation. Backslashes escaped twice (C:\\Users\\x) name the same folder
+// as C:\Users\x but are stored as a different text: keep the single-separator form.
+function contractValidation(validation) {
+  if (!Array.isArray(validation)) return validation
+  return validation.map(step => {
+    const cwd = step?.cwd
+    if (typeof cwd !== 'string') return step
+    if (/^[A-Za-z]:(?![\\/])/.test(cwd))
+      die(tr('Validation cwd "{0}" looks like a Windows path whose backslashes were consumed by the shell; use a quoted absolute path with forward slashes, for example "C:/work/project"', cwd))
+    return /^[A-Za-z]:\\/.test(cwd) ? { ...step, cwd: cwd.replace(/\\{2,}/g, '\\') } : step
+  })
+}
+
 function taskFromPlan(t) {
   return {
     id: t.id,
@@ -1233,7 +1248,7 @@ function taskFromPlan(t) {
     timeCondition: t.timeCondition,
     manualEstimate: t.manualEstimate === undefined ? undefined : manualEstimateMinutes(t.manualEstimate),
     deps: t.deps ?? [],
-    validation: t.validation ?? '',
+    validation: contractValidation(t.validation) ?? '',
     validationMode: t.validationMode,
     inspectionReason: t.inspectionReason,
     requireReview: t.requireReview,
