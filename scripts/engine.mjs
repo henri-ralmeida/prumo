@@ -1223,9 +1223,9 @@ function approvedTaskRemovals(state, plan) {
 }
 
 // A validation cwd written as a Windows drive path breaks in two shell-quoting cases. Backslashes consumed by the shell
-// leave a drive-relative path (C:Users...proj) that names no fixed folder: refuse it when the contract is built, so the
-// error appears at plan approval instead of at validation. Backslashes escaped twice (C:\\Users\\x) name the same folder
-// as C:\Users\x but are stored as a different text: keep the single-separator form.
+// leave a drive-relative path (a drive letter followed directly by folder names) that names no fixed folder: refuse it when
+// the contract is built, so the error appears at plan approval instead of at validation. Backslashes escaped twice name
+// the same folder as the single-separator form but are stored as a different text: keep the single-separator form.
 function contractValidation(validation) {
   if (!Array.isArray(validation)) return validation
   return validation.map(step => {
