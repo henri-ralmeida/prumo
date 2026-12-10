@@ -249,7 +249,7 @@ for (const lang of ['en', 'pt-BR']) test(`init mostra todos os conflitos de recu
   writeFileSync(f.planPath, JSON.stringify(f.plan))
   const rejected = f.command('init', '--plan', f.planPath, '--run', 'example', '--cwd', f.root, '--lang', lang)
   assert.equal(rejected.status, 1)
-  assert.match(rejected.output, /T1.*T2.*database-a/)
+  assert.match(rejected.output, /T2 (reads|lê) .*T1 .*database-a/)
   assert.match(rejected.output, /T3.*T4.*database-b/)
   assert.ok(rejected.output.includes(JSON.stringify(f.root)), rejected.output)
   assert.equal(existsSync(f.statePath), false)
