@@ -7011,6 +7011,20 @@ test('os seis ícones das entidades vêm da mesma biblioteca de traço, iguais n
   assert.match(html, /<svg class="orchestrator-frame" viewBox="0 0 100 100"/, 'o hexágono continua sendo o contorno do card do Orquestrador')
 })
 
+test('os ícones redesenhados pelo Lucide usam o desenho atual da biblioteca e o aviso da licença ISC acompanha a cópia', () => {
+  // Um desenho antigo deixa o ícone desalinhado em relação ao restante do conjunto; a licença ISC exige manter o aviso nas cópias.
+  const drawing = name => new Set([...html.matchAll(new RegExp(`data-lucide="${name}" aria-hidden="true">([\\s\\S]*?)</svg>`, 'g'))].map(match => match[1]))
+  assert.deepEqual([...drawing('list-todo')], ['<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><rect x="3" y="4" width="6" height="6" rx="1"/>'])
+  assert.deepEqual([...drawing('zap')], ['<path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>'])
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+  assert.match(css, /#agentLimitMenu > summary \{ --header-icon: url\("[^"]*M16 3\.128a4 4 0 0 1 0 7\.744[^"]*"\); \}/, 'users')
+  assert.match(css, /#guideButton \{ --header-icon: url\("[^"]*M9 9\.5a3 2\.5 0 0 1 6 0c0 2-2 2-3 3\.5[^"]*"\); \}/, 'circle-question-mark')
+  for (const old of ['M13 6h8', 'M13 18h8', 'M4 14a1 1 0 0 1-.78-1.63', 'M16 3.13a4', 'M9.09 9a3 3']) assert.ok(!html.includes(old), old)
+  const head = html.slice(0, html.indexOf('<head>'))
+  assert.match(head, /Lucide, https:\/\/lucide\.dev\/, ISC License\.\nISC License\n\nCopyright \(c\) [^\n]*Lucide Contributors/)
+  assert.match(head, /provided that the above\ncopyright notice and this permission notice appear in all copies\./)
+})
+
 test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o hover sem ignorar o movimento reduzido', () => {
   // Traço igual em todos os botões: na grade de 24 desenhada a 16px, 1,5 vira exatamente 1px de tela.
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
@@ -7026,14 +7040,15 @@ test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o 
   const masks = [...css.matchAll(/--header-icon: url\("data:image\/svg\+xml,([^"]+)"\)/g)].map(match => match[1])
   assert.equal(masks.length, 8)
   for (const mask of masks) {
-    assert.match(mask, /viewBox='0 0 24 24'/)
+    assert.match(mask, /viewBox='-\.75 -\.75 24 24'/, 'meio pixel de deslocamento põe o traço de 1px sobre um pixel inteiro')
     assert.deepEqual([...mask.matchAll(/stroke-width='([^']+)'/g)].map(match => match[1]), ['1.5'])
   }
   assert.match(css, /:is\(\.run-trigger, \.header-menu > summary, \.filter-toggle, \.agent-limit-menu > summary\):is\(:hover, :focus-visible\) \.control-chevron \{ transform: translateY\(2px\); \}/)
-  assert.match(css, /#guideButton\):is\(:hover, :focus-visible\)::before \{ transform: translateY\(-1px\); \}/)
+  assert.match(css, /:is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\):not\(:disabled\):is\(:hover, :focus-visible\)::before \{ transform: translateY\(-1px\); \}/, 'todos os botões com ícone do cabeçalho e da tela dividida animam o hover')
+  assert.match(css, /header \{ grid-area: 1 \/ 1;[^}]*height: 64px; padding: 0 24px 1px; border-bottom: 1px solid/, 'a área útil de 62px centraliza os controles de 36px em pixel inteiro')
   const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n    header :is(.control-chevron'))
   assert.ok(reduced.length < css.length, 'há uma regra de movimento reduzido para o cabeçalho')
-  assert.match(reduced, /^@media \(prefers-reduced-motion: reduce\) \{\n    header :is\(\.control-chevron, \.filter-eye\), header :is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton\)::before \{ transition: none; \}[\s\S]*?::before \{ transform: none; \}[\s\S]*?\{ transform: rotate\(180deg\); \}\n  \}/)
+  assert.match(reduced, /^@media \(prefers-reduced-motion: reduce\) \{\n    header :is\(\.control-chevron, \.filter-eye\), :is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\)::before \{ transition: none; \}[\s\S]*?::before \{ transform: none; \}[\s\S]*?\{ transform: rotate\(180deg\); \}\n  \}/)
 })
 
 test('o board fica em pixels inteiros mesmo centralizado numa largura ímpar', () => {
