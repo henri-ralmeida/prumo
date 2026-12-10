@@ -2389,6 +2389,10 @@ function printPhaseInvalidationEffects(state, phaseIds, added = []) {
       else if (task.individualPlanning && isExternalBlock(task))
         log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked, resume with begin-discussion {0}',
           displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+      // O motor recusa begin-discussion numa tarefa que falhou; retry a devolve a pending, exigindo novo planejamento.
+      else if (task.individualPlanning && task.state === 'failed')
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; run retry {0}, then begin-discussion {0}',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
       else if (task.individualPlanning)
         log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; resume with begin-discussion {0}',
           displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))

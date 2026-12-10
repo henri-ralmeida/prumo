@@ -2530,6 +2530,44 @@ test('an individually planned task under an external block is told to unblock be
   f.ok('begin-discussion', 'A')
 })
 
+for (const lang of ['en', 'pt-BR']) test(`a failed individually planned task is told to retry before its own discussion (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Failed after a block' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
+  const text = lang === 'en' ? {
+    retry: /A keeps state failed; plans on its own, not in phase F1; run retry A, then begin-discussion A/,
+    direct: /A keeps state failed; plans on its own, not in phase F1; resume with begin-discussion A/,
+  } : {
+    retry: /A mantém o estado failed; planeja individualmente, fora da fase F1; rode retry A e depois begin-discussion A/,
+    direct: /A mantém o estado failed; planeja individualmente, fora da fase F1; retome com begin-discussion A/,
+  }
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+  f.ok('start', 'A', '--agent', 'executor')
+  // Blocking a running task moves it to individual planning; it then fails after the unblock.
+  f.ok('block', 'A', '--reason', 'Waiting for the external base')
+  f.ok('unblock', 'A', '--confirmed-by-user')
+  f.ok('fail', 'A', '--reason', 'The external base changed')
+  assert.equal(f.state().tasks.A.state, 'failed')
+  assert.equal(f.state().tasks.A.individualPlanning, true)
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // The engine refuses begin-discussion on a failed task, so the guidance names the retry first.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, text.retry)
+    assert.doesNotMatch(output, text.direct)
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.rejects(lang === 'en' ? /A must be ready for discussion or require fresh planning/ : /A deve estar pronta para discussão ou exigir novo planejamento/, 'begin-discussion', 'A')
+  // Following the guidance in order is accepted by the engine; the contract change asks for a new authorization first.
+  f.rejects(lang === 'en' ? /A has no execution authorization/ : /A não tem autorização de execução/, 'retry', 'A', '--confirmed-by-user')
+  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+  f.ok('retry', 'A', '--confirmed-by-user')
+  f.ok('begin-discussion', 'A')
+})
+
 test('adding a task to a planned phase keeps current task plans and sends only the new task to the phase discussion', t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Planned' }, { id: 'B', phase: 'F1', title: 'Planned too' }])
   f.ok('begin-phase-discussion', 'F1')
