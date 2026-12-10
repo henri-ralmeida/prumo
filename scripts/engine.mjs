@@ -3044,7 +3044,9 @@ const commands = {
         'Contract proposals require current discussion and planning gates; affected legacy tasks: {0}. Run sync-plan --plan <candidate.json> without --propose, then use status or ready to follow the task or phase discussion and planning steps. Existing blocks, authorization and independent review requirements remain in effect.',
         legacyTasks.map(task => displayIdentifier(task.id)).join(', ')))
     }
-    copyFileSync(join(runDir(name), 'state.json'), join(runDir(name), 'state.pre-sync.json'))
+    // A cópia de segurança é gravada por inteiro ou não é gravada: sem espaço em disco, a cópia anterior e o estado
+    // continuam intactos e o aviso traduzido orienta liberar espaço e repetir.
+    writeAtomicState(join(runDir(name), 'state.pre-sync.json'), readFileSync(join(runDir(name), 'state.json'), 'utf8'))
     if (removed.length) {
       state.removedTasks ??= Object.create(null)
       for (const id of removed) state.removedTasks[id] = {

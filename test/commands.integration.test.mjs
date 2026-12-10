@@ -166,6 +166,42 @@ fs.writeFileSync = (file, ...args) => {
   assert.equal(f.state().tasks.T1.notes.at(-1).text, 'Resultado registrado')
 })
 
+for (const lang of ['en', 'pt-BR']) test(`sync-plan sem espaço em disco orienta a retomada e preserva estado e cópia anterior em ${lang}`, t => {
+  // A cópia de segurança do sync-plan também é gravada por inteiro ou não é gravada: sem espaço, a cópia anterior,
+  // o estado e o plano continuam intactos e a pessoa recebe o aviso traduzido para liberar espaço e repetir.
+  const f = fixture(t); f.init()
+  const candidate = join(f.root, 'candidate.json'), backup = join(dirname(f.statePath), 'state.pre-sync.json')
+  writeFileSync(candidate, JSON.stringify({ ...f.plan, tasks: [{ ...f.plan.tasks[0], title: 'Verificar comportamento revisado' }] }))
+  f.ok('sync-plan', '--plan', candidate)
+  const previousBackup = readFileSync(backup, 'utf8')
+  writeFileSync(candidate, JSON.stringify({ ...f.plan, tasks: [{ ...f.plan.tasks[0], title: 'Verificar comportamento final' }] }))
+  const preload = join(f.root, 'disk-full-sync.mjs')
+  writeFileSync(preload, `import fs from 'node:fs';
+const write = fs.writeFileSync;
+fs.writeFileSync = (file, ...args) => {
+  if (String(file).startsWith(${JSON.stringify(backup)} + '.') && String(file).endsWith('.tmp')) {
+    write(file, '{"partial":');
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  }
+  return write(file, ...args);
+};`)
+  const before = [...f.snapshot(), readFileSync(candidate, 'utf8')]
+  const failed = spawnSync(process.execPath, [engine, 'sync-plan', '--plan', candidate, '--lang', lang], {
+    env: { ...f.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() },
+    cwd: f.root, encoding: 'utf8', timeout: 20000, windowsHide: true,
+  })
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, lang === 'en' ? /Insufficient disk space/ : /Espaço em disco insuficiente/)
+  assert.ok(failed.stderr.includes(JSON.stringify(backup)), failed.stderr)
+  assert.doesNotMatch(failed.stderr, /\n\s+at |Node\.js v/)
+  assert.deepEqual([...f.snapshot(), readFileSync(candidate, 'utf8')], before)
+  assert.equal(readFileSync(backup, 'utf8'), previousBackup)
+  assert.deepEqual(readdirSync(dirname(f.statePath)).filter(name => name.endsWith('.tmp')), [])
+  f.ok('sync-plan', '--plan', candidate)
+  assert.equal(f.state().tasks.T1.title, 'Verificar comportamento final')
+  assert.equal(readFileSync(backup, 'utf8'), before[0])
+})
+
 for (const lang of ['en', 'pt-BR']) test(`start não anuncia despacho quando a gravação falha em ${lang}`, t => {
   const f = fixture(t); f.init(); f.prepare()
   const preload = join(f.root, 'start-write-failure.mjs')
