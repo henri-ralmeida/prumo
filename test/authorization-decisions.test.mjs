@@ -159,7 +159,8 @@ test('open questions respect deadlines, resurface on their target, and resolve b
 test('finish-planning summarizes questions for the user now, later deadlines and executor questions without a proposal', t => {
   for (const lang of ['en', 'pt-BR']) {
     const f = fixture(t, { run: `question-summary-${lang}`, lang })
-    f.discuss('A')
+    // A resposta da pergunta para o usuário agora repete uma decisão registrada na discussão com ele.
+    f.discuss('A', [{ question: 'Which cutoff should the report use?', answer: 'Use 90 percent.' }])
     f.ok('plan-task', 'A', '--agent', 'planner-A')
     const path = join(f.root, 'A-summary-plan.json')
     writeFileSync(path, JSON.stringify(f.basePlan('A', { openQuestions: [

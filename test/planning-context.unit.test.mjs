@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { questionAnswerOrigin, missingExecutionSteps, phaseOrderChange } from '../scripts/planning-context.mjs'
+import { questionAnswerOrigin, USER_VERIFIED_ANSWERS, missingExecutionSteps, phaseOrderChange } from '../scripts/planning-context.mjs'
 import { assertTaskPlan, taskPlanDigest } from '../scripts/validation.mjs'
 import { overdueQuestions } from '../scripts/execution-readiness.mjs'
 
@@ -15,14 +15,41 @@ test('somente uma resposta literal da discussão identifica origem no usuário',
   assert.equal(questionAnswerOrigin(q, { discussionAttempts: [{ discovery }] }), 'user-discussion')
   for (const mismatch of [{ question: 'Outra' }, { answer: 'JSON' }, { channel: undefined }])
     assert.equal(questionAnswerOrigin(q, { discovery: { questions: [{ ...discovery.questions[0], ...mismatch }] } }), 'unverified')
+  // Uma decisão já registrada na discussão vale como resposta do usuário quando repetida literalmente.
+  const decided = { questions: [], decisions: [{ question: 'Qual formato?', answer: 'CSV' }] }
+  assert.equal(questionAnswerOrigin(q, {}, decided), 'user-discussion')
+  assert.equal(questionAnswerOrigin(q, { discussionAttempts: [{ discovery: decided }] }), 'user-discussion')
+  for (const mismatch of [{ question: 'Outra' }, { answer: 'JSON' }])
+    assert.equal(questionAnswerOrigin(q, { discovery: { decisions: [{ ...decided.decisions[0], ...mismatch }] } }), 'unverified')
 })
 
 test('proposta não responde pergunta vencida nem satisfaz bloqueio; respostas legadas conservam compatibilidade', () => {
   const task = { id: 'T1', validation: 'Conferir entrega', validationMode: 'inspection', inspectionReason: 'Conferir entrega',
-    taskPlan: { openQuestions: [{ question: 'Qual formato?', blocking: false, decideBy: 'user-now', proposedAnswer: 'CSV' }] } }
+    taskPlan: { userNowAnswerRule: USER_VERIFIED_ANSWERS,
+      openQuestions: [{ question: 'Qual formato?', blocking: false, decideBy: 'user-now', proposedAnswer: 'CSV' }] } }
   const state = { tasks: { T1: task }, plan: {} }
   assert.equal(overdueQuestions(state, 'T1').length, 1)
+  // Resposta sem origem na discussão com o usuário não libera o início: segue pendente com a proposta original.
   task.taskPlan.openQuestions[0].answer = 'JSON'
+  assert.equal(overdueQuestions(state, 'T1').length, 1)
+  assert.equal(overdueQuestions(state, 'T1')[0].question.proposedAnswer, 'CSV')
+  delete task.taskPlan.openQuestions[0].proposedAnswer
+  assert.equal(overdueQuestions(state, 'T1')[0].question.proposedAnswer, 'JSON')
+  assert.equal(task.taskPlan.openQuestions[0].answer, 'JSON')
+  // Replanejamento com a execução pausada: já há tentativa, mas a resposta do planejador continua pendente.
+  task.attempts = [{}]
+  task.taskPlan.attempt = 1
+  assert.equal(overdueQuestions(state, 'T1').length, 1)
+  // A resposta literal da discussão com o usuário resolve, seja pergunta respondida ou decisão registrada.
+  task.phase = 'F1'
+  state.phaseWorkflows = { F1: { discovery: { questions: [{ question: 'Qual formato?', answer: 'JSON', channel: 'chat-fallback' }] } } }
+  assert.equal(overdueQuestions(state, 'T1').length, 0)
+  state.phaseWorkflows = { F1: { discovery: { questions: [], decisions: [{ question: 'Qual formato?', answer: 'JSON' }] } } }
+  assert.equal(overdueQuestions(state, 'T1').length, 0)
+  delete state.phaseWorkflows
+  // Plano gravado antes da regra, sem a marca: a resposta registrada continua valendo, mesmo antes de executar.
+  delete task.taskPlan.userNowAnswerRule
+  task.attempts = []
   assert.equal(overdueQuestions(state, 'T1').length, 0)
   const plan = { research: [{ source: 'Contrato', findings: 'Inspeção' }], decisions: [], steps: ['Conferir'],
     verification: [{ criterion: 'Entrega correta', check: 'inspection' }], openQuestions: [] }

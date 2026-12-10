@@ -5,6 +5,7 @@ import { scopeConflicts } from './task-scope.mjs'
 import { openAuditAttempt } from './security-audit.mjs'
 import { openQaReview } from './qa-review.mjs'
 import { currentStageSkip } from './stage-skips.mjs'
+import { questionAnswerOrigin, USER_VERIFIED_ANSWERS } from './planning-context.mjs'
 
 const digestValue = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
@@ -42,14 +43,27 @@ export function openQuestionRecords(state) {
     // A pergunta persiste enquanto este taskPlan for o atual, inclusive durante
     // replanejamento; só um novo plano ou uma decisão pode substituí-la.
     if (!plan) continue
-    for (const [index, question] of (plan?.openQuestions ?? []).entries()) {
+    for (let [index, question] of (plan?.openQuestions ?? []).entries()) {
       if (!question || typeof question.question !== 'string') continue
       const decideBy = question.blocking ? 'user-now' : (question.decideBy ?? 'executor')
+      if (decideBy === 'user-now' && awaitsUserAnswer(state, task, question)) {
+        const { answer, ...pending } = question
+        question = { ...pending, proposedAnswer: pending.proposedAnswer ?? answer }
+      }
       out.push({ ref: planQuestionRef(task, plan, index), sourceTask: task.id, question,
         decideBy, planAt: plan.completedAt ?? plan.startedAt ?? '' })
     }
   }
   return out
+}
+
+// Em planos gravados com a regra de resposta verificada, uma pergunta para o usuário agora só conta como respondida
+// quando a resposta coincide com a discussão registrada com ele; uma resposta escrita só pelo planejador continua
+// pendente, como proposta, inclusive em replanejamento com a execução pausada. Planos gravados antes dessa regra
+// não têm a marca e conservam a resposta registrada, para que execuções existentes não travem após a atualização.
+export function awaitsUserAnswer(state, task, question) {
+  return task.taskPlan.userNowAnswerRule === USER_VERIFIED_ANSWERS && Boolean(question.answer) &&
+    questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery) === 'unverified'
 }
 
 export function questionResolutionMap(state) {

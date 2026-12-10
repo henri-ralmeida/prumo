@@ -1,9 +1,16 @@
+// Marca gravada no taskPlan por finish-planning e finish-phase-planning: neste plano, a resposta de uma pergunta para
+// o usuário agora só vale quando repete a discussão registrada com ele ou foi confirmada por answer-question.
+export const USER_VERIFIED_ANSWERS = 'user-verified'
+
 // Propostas e notas dão contexto; não substituem contratos nem comprovam decisões do usuário.
+// A resposta é identificada como do usuário quando repete literalmente uma pergunta respondida ou uma decisão
+// registrada na discussão; assim uma decisão já tomada com o usuário não precisa ser pedida de novo.
 export function questionAnswerOrigin(question, task, phaseDiscovery) {
   if (!question.answer) return 'proposal'
   const discoveries = [phaseDiscovery, task.discovery, ...(task.discussionAttempts ?? []).map(round => round.discovery)]
-  return discoveries.some(discovery => discovery?.questions?.some(item =>
-    item.question === question.question && item.answer === question.answer && item.channel))
+  const repeats = item => item.question === question.question && item.answer === question.answer
+  return discoveries.some(discovery => discovery?.questions?.some(item => repeats(item) && item.channel) ||
+    discovery?.decisions?.some(repeats))
     ? 'user-discussion' : 'unverified'
 }
 

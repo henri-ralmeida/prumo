@@ -165,14 +165,20 @@ The attempt records the disjoint file scopes of contemporaneous executors; a new
 ## Open questions after planning
 
 Before the task-plan artifact has been recorded, the user's literal answer may be entered in the
-question's `answer` field. After recording, use the reference printed by `finish-phase-planning`,
+question's `answer` field. For a `user-now` question, that `answer` counts only when it literally repeats an
+answered question or a decision recorded in the user discussion; otherwise the engine keeps it as a pending
+proposal, `start` refuses the task and the user's answer is recorded with `answer-question`. Plans recorded
+before this rule keep their recorded answers. After recording, use the reference printed by `finish-phase-planning`,
 `status` or `ready`: `node $ENGINE answer-question <ref> --answer "..." --confirmed-by-user`.
 This records the actual user answer to a `user-now` question without reopening discussion or changing
 the recorded plan. Already answered questions are refused and their original answers are preserved.
 The flag confirms that the user supplied the answer; it does not authorize task execution.
 
 Antes de o artefato do plano da tarefa ser registrado, a resposta literal do usuário pode entrar no
-campo `answer` da pergunta. Depois do registro, use a referência exibida por `finish-phase-planning`,
+campo `answer` da pergunta. Numa pergunta `user-now`, esse `answer` só vale quando repete literalmente
+uma pergunta respondida ou uma decisão registrada na discussão com o usuário; caso contrário, o motor o mantém
+como proposta pendente, `start` recusa a tarefa e a resposta do usuário é registrada com `answer-question`.
+Planos registrados antes dessa regra conservam as respostas gravadas. Depois do registro, use a referência exibida por `finish-phase-planning`,
 `status` ou `ready`: `node $ENGINE answer-question <ref> --answer "..." --confirmed-by-user`.
 O comando registra a resposta real do usuário a uma pergunta `user-now`, sem reabrir a discussão nem
 alterar o plano registrado. Perguntas já respondidas são recusadas e preservam a resposta original.
@@ -181,6 +187,7 @@ A opção confirma que o usuário forneceu a resposta; ela não autoriza a execu
 
 After `finish-phase-planning` or `finish-planning`, user questions with an answer recorded in the plan
 appear separately as answered, with their recorded answer; they are not offered as pending decisions.
+A `user-now` answer of unverified origin is listed as a planner proposal and stays pending for the user.
 No answer is inferred or rewritten. The engine lists unanswered questions for the user now and
 those with a later deadline, and warns when an `executor` question has no proposed answer. Before execution,
 take to the user only the `user-now` questions. A nonblocking question whose proposed answer the executor
@@ -201,7 +208,7 @@ After a fresh phase discussion is accepted, `finish-phase-planning <phase> --pla
 
 ## Propostas, respostas e entregas externas
 
-Use `openQuestions[].proposedAnswer` para uma sugestão do planejador. Ela não resolve a pergunta nem substitui uma resposta do usuário. Use `answer` somente para uma resposta já obtida; a saída identifica correspondência literal com uma pergunta respondida na discussão, ou informa origem não verificada. Registros legados e aceites existentes continuam válidos. Não infira confirmação a partir de uma proposta ou de um resumo. Para uma pergunta `user-now` ainda aberta, registre a resposta efetiva com `answer-question <ref> --answer <resposta> --confirmed-by-user`.
+Use `openQuestions[].proposedAnswer` para uma sugestão do planejador. Ela não resolve a pergunta nem substitui uma resposta do usuário. Use `answer` somente para uma resposta já obtida; a saída identifica correspondência literal com uma pergunta respondida na discussão, ou informa origem não verificada. Registros legados e aceites existentes continuam válidos. Não infira confirmação a partir de uma proposta ou de um resumo. Numa pergunta `user-now`, um `answer` de origem não verificada continua pendente como proposta e não libera o `start`. Para uma pergunta `user-now` ainda aberta, registre a resposta efetiva com `answer-question <ref> --answer <resposta> --confirmed-by-user`.
 
 `externalDeliverables: [{ location, purpose }]` descreve entregas externas sem ampliar permissões. `location` identifica o destino e `purpose` explica a finalidade. Preserve `writes` como caminhos relativos dentro de `touches`; declarar um destino externo não autoriza o executor a escrever nele. Use o contrato aprovado e evidência independente para qualquer efeito externo. O campo é preservado nos planejamentos por tarefa e por fase e participa da identidade do plano.
 

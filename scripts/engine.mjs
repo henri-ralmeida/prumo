@@ -79,7 +79,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { isReadyForReview, isReviewRejected } from './review-readiness.mjs'
 import { assertExplicitScope, scopeConflicts, sameProject, captureScopeBaseline, scopeEvidenceRequirement, verifyTaskScope, externalTouchPaths, validationProjectMismatch } from './task-scope.mjs'
-import { executionReadiness, planQuestionRef, openQuestionRecords, questionResolutionMap, targetHasStarted, overdueQuestions, questionIsOverdue, taskAuthorization, runHasAuthorizationScope, occupancy, isExternalBlock } from './execution-readiness.mjs'
+import { executionReadiness, planQuestionRef, openQuestionRecords, questionResolutionMap, targetHasStarted, overdueQuestions, questionIsOverdue, awaitsUserAnswer, taskAuthorization, runHasAuthorizationScope, occupancy, isExternalBlock } from './execution-readiness.mjs'
 import { writeAtomicState } from './atomic-state.mjs'
 import { hydrateDiscoveries, compactDiscoveries } from './discovery-history.mjs'
 import { runValidation, assertValidation, assertValidationEnvironment, validationContract, validationDirectories, assertDiscovery, assertDiscussionBoundary, discoveryDigest, assertTaskPlan,
@@ -110,7 +110,7 @@ import { scoreCvss4 } from './cvss4.mjs'
 import { refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
 import { cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief, qaReviewView, startQaReview, verifyQaCorrectionPlan } from './qa-review.mjs'
 import { newCommandRecord, recordCommand } from './command-metrics.mjs'
-import { questionAnswerOrigin, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
+import { questionAnswerOrigin, USER_VERIFIED_ANSWERS, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
 import { TASK_STAGES, stageSkipScope, stageSkipAttempt, stageSkipReviewRound, currentStageSkips, currentStageSkip } from './stage-skips.mjs'
 
 // A ajuda geral também funciona fora de um workspace; consultar opções não grava métricas nem estado.
@@ -1622,7 +1622,7 @@ function printPlannedQuestionSummary(tasks, state) {
       if (question.proposedAnswer) proposals.push(item)
       if (question.answer) log('[prumo] ' + tr('Answer origin for {0}: {1}; only an exact recorded user discussion is identified as user input',
         item.ref, tr(questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery))))
-      if (decideBy === 'user-now') (question.answer ? answered : now).push(item)
+      if (decideBy === 'user-now') (question.answer && !awaitsUserAnswer(state, task, question) ? answered : now).push(item)
       else if (decideBy && typeof decideBy === 'object') (question.answer ? answered : later).push({ ...item, decideBy })
       else if (question.decideBy === 'executor' && !question.answer && !question.proposedAnswer) unanswered.push(item)
     }
@@ -1666,7 +1666,14 @@ function assertNoOverdueQuestions(state, task) {
   const questions = overdueQuestions(state, task.id, task.phase)
   if (questions.length)
     die(tr('{0} has unresolved questions due before it starts: {1}; resolve them in discussion or planning decisions',
-      task.id, questions.map(item => item.ref).join(', ')))
+      task.id, questions.map(item => item.ref).join(', ')) + userNowAnswerHint(questions))
+}
+
+// Uma pergunta para o usuário agora só se resolve com a resposta dele; a recusa aponta o comando que a registra.
+function userNowAnswerHint(questions) {
+  const refs = questions.filter(item => item.decideBy === 'user-now').map(item => item.ref)
+  return refs.length ? '; ' + tr('for questions for the user now ({0}), ask the user and record the literal answer with answer-question <ref> --answer "..." --confirmed-by-user',
+    refs.join(', ')) : ''
 }
 
 function assertPhaseQuestionResolutions(state, phaseId, decisions) {
@@ -3940,7 +3947,8 @@ const commands = {
       task.taskPlan = { ...artifact, ...(sourcePath ? { sourcePath } : {}), ...(reusedFrom ? { reusedFrom } : {}), digest: taskPlanDigest(artifact), planner: task.planner, startedAt: round.workers?.[task.id]?.startedAt ?? round.startedAt, completedAt,
         context: round.context, scope: phasePlanningContext(state, task), phaseId,
         phaseDecision: round.discussionDecision ?? 'discussed', phaseDecisionDigest: round.discussionDigest ?? round.discoveryDigest,
-        ...(round.discoveryDigest ? { phaseDiscoveryDigest: round.discoveryDigest } : {}), attempt: task.attempts.length + 1 }
+        ...(round.discoveryDigest ? { phaseDiscoveryDigest: round.discoveryDigest } : {}), attempt: task.attempts.length + 1,
+        userNowAnswerRule: USER_VERIFIED_ANSWERS }
       task.planningHistory ??= []
       task.planningHistory.push(task.taskPlan)
       delete task.phasePlanDefect
@@ -4313,7 +4321,7 @@ const commands = {
     const artifact = Object.fromEntries(['summary', 'research', 'decisions', 'steps', 'verification', 'openQuestions', 'writes', 'externalDeliverables'].map(field => [field, plan[field]]))
     artifact.openQuestions = annotatePlanQuestions(t, artifact.openQuestions, round.startedAt)
     t.taskPlan = { ...artifact, sourcePath: path, digest: taskPlanDigest(artifact), planner: t.planner, startedAt: round.startedAt, completedAt: new Date().toISOString(),
-      context: round.context, scope: planningContext(state, t, { scopeOnly: true }), attempt: round.attempt,
+      context: round.context, scope: planningContext(state, t, { scopeOnly: true }), attempt: round.attempt, userNowAnswerRule: USER_VERIFIED_ANSWERS,
       ...(round.discoveryDigest ? { discoveryDigest: round.discoveryDigest } : {}),
       ...(skippedDiscussion ? { discussionDecision: 'skipped', discussionDecisionId: skippedDiscussion.decisionId,
         discussionDecisionDigest: skippedDiscussion.digest } : {}) }

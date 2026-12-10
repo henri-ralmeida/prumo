@@ -115,12 +115,112 @@ for (const lang of ['en', 'pt-BR']) test(`planejamento distingue proposta, respo
   assert.match(output, /resultado.sql/)
   assert.deepEqual(f.state().tasks.A.taskPlan.externalDeliverables, plan.externalDeliverables)
   f.rejects(/unresolved questions|sem resposta|pergunta/i, 'start', 'A', '--agent', 'executor')
+  const legacy = f.state().tasks.A.taskPlan.openQuestions[1]
+  f.ok('answer-question', legacy.questionRef, '--answer', 'CSV', '--confirmed-by-user')
   const question = f.state().tasks.A.taskPlan.openQuestions[2]
   f.ok('answer-question', question.questionRef, '--answer', 'Destino confirmado', '--confirmed-by-user')
   const shown = JSON.parse(f.ok('show-contract', 'A').stdout)
   assert.equal(shown.questionResolutions.at(-1).confirmedByUser, true)
   assert.equal(shown.questionResolutions.at(-1).answer, 'Destino confirmado')
   f.ok('start', 'A', '--agent', 'executor')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`resposta do planejador sem origem verificada mantém a pergunta pendente para o usuário em ${lang}`, t => {
+  // Uma pergunta para o usuário agora só deixa de bloquear o despacho com a resposta dele: a resposta escrita
+  // pelo planejador vira proposta, enquanto a resposta igual à discussão registrada (pergunta respondida ou
+  // decisão) continua aceita e não é pedida de novo.
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Entrega' }], { lang })
+  f.ok('begin-phase-discussion', 'F1')
+  const discoveryPath = f.discovery('F1'), discovery = JSON.parse(readFileSync(discoveryPath, 'utf8'))
+  discovery.decisions = [{ question: 'Formato do relatório?', answer: 'CSV' }]
+  writeFileSync(discoveryPath, JSON.stringify(discovery))
+  f.ok('finish-phase-discussion', 'F1', '--context', discoveryPath)
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1')
+  const path = join(f.plans, 'task-plan-A.json'), plan = JSON.parse(readFileSync(path, 'utf8'))
+  plan.openQuestions = [
+    { question: 'Keep the approved phase behavior?', answer: 'Yes.', blocking: false, decideBy: 'user-now' },
+    { question: 'Qual pasta de destino?', answer: 'Pasta de entregas', blocking: false, decideBy: 'user-now' },
+    { question: 'Formato do relatório?', answer: 'CSV', blocking: false, decideBy: 'user-now' },
+  ]
+  writeFileSync(path, JSON.stringify(plan))
+  const output = f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans).stdout
+  assert.equal(f.state().tasks.A.taskPlan.userNowAnswerRule, 'user-verified')
+  const [verified, planner, decided] = f.state().tasks.A.taskPlan.openQuestions.map(item => item.questionRef)
+  const pendingHeading = lang === 'en' ? 'open questions for the user now:' : 'perguntas em aberto para o usuário agora:'
+  const answeredHeading = lang === 'en' ? 'answered questions recorded in the plan:' : 'perguntas respondidas registradas no plano:'
+  const pending = output.slice(output.indexOf(pendingHeading)), answered = output.slice(output.indexOf(answeredHeading), output.indexOf(pendingHeading))
+  assert.ok(output.includes(pendingHeading))
+  assert.ok(pending.includes(`${planner} (A): Qual pasta de destino?`))
+  assert.match(answered, new RegExp(verified))
+  assert.match(answered, new RegExp(decided))
+  assert.doesNotMatch(answered, new RegExp(planner))
+  const records = readinessRuntime.openQuestionRecords(f.state())
+  assert.equal(records.find(item => item.ref === planner).question.answer, undefined)
+  assert.equal(records.find(item => item.ref === planner).question.proposedAnswer, 'Pasta de entregas')
+  assert.equal(records.find(item => item.ref === verified).question.answer, 'Yes.')
+  assert.equal(records.find(item => item.ref === decided).question.answer, 'CSV')
+  const status = f.ok('status').stdout
+  assert.match(status, new RegExp(planner))
+  assert.doesNotMatch(status, new RegExp(verified))
+  assert.doesNotMatch(status, new RegExp(decided))
+  const refusal = f.rejects(new RegExp(planner), 'start', 'A', '--agent', 'executor')
+  assert.ok((refusal.stdout + refusal.stderr).includes(lang === 'en'
+    ? `for questions for the user now (${planner}), ask the user and record the literal answer with answer-question <ref> --answer "..." --confirmed-by-user`
+    : `para perguntas ao usuário agora (${planner}), pergunte ao usuário e registre a resposta literal com answer-question <ref> --answer "..." --confirmed-by-user`))
+  f.ok('answer-question', planner, '--answer', 'Pasta confirmada pelo usuário', '--confirmed-by-user')
+  f.ok('start', 'A', '--agent', 'executor')
+})
+
+test('plano gravado antes da regra de resposta verificada continua iniciando com a resposta registrada', t => {
+  // Planos anteriores à atualização não têm a marca: a resposta registrada pelo planejador continua valendo, para
+  // que execuções existentes ainda não iniciadas não travem, e a identidade (digest) do plano não muda.
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Entrega' }])
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1')
+  const path = join(f.plans, 'task-plan-A.json'), plan = JSON.parse(readFileSync(path, 'utf8'))
+  plan.openQuestions = [{ question: 'Qual pasta de destino?', answer: 'Pasta de entregas', blocking: false, decideBy: 'user-now' }]
+  writeFileSync(path, JSON.stringify(plan))
+  f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  const state = f.state(), recorded = state.tasks.A.taskPlan
+  f.rejects(/unresolved questions due before it starts/, 'start', 'A', '--agent', 'executor')
+  delete recorded.userNowAnswerRule
+  assert.equal(validationRuntime.taskPlanDigest(recorded), recorded.digest)
+  f.save(state)
+  assert.deepEqual(readinessRuntime.overdueQuestions(f.state(), 'A'), [])
+  f.ok('start', 'A', '--agent', 'executor')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`replanejamento com execução pausada não aceita resposta do planejador em ${lang}`, t => {
+  // O novo plano nasce na mesma tentativa já iniciada; mesmo assim a resposta do planejador não vale como resposta
+  // do usuário, e a entrega só conclui depois que o usuário responder.
+  const f = fixture(t, false, { lang })
+  f.ok('start', 'T1', '--agent', 'executor')
+  f.ok('pause-replanning', 'T1', '--reason', 'Contract needs a user decision')
+  f.ok('begin-discussion', 'T1')
+  const before = f.state().tasks.T1, round = before.discussionAttempts.at(-1)
+  const discoveryPath = join(dirname(f.planPath), 'replanning-discovery.json')
+  writeFileSync(discoveryPath, JSON.stringify({ ...before.discovery, roundId: round.roundId, nonce: round.nonce,
+    questions: before.discovery.questions.map(question => ({ ...question, roundId: round.roundId })) }))
+  f.ok('finish-discussion', 'T1', '--context', discoveryPath)
+  f.ok('plan-task', 'T1', '--agent', 'new-planner')
+  const planPath = join(dirname(f.planPath), 'replanning-plan.json')
+  writeFileSync(planPath, JSON.stringify({ research: [{ source: 'delivery', findings: 'Implementation inspected.' }], decisions: [],
+    steps: ['Correct the implementation and run its check.'], verification: [{ criterion: 'delivery behavior passes', check: 1 }],
+    openQuestions: [{ question: 'Qual pasta de destino?', answer: 'Pasta do planejador', blocking: false, decideBy: 'user-now' }] }))
+  f.ok('finish-planning', 'T1', '--plan', planPath)
+  const task = f.state().tasks.T1, ref = task.taskPlan.openQuestions[0].questionRef
+  assert.equal(task.taskPlan.attempt, task.attempts.length)
+  assert.equal(task.taskPlan.userNowAnswerRule, 'user-verified')
+  assert.match(f.ok('status').stdout, new RegExp(ref))
+  f.ok('authorize', '--scope', 'tasks:T1', '--mode', 'auto', '--confirmed-by-user')
+  f.ok('unblock', 'T1')
+  const refusal = f.rejects(new RegExp(ref), 'done', 'T1')
+  assert.match(refusal.stdout + refusal.stderr, lang === 'en' ? /answer-question <ref>/ : /registre a resposta literal com answer-question <ref>/)
+  f.ok('answer-question', ref, '--answer', 'Pasta escolhida pelo usuário', '--confirmed-by-user')
+  assert.deepEqual(readinessRuntime.overdueQuestions(f.state(), 'T1'), [])
 })
 
 for (const lang of ['en', 'pt-BR']) test(`progresso lista lacunas e aceita relato retroativo sem alterar revisão em ${lang}`, t => {
@@ -1618,7 +1718,12 @@ test('fase sem trabalho e fase já planejada não criam rodadas sem necessidade'
 
 for (const lang of ['en', 'pt-BR']) test(`perguntas respondidas ficam separadas das pendentes em ${lang}`, t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Entrega' }], { lang })
-  f.ok('skip-phase-discussion', 'F1', '--reason', 'Contrato aceito', '--confirmed-by-user')
+  // A resposta da pergunta bloqueante repete a decisão registrada na discussão da fase com o usuário.
+  f.ok('begin-phase-discussion', 'F1')
+  const discoveryPath = f.discovery('F1'), discovery = JSON.parse(readFileSync(discoveryPath, 'utf8'))
+  discovery.decisions = [{ question: 'Regra confirmada?', answer: 'Manter a regra aprovada.' }]
+  writeFileSync(discoveryPath, JSON.stringify(discovery))
+  f.ok('finish-phase-discussion', 'F1', '--context', discoveryPath)
   f.ok('plan-phase', 'F1', '--agent', 'planejador')
   f.writeArtifacts('F1')
   const path = join(f.plans, 'task-plan-A.json'), artifact = JSON.parse(readFileSync(path, 'utf8'))
