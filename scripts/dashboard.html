@@ -550,13 +550,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   /* ---- faixas das fases. */
   #lanes { position: absolute; inset: 0; pointer-events: none; }
   .lane { position: absolute; left: 36px; right: 0; transition: top .3s var(--ease), height .3s var(--ease); }
-  .lane-h { position: absolute; top: 0; height: 24px; left: 4px; display: flex; align-items: center; gap: 10px;
-            white-space: nowrap; max-width: calc(100% - 190px); overflow: hidden; }
-  .lane-h .ln { height: 24px; font: 700 12px/24px var(--font-mono); color: var(--accent); background: transparent; border: 0; padding: 0 4px; cursor: pointer; pointer-events: auto; }
+  /* O selo da fase fica no fim da linha do cabeçalho, que cede só a largura real do selo.
+     Numa faixa estreita, a linha de situação encolhe primeiro e o nome da fase continua legível. */
+  .lane-h { position: absolute; top: 0; height: 24px; left: 4px; right: 14px; display: flex; align-items: center; gap: 10px;
+            white-space: nowrap; overflow: hidden; }
+  .lane-h .ln { flex-shrink: 0; height: 24px; font: 700 12px/24px var(--font-mono); color: var(--accent); background: transparent; border: 0; padding: 0 4px; cursor: pointer; pointer-events: auto; }
   .lane-h .ln:hover { background: #e8b04b18; border-radius: 4px; }
   .lane-h .ln:focus-visible, #pop .phase-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .lane-h .lt { font: 600 15px/1.2 var(--font-display); color: #bdb5a8; overflow: hidden; text-overflow: ellipsis; }
-  .lane-h .ls { font-size: 11px; color: var(--dim); }
+  .lane-h .lt { flex-shrink: .001; font: 600 15px/1.2 var(--font-display); color: #bdb5a8; overflow: hidden; text-overflow: ellipsis; }
+  .lane-h .ls { min-width: 0; flex-shrink: 100; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--dim); }
   .lane.done .lt, .lane.live .lt { color: var(--text); }
   .lane.live .ln { color: var(--accent); }
   .lanes-cap { position: absolute; left: 40px; color: #6b645a; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
@@ -564,7 +566,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .run-sum { position: absolute; left: 40px; display: flex; flex-direction: column; gap: 4px; }
   .run-sum b { font: 800 28px/1 var(--font-display); letter-spacing: -.03em; color: var(--text); }
   .run-sum span { color: var(--dim); font-size: 11px; }
-  .lane-state { position: absolute; top: 4px; right: 14px;
+  .lane-state { flex-shrink: 0; margin-left: auto;
                 padding: 1px 8px; border-radius: 999px; background: var(--bg); font-size: 9px;
                 letter-spacing: .04em; white-space: nowrap; }
   .lane-state.discussion { color: var(--discussion); border: 1px solid color-mix(in srgb, var(--discussion) 45%, transparent); }
@@ -2463,6 +2465,8 @@ let FILTER = (() => { try { const value = localStorage.getItem('graphFilter'); r
 const RUN_GROUPS = ['progress', 'complete']
 let RUN_FILTER = 'progress'
 let RUN_CATALOG = { runs: [] }
+// Until the first answer from the server arrives, an empty list means "not known yet", not "no plans".
+const RUN_CATALOG_PENDING = RUN_CATALOG
 
 const VIEW = { x: 0, y: 0, k: 1 }   // Transformação do board, preservada a cada renderização.
 let VIEW_MANUAL = false
@@ -2733,6 +2737,8 @@ let splitAddPending = false
 // add up to 1. Frames stay where they were appended and only change position, because moving an iframe in
 // the document reloads the run it shows.
 let splitTree = null, splitView = { leaves: [], dividers: [] }, splitDrag = null
+// While the person has not moved, docked or resized anything, panels are kept in an even grid as they come and go.
+let splitAuto = true
 const SPLIT_BAR = 26, SPLIT_MIN_PX = 140
 
 function splitLeaves(node = splitTree) { return !node ? [] : node.frame ? [node] : node.children.flatMap(child => splitLeaves(child)) }
@@ -2815,6 +2821,7 @@ function splitApply(frame, side, target) {
 
 function splitMove(frame, side, target = null) {
   if (!frame || frame === target) return
+  splitAuto = false
   splitApply(frame, side, target)
   splitLayout()
 }
@@ -2829,6 +2836,22 @@ function splitAddPlace() {
   return [best.w * rect.width >= best.h * rect.height ? 'right' : 'bottom', best.frame, true]
 }
 
+// The even grid picks the number of rows that gives each panel the largest shorter side, so a wide board keeps
+// panels side by side and a larger number of panels forms rows of equal size, in reading order.
+function splitEvenGrid() {
+  const frames = splitLeaves().map(leaf => leaf.frame), rect = $('#splitPanes').getBoundingClientRect()
+  const width = rect.width || 1, height = rect.height || 1
+  let rows = 1
+  for (let r = 2; r <= frames.length; r++) {
+    const side = r => Math.min(width / Math.ceil(frames.length / r), height / r)
+    if (side(r) > side(rows) + 1e-9) rows = r
+  }
+  const columns = Math.ceil(frames.length / rows), line = (dir, items) => ({ dir, children: items, sizes: items.map(() => 1 / items.length) })
+  const lines = []
+  for (let i = 0; i < frames.length; i += columns) lines.push(line('row', frames.slice(i, i + columns).map(frame => ({ frame }))))
+  splitTree = splitNormalize(line('col', lines))
+}
+
 function splitPreset(kind) {
   const frames = splitLeaves().map(leaf => leaf.frame)
   if (!frames.length) return
@@ -2838,6 +2861,7 @@ function splitPreset(kind) {
     for (let i = 0; i < frames.length; i += columns) rows.push(line('row', frames.slice(i, i + columns).map(frame => ({ frame }))))
     splitTree = splitNormalize(line('col', rows))
   } else splitTree = splitNormalize(line(kind === 'col' ? 'col' : 'row', frames.map(frame => ({ frame }))))
+  splitAuto = false
   splitLayout()
 }
 
@@ -2907,23 +2931,27 @@ function saveSplitLayout() {
   if (!splitTree) return
   const save = node => node.frame ? { root: splitFrameUrl(node.frame).searchParams.get('root'), run: splitFrameUrl(node.frame).searchParams.get('run') } :
     { dir: node.dir, sizes: node.sizes, children: node.children.map(save) }
-  try { sessionStorage.setItem(SPLIT_STORE, JSON.stringify(save(splitTree))) } catch { /* Navegação privada. */ }
+  try { sessionStorage.setItem(SPLIT_STORE, JSON.stringify({ ...save(splitTree), auto: splitAuto })) } catch { /* Navegação privada. */ }
 }
 
 // Only plans still in progress come back, each once; the rest of the saved arrangement closes around them.
+// Before the list of plans first arrives, every saved plan comes back, so an early opening does not lose the arrangement.
 function restoreSplitLayout(catalog) {
   let saved = null
   try { saved = JSON.parse(sessionStorage.getItem(SPLIT_STORE)) } catch { /* Arranjo ilegível: abre o padrão. */ }
+  const known = catalog !== RUN_CATALOG_PENDING, seen = new Set()
   const open = new Set((catalog.runs ?? []).filter(item => item.root && item.run && !runComplete(item)).map(item => JSON.stringify([item.root, item.run])))
+  const keep = key => known ? open.delete(key) : !seen.has(key) && Boolean(seen.add(key))
   const build = node => {
     if (Array.isArray(node?.children)) {
       const children = node.children.map(build)
       return { dir: node.dir === 'col' ? 'col' : 'row', children, sizes: children.map((_, i) => Number(node.sizes?.[i]) > 0 ? Number(node.sizes[i]) : 1) }
     }
-    if (!open.delete(JSON.stringify([node?.root, node?.run]))) return null
+    if (typeof node?.root !== 'string' || typeof node?.run !== 'string' || !node.root || !node.run || !keep(JSON.stringify([node.root, node.run]))) return null
     return { frame: splitFrame(node.root, node.run) }
   }
   splitTree = splitNormalize(build(saved))
+  splitAuto = !splitTree || saved?.auto === true
   splitLayout()
   syncSplitControls()
   return Boolean(splitTree)
@@ -2958,6 +2986,7 @@ function splitResize(divider, delta) {
   const first = Math.min(pair - min, Math.max(min, node.sizes[index] + delta))
   node.sizes[index] = first
   node.sizes[index + 1] = pair - first
+  splitAuto = false
   splitLayout()
 }
 
@@ -3059,6 +3088,7 @@ function splitClick(event) {
   if (!frame || $('#splitPanes').childElementCount <= 1) return
   splitDetach(frame)
   frame.remove()
+  if (splitAuto) splitEvenGrid()
   splitLayout()
   syncSplitControls()
 }
@@ -3081,10 +3111,13 @@ function syncSplitControls(message = '') {
   for (const button of document.querySelectorAll('.split-layouts button')) button.disabled = count <= 1
 }
 
-// Panels keep their number while open, so closing one in the middle does not rename the others.
-let splitPaneSeq = 0
+// Panels keep their number while open, so closing one in the middle does not rename the others; a new panel
+// takes the lowest free number, so the numbers read 1, 2, 3 again instead of leaving gaps.
 function splitFrame(root, run) {
-  const url = new URL('/', location.href), frame = document.createElement('iframe'), number = ++splitPaneSeq
+  const taken = new Set(Array.from($('#splitPanes').children, frame => frame.dataset.pane))
+  let number = 1
+  while (taken.has(String(number))) number++
+  const url = new URL('/', location.href), frame = document.createElement('iframe')
   url.searchParams.set('prumo-pane', String(number))
   url.searchParams.set('root', root)
   url.searchParams.set('run', run)
@@ -3097,8 +3130,9 @@ function splitFrame(root, run) {
     frame.dataset.ready = '1'
     splitLayout()
   }
-  // A run chosen inside the panel changes its title bar.
+  // A run chosen inside the panel changes its title bar and the saved arrangement, also when the page does not reload.
   frame.addEventListener('load', () => splitLayout())
+  frame.prumoRunChanged = () => splitLayout()
   $('#splitPanes').append(frame)
   // Panels already open keep running untouched; the new page starts loading only after the board shows the new layout.
   requestAnimationFrame(() => setTimeout(() => { frame.src = url.href }))
@@ -3116,7 +3150,7 @@ function addSplitPane(reveal = true, catalog = RUN_CATALOG) {
     item.root && item.run && !runComplete(item) && !used.has(JSON.stringify([item.root, item.run])))
   if (!next) return false
   const frame = splitFrame(next.root, next.run)
-  splitInsert(frame, ...splitAddPlace())
+  if (splitAuto) { splitInsert(frame, 'right'); splitEvenGrid() } else splitInsert(frame, ...splitAddPlace())
   splitLayout()
   syncSplitControls()
   if (reveal) frame.scrollIntoView({ block: 'nearest', inline: 'end' })
@@ -3153,14 +3187,35 @@ function removeSplitPane() {
   const frame = splitView.leaves.at(-1).frame
   splitDetach(frame)
   frame.remove()
+  if (splitAuto) splitEvenGrid()
+  splitLayout()
+  syncSplitControls()
+}
+
+// The plan open on the dashboard is always on the board: a saved arrangement without it gains a panel for it,
+// unless the list of plans shows it already finished.
+function splitShowCurrent() {
+  const root = SELECTED_ROOT ?? CURRENT_ROOT, run = SELECTED_RUN ?? CURRENT_RUN
+  if (!root || !run) return
+  if (splitLeaves().some(leaf => { const url = splitFrameUrl(leaf.frame); return url.searchParams.get('root') === root && url.searchParams.get('run') === run })) return
+  const item = (RUN_CATALOG.runs ?? []).find(entry => entry.root === root && entry.run === run)
+  if (item && runComplete(item)) return
+  const frame = splitFrame(root, run), first = splitLeaves()[0]?.frame
+  if (splitAuto) { splitInsert(frame, 'left', first ?? null); splitEvenGrid() } else splitInsert(frame, 'left', first ?? null, true)
   splitLayout()
   syncSplitControls()
 }
 
 function openSplitBoard() {
   if (SPLIT_PANE || GUIDE_DEMO || $('#splitBoard').open) return
-  if (!restoreSplitLayout(RUN_CATALOG) && !addSplitPane(false)) return
+  if (restoreSplitLayout(RUN_CATALOG)) splitShowCurrent()
+  else if (!addSplitPane(false)) return
   $('#splitBoard').showModal()
+  // Before the list of plans arrives, the board asks the server instead of reporting that nothing else is in progress.
+  if (RUN_CATALOG === RUN_CATALOG_PENDING) {
+    if ($('#splitPanes').childElementCount < SPLIT_DEFAULT) addFreshSplitPane()
+    return
+  }
   for (let i = $('#splitPanes').childElementCount; i < SPLIT_DEFAULT; i++) {
     if (!addSplitPane(false)) syncSplitControls('No other plans in progress.')
   }
@@ -3170,7 +3225,7 @@ function closeSplitPanes() {
   $('#splitPanes').replaceChildren()
   splitTree = null
   splitDrag = null
-  splitPaneSeq = 0
+  splitAuto = true
   $('#splitBoard').classList.remove('split-dragging')
   splitPaintDrop()
   splitLayout()
@@ -3192,6 +3247,8 @@ function selectRun(value) {
   url.searchParams.set('root', root)
   url.searchParams.set('run', run)
   history.replaceState(history.state, '', url)
+  // Inside the split screen, the board updates this panel's title and remembers the new plan for the next opening.
+  window.frameElement?.prumoRunChanged?.()
   fitted = false
   resetEventHistory()
   if (RESULTS_OPEN) clearResultsForPendingRun()
@@ -4486,9 +4543,9 @@ function render(s, events = []) {
     const activeTime = Object.values(phaseTiming.roles).reduce((total, role) => total + role.measuredMs, 0)
     const activeLabel = (activeTime > 0 ? `${tr('Active work')} · ${fmtMs(activeTime)}` : tr('Active time not measured')).toLocaleLowerCase(UI_LANG)
     return `<div class="lane ${laneStatus(i)}" style="top:${p.y}px;height:${p.height}px">
-      <span class="lane-h"><button type="button" class="ln" style="color:${phaseColour(p.id)}" onclick="jumpToPhase('${jsq(p.id)}')" aria-label="${esc(tr('Locate phase on board'))}: ${esc(eventIds(p.id))}">${esc(eventIds(p.id))}</button><span class="lt">${esc(p.title)}</span><span class="ls">${esc(laneLine(i))}</span></span>${phaseState ?
+      <span class="lane-h"><button type="button" class="ln" style="color:${phaseColour(p.id)}" onclick="jumpToPhase('${jsq(p.id)}')" aria-label="${esc(tr('Locate phase on board'))}: ${esc(eventIds(p.id))}">${esc(eventIds(p.id))}</button><span class="lt">${esc(p.title)}</span><span class="ls">${esc(laneLine(i))}</span>${phaseState ?
         `<span class="lane-state ${elapsedLabel ? activeRole : phaseState.cls}"${elapsedLabel ? ` title="${esc(activeLabel)}" data-phase-clock="${esc(p.id)}"` : ''}>${esc(elapsedLabel ?? phaseState.label.toLocaleLowerCase(UI_LANG))}</span>` : elapsedLabel ?
-        `<span class="lane-state ${activeRole}" title="${esc(activeLabel)}" data-phase-clock="${esc(p.id)}">${esc(elapsedLabel)}</span>` : ''}</div>`
+        `<span class="lane-state ${activeRole}" title="${esc(activeLabel)}" data-phase-clock="${esc(p.id)}">${esc(elapsedLabel)}</span>` : ''}</span></div>`
   }).join('') + `<div class="run-sum" style="top:${sumY}px"><b>${esc(tr(GUIDE_DEMO ? '{0} of {1} Prumo' : '{0} of {1} in prumo', completedTasks, validTasks))}</b><span>${esc(tr(GUIDE_DEMO ? 'Completion requires independent review.' : 'a task only enters prumo after the independent reviewer'))}</span></div>`
 
   paintStable('#lanes', lanesHtml)

@@ -248,10 +248,117 @@ test('a tela dividida guarda o arranjo ao fechar e o reabre só com demandas em 
   assert.equal(panes.childElementCount, 2, 'A browser that refuses storage still opens the board.')
 })
 
+test('a tela dividida sempre mostra a demanda aberta no painel principal, mesmo com um arranjo guardado', () => {
+  const session = new Map(), ui = dashboard('pt-BR', 1000, session), { panes, dialog, run } = splitBoardHarness(ui)
+  dialog.close = () => { dialog.open = false; ui.run('closeSplitPanes()') }
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c', 'd', 'e'].map(run => ({ root: 'equipe', run })) }; openSplitBoard(); addSplitPane()")
+  assert.deepEqual(panes.children.map(run), ['a', 'b', 'c'])
+  dialog.close()
+  // The person picks another plan on the main dashboard and opens the board again.
+  ui.run("SELECTED_ROOT = 'equipe'; SELECTED_RUN = 'e'; openSplitBoard()")
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => new URL(leaf.frame.dataset.src).searchParams.get("run"))'), ['e', 'a', 'b', 'c'],
+    'The plan open on the dashboard comes first and the saved panels stay.')
+  assert.deepEqual(panes.children.map(frame => frame.dataset.pane), ['1', '2', '3', '4'])
+  assert.match(ui.nodes.get('#splitCount').textContent, /4 painéis/)
+  dialog.close()
+  ui.run('openSplitBoard()')
+  assert.equal(panes.children.map(run).filter(name => name === 'e').length, 1, 'A plan already on the board is not opened twice.')
+  dialog.close()
+  // A plan the list shows as finished is not forced onto the board.
+  ui.run("SELECTED_RUN = 'f'; RUN_CATALOG = { runs: [...RUN_CATALOG.runs, { root: 'equipe', run: 'f', complete: true }] }; openSplitBoard()")
+  assert.equal(panes.children.map(run).includes('f'), false)
+  dialog.close()
+  // After the person arranged the panels, the plan opens on the left of the first panel without rebuilding the rest.
+  ui.run("SELECTED_RUN = 'a'; openSplitBoard()")
+  const [first, second] = ui.run('splitView.leaves.map(leaf => leaf.frame)')
+  ui.run('splitMove(frame, "bottom", anchor)', { frame: second, anchor: first })
+  const arranged = ui.run('JSON.stringify(splitView.leaves.map(leaf => [leaf.frame.dataset.src, leaf.h]))')
+  dialog.close()
+  ui.run("SELECTED_RUN = 'd'; openSplitBoard()")
+  assert.equal(ui.run('new URL(splitView.leaves[0].frame.dataset.src).searchParams.get("run")'), 'd')
+  assert.equal(ui.run('JSON.stringify(splitView.leaves.slice(1).map(leaf => [leaf.frame.dataset.src.replace(/prumo-pane=\\d+&/, ""), leaf.h]))'),
+    JSON.stringify(JSON.parse(arranged).map(([src, h]) => [src.replace(/prumo-pane=\d+&/, ''), h])))
+})
+
+test('a tela dividida aberta antes da lista de demandas conserva o arranjo guardado e consulta o servidor', async () => {
+  const session = new Map(), requests = []
+  const ui = dashboard('pt-BR', 1000, session), { panes, dialog, run } = splitBoardHarness(ui)
+  assert.equal(ui.run('RUN_CATALOG === RUN_CATALOG_PENDING'), true)
+  const saved = { dir: 'row', sizes: [0.5, 0.5], auto: false, children: [{ root: 'equipe', run: 'b' }, { dir: 'col', sizes: [0.5, 0.5], children: [
+    { root: 'equipe', run: 'c' }, { root: 'equipe', run: 'c' }] }] }
+  session.set('prumo-split-layout', JSON.stringify(saved))
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'b'; openSplitBoard()")
+  assert.deepEqual(panes.children.map(run), ['b', 'c'], 'Every saved plan comes back once, before the list arrives.')
+  assert.deepEqual(JSON.parse(session.get('prumo-split-layout')), { dir: 'row', sizes: [0.5, 0.5], auto: false,
+    children: [{ root: 'equipe', run: 'b' }, { root: 'equipe', run: 'c' }] })
+  assert.doesNotMatch(ui.nodes.get('#splitCount').textContent, /nenhuma outra demanda/)
+  dialog.close = () => { dialog.open = false; ui.run('closeSplitPanes()') }
+  dialog.close()
+
+  // Without a saved arrangement, the board asks the server for a second plan instead of reporting there is none.
+  session.clear()
+  ui.run('openSplitBoard()', {
+    AbortSignal, fetch: async path => { requests.push(path); return { ok: true, json: async () => ({ runs: [{ root: 'equipe', run: 'b' }, { root: 'equipe', run: 'z' }] }) } },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests.filter(path => path === '/api/runs').length, 1)
+  assert.deepEqual(panes.children.map(run), ['b', 'z'])
+  assert.doesNotMatch(ui.nodes.get('#splitCount').textContent, /nenhuma outra demanda/)
+})
+
+test('um painel que troca de demanda atualiza o título e o arranjo guardado sem recarregar', () => {
+  const session = new Map(), ui = dashboard('pt-BR', 1000, session), { panes, chrome } = splitBoardHarness(ui)
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c'].map(run => ({ root: 'equipe', run })) }; openSplitBoard()")
+  const [, b] = panes.children
+  b.contentDocument = { URL: 'http://localhost/?prumo-pane=2&root=equipe&run=c' }
+  ui.run('frame.prumoRunChanged()', { frame: b })
+  assert.match(chrome(), /<span>c<\/span>/)
+  assert.deepEqual(JSON.parse(session.get('prumo-split-layout')).children.map(child => child.run), ['a', 'c'])
+
+  // The panel's own dashboard reports the change when the person picks another plan in it.
+  const pane = dashboard('pt-BR')
+  let changed = 0
+  pane.run("SELECTED_ROOT = 'equipe'; SELECTED_RUN = 'a'; selectRun('equipe/b')", { frameElement: { prumoRunChanged() { changed++ } } })
+  pane.run("selectRun('equipe/c')", { frameElement: null })
+  assert.equal(changed, 1)
+})
+
+test('painéis adicionados em sequência formam uma grade regular e os números não deixam lacunas', () => {
+  const ui = dashboard('pt-BR'), { panes } = splitBoardHarness(ui, { width: 1280, height: 726 })
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'r1'; RUN_CATALOG = { runs: [1, 2, 3, 4, 5, 6, 7].map(n => ({ root: 'equipe', run: 'r' + n })) }; openSplitBoard()")
+  const pct = value => (value * 100).toFixed(4) + '%'
+  const sizes = () => panes.children.map(frame => [frame.style.width, frame.style.height])
+  ui.run('addSplitPane()')
+  assert.deepEqual(sizes(), Array(3).fill([pct(1 / 3), 'calc(100.0000% - 26px)']), 'A wide board keeps three panels side by side.')
+  ui.run('addSplitPane(); addSplitPane(); addSplitPane()')
+  assert.deepEqual(sizes(), Array(6).fill([pct(1 / 3), 'calc(50.0000% - 26px)']), 'Six panels form two equal rows of three.')
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => new URL(leaf.frame.dataset.src).searchParams.get("run"))'), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'])
+  // Closing panels keeps the grid even, and a new panel takes the lowest free number.
+  const close = frame => ui.run('splitClick(event)', { event: { target: { closest: selector => selector === '[data-split-close]'
+    ? { dataset: { splitClose: String(ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: frame })) } } : null } } })
+  close(panes.children[1])
+  close(panes.children[2])
+  assert.deepEqual(sizes(), Array(4).fill([pct(0.5), 'calc(50.0000% - 26px)']))
+  ui.run('addSplitPane()')
+  assert.deepEqual(panes.children.map(frame => frame.dataset.pane), ['1', '3', '5', '6', '2'])
+  // Once the person resizes a divider, adding a panel no longer rebuilds their arrangement.
+  ui.run('splitResize(splitView.dividers[0], 0.1)')
+  const boxes = () => new Map(ui.run('splitView.leaves.map(leaf => [leaf.frame, [leaf.x, leaf.y, leaf.w, leaf.h].join()])'))
+  const before = boxes()
+  ui.run('addSplitPane()')
+  const after = boxes()
+  assert.equal(after.size, 6)
+  assert.equal([...before].filter(([frame, box]) => after.get(frame) === box).length, 3,
+    'The resized row stays as the person left it; only the row that makes room for the new panel changes.')
+  assert.equal(ui.run('splitAuto'), false)
+})
+
 test('o teclado troca painéis vizinhos e leva o divisor aos limites; Esc cancela o arraste sem fechar', () => {
   const ui = dashboard('pt-BR'), { panes, dialog, chrome } = splitBoardHarness(ui)
   ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c'].map(run => ({ root: 'equipe', run })) }; openSplitBoard(); addSplitPane()")
   const [a, b, c] = panes.children
+  // Panel a fills the left half, b and c are stacked on the right.
+  ui.run('splitMove(frame, "bottom", anchor)', { frame: c, anchor: b })
   const index = frame => ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: frame })
   const key = (selector, data, value, shiftKey = false) => {
     let prevented = false
@@ -408,13 +515,12 @@ test('a tela dividida abre dois painéis e aceita quantos painéis houver demand
   // There is no panel cap: adding stops only when no other run in progress is left to show.
   assert.equal(ui.nodes.get('#addSplitPane').disabled, false)
   assert.equal(ui.run('addSplitPane()'), false)
-  // Each new panel splits the largest one along its longer side, so six panels on a 1000x700 board form a grid
-  // instead of six narrow columns.
+  // Until the person arranges the panels, each new panel keeps an even grid in the order they were added:
+  // six panels on a 1000x700 board form two rows of three panels of the same size.
   const pct = value => (value * 100).toFixed(4) + '%'
-  assert.deepEqual(panes.children.map(frame => [frame.style.left, frame.style.width, frame.style.height]), [
-    [pct(0), pct(0.5), `calc(${pct(0.5)} - 26px)`], [pct(0.5), pct(0.25), `calc(${pct(0.5)} - 26px)`],
-    [pct(0.5), pct(0.25), `calc(${pct(0.5)} - 26px)`], [pct(0), pct(0.5), `calc(${pct(0.5)} - 26px)`],
-    [pct(0.75), pct(0.25), `calc(${pct(0.5)} - 26px)`], [pct(0.75), pct(0.25), `calc(${pct(0.5)} - 26px)`]])
+  assert.deepEqual(panes.children.map(frame => [frame.style.left, frame.style.top, frame.style.width, frame.style.height]),
+    [0, 1, 2, 3, 4, 5].map(i => [pct((i % 3) / 3), `calc(${pct(Math.floor(i / 3) / 2)} + 26px)`, pct(1 / 3), `calc(${pct(0.5)} - 26px)`]))
+  assert.deepEqual(panes.children.map(frame => frame.dataset.pane), ['1', '2', '3', '4', '5', '6'])
   ui.run('removeSplitPane(); removeSplitPane(); removeSplitPane(); removeSplitPane(); removeSplitPane(); removeSplitPane()')
   assert.equal(ui.nodes.get('#removeSplitPane').disabled, true)
   assert.deepEqual(runs(), ['entrega-1'])
@@ -442,7 +548,7 @@ test('a tela dividida organiza os painéis lado a lado, empilhados ou em grade, 
   const box = frame => [frame.style.left, frame.style.top, frame.style.width, frame.style.height]
   const pct = value => (value * 100).toFixed(4) + '%'
   const top = (fraction) => `calc(${pct(fraction)} + 26px)`, height = (fraction) => `calc(${pct(fraction)} - 26px)`
-  assert.deepEqual(box(c), [pct(0.5), top(0.5), pct(0.5), height(0.5)], 'A third panel splits the taller panel instead of squeezing a third column.')
+  assert.deepEqual(box(c), [pct(0), top(0.5), pct(1), height(0.5)], 'On a 1000x700 board a third panel opens a second row instead of squeezing a third column.')
   ui.run("splitPreset('row')")
   assert.deepEqual(box(c), [pct(2 / 3), top(0), pct(1 / 3), height(1)], 'The side by side layout keeps all panels in one row.')
   const chrome = () => ui.nodes.get('#splitChrome').innerHTML
@@ -2747,6 +2853,14 @@ test('fase mostra tempo corrido independente de atividade aferida, sem duplicar 
     const markup = ui.nodes.get('#lanes').innerHTML
     assert.match(markup, lang === 'en' ? />elapsed time · 00:10:00</ : />tempo corrido · 00:10:00</)
     assert.match(markup, /lane-state running/)
+    // The badge closes the header line, so a narrow lane only gives up the badge's real width and the phase name stays readable.
+    assert.match(markup, /<span class="lane-h">[\s\S]*?<span class="lt">Fase<\/span><span class="ls">[^<]*<\/span><span class="lane-state running"[^>]*>[^<]*<\/span><\/span><\/div>/)
+    const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+    assert.doesNotMatch(css, /max-width: calc\(100% - 190px\)/)
+    assert.match(css, /\.lane-h \{[^}]*right: 14px;[^}]*overflow: hidden; \}/)
+    assert.match(css, /\.lane-h \.ls \{ min-width: 0; flex-shrink: 100; overflow: hidden; text-overflow: ellipsis;/)
+    assert.match(css, /\.lane-state \{ flex-shrink: 0; margin-left: auto;/)
+    assert.match(css, /\.lane-h \.lt \{ flex-shrink: \.001;/, 'The phase name only shrinks after the status line is gone.')
     assert.match(markup, lang === 'en' ? /title="active time not measured"/ : /title="tempo ativo não aferido"/)
     assert.equal(ui.run(`phaseElapsedTiming(STATE, 'F1', [], ${now}).elapsedMs`), 600000)
     ui.run(`globalThis.clockNode = document.querySelector('#clockFixture'); clockNode.dataset.phaseClock = 'F1';
