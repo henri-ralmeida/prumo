@@ -208,7 +208,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   header #runName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; }
   header #runLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font: 11px/1.2 var(--font-display); }
   header .control-chevron { flex: none; width: 16px; height: 16px; color: var(--dim); transition: transform .2s var(--ease); }
-  header .control-chevron path { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  header .control-chevron path { stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; fill: none; }
   header .run-menu[open] .control-chevron, header .header-menu[open] > summary .control-chevron,
   header .filter-toggle[aria-expanded="true"] .control-chevron { transform: rotate(180deg); }
   header #runOptions { position: absolute; z-index: 16; top: calc(100% + 8px); left: 0; width: min(360px, calc(100vw - 24px));
@@ -575,15 +575,18 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)[hidden] { display: none; }
   :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before {
     content: ''; flex: none; width: 16px; height: 16px; background: currentColor; mask: var(--header-icon) center / contain no-repeat; }
-  /* Na grade de 24 desenhada a 16px, o traço 1,5 vira 1px de tela centrado em coordenadas inteiras, e cada linha reta se espalharia por dois pixels a meia intensidade. O viewBox deslocado em 0,75 unidade (meio pixel) põe essas linhas sobre um pixel inteiro, sem mudar o desenho do Lucide. */
-  #openSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M12 3v18'/%3E%3C/svg%3E"); }
-  #agentLimitMenu > summary { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.128a4 4 0 0 1 0 7.744'/%3E%3C/svg%3E"); }
-  #resBtn { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v16a2 2 0 0 0 2 2h16'/%3E%3Cpath d='M18 17V9'/%3E%3Cpath d='M13 17V5'/%3E%3Cpath d='M8 17v-3'/%3E%3C/svg%3E"); }
-  #resBtn[aria-pressed="true"] { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='8' height='8' rx='2'/%3E%3Cpath d='M7 11v4a2 2 0 0 0 2 2h4'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2'/%3E%3C/svg%3E"); }
-  #guideButton { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E"); }
-  #addSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3Cpath d='M12 8v8'/%3E%3C/svg%3E"); }
-  #removeSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E"); }
-  #exitSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-.75 -.75 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='m16 17 5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E"); }
+  /* Os ícones usam o desenho e o traço 2 originais do Lucide, sempre numa área de 24 pixels de tela: assim cada unidade da grade cai num pixel inteiro e as linhas retas ficam com 2 pixels cheios, sem meia intensidade nas bordas. Em telas com escala de 150% ou mais, 16px já ocupam esses 24 pixels; com escala menor, o ícone passa a 24px pela regra de resolução abaixo. */
+  #openSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M12 3v18'/%3E%3C/svg%3E"); }
+  #agentLimitMenu > summary { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.128a4 4 0 0 1 0 7.744'/%3E%3C/svg%3E"); }
+  #resBtn { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v16a2 2 0 0 0 2 2h16'/%3E%3Cpath d='M18 17V9'/%3E%3Cpath d='M13 17V5'/%3E%3Cpath d='M8 17v-3'/%3E%3C/svg%3E"); }
+  #resBtn[aria-pressed="true"] { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='8' height='8' rx='2'/%3E%3Cpath d='M7 11v4a2 2 0 0 0 2 2h4'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2'/%3E%3C/svg%3E"); }
+  #guideButton { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E"); }
+  #addSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3Cpath d='M12 8v8'/%3E%3C/svg%3E"); }
+  #removeSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E"); }
+  #exitSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='m16 17 5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E"); }
+  @media (max-resolution: 1.49dppx) {
+    header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before { width: 24px; height: 24px; }
+  }
   @media (max-width: 460px) {
     #openSplit { font-size: 0; gap: 0; padding-inline: 11px; }
     #agentUsageLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
@@ -592,12 +595,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .agent-limit-menu > summary { display: flex; align-items: center; gap: 10px; list-style: none; }
   .agent-limit-menu > summary::-webkit-details-marker { display: none; }
   .agent-limit-menu[open] .control-chevron { transform: rotate(180deg); }
-  /* Os ícones do cabeçalho e da tela dividida respondem ao hover e ao foco do teclado com um deslocamento de pixels inteiros (a seta desce em direção ao menu, os demais sobem), para o aviso visual não borrar o traço; com movimento reduzido, fica só a mudança de cor. */
+  /* Os ícones do cabeçalho e da tela dividida respondem ao hover e ao foco do teclado com um deslocamento de 2px, que é um número inteiro de pixels de tela tanto em 100% quanto em 150% de escala (a seta desce em direção ao menu, os demais sobem), para o aviso visual não borrar o traço; com movimento reduzido, fica só a mudança de cor. */
   header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before { transition: transform .2s var(--ease), color .2s var(--ease); }
   header :is(.run-trigger, .header-menu > summary, .filter-toggle, .agent-limit-menu > summary):is(:hover, :focus-visible) .control-chevron { transform: translateY(2px); }
   header :is(.run-menu[open] .run-trigger, .header-menu[open] > summary, .filter-toggle[aria-expanded="true"], .agent-limit-menu[open] > summary):is(:hover, :focus-visible) .control-chevron { transform: rotate(180deg) translateY(2px); }
-  header :is(.header-menu > summary, .filter-toggle):is(:hover, :focus-visible) .filter-eye { color: var(--text); transform: translateY(-1px); }
-  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit):not(:disabled):is(:hover, :focus-visible)::before { transform: translateY(-1px); }
+  header :is(.header-menu > summary, .filter-toggle):is(:hover, :focus-visible) .filter-eye { color: var(--text); transform: translateY(-2px); }
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit):not(:disabled):is(:hover, :focus-visible)::before { transform: translateY(-2px); }
   @media (prefers-reduced-motion: reduce) {
     header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before { transition: none; }
     header :is(.run-trigger, .header-menu > summary, .filter-toggle, .agent-limit-menu > summary):is(:hover, :focus-visible) .control-chevron,
@@ -654,7 +657,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .filter-option[aria-pressed="true"] { border-color: var(--filter-color); box-shadow: 0 0 0 1px var(--filter-color); color: var(--text); font-weight: 600; }
   .filter-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .filter-count { color: var(--dim); font: 11px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .filter-eye { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--dim); }
+  .filter-eye { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--dim); }
 
 
   /* ---- foco na cadeia: passar o cursor ou selecionar reduz o brilho dos elementos fora da dependência. */

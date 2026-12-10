@@ -7026,7 +7026,7 @@ test('os ícones redesenhados pelo Lucide usam o desenho atual da biblioteca e o
 })
 
 test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o hover sem ignorar o movimento reduzido', () => {
-  // Traço igual em todos os botões: na grade de 24 desenhada a 16px, 1,5 vira exatamente 1px de tela.
+  // Traço igual em todos os botões: o traço 2 do Lucide numa área de 24 pixels de tela vira 2 pixels cheios. Com escala de 150% ou mais, 16px já são 24 pixels; com escala menor, o ícone passa a 24px.
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
   const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'))
   const inline = [...header.matchAll(/<svg class="(control-chevron|filter-eye)" viewBox="([^"]+)" data-lucide="([a-z-]+)"/g)]
@@ -7034,17 +7034,19 @@ test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o 
   assert.deepEqual([...new Set(inline.map(match => match[2]))], ['0 0 24 24'])
   assert.deepEqual([...new Set(inline.map(match => match[3]))].sort(), ['chevron-down', 'eye'])
   assert.match(css, /header \.control-chevron \{ flex: none; width: 16px; height: 16px;/)
-  assert.match(css, /header \.control-chevron path \{ stroke: currentColor; stroke-width: 1\.5;/)
-  assert.match(css, /\.filter-eye \{ width: 16px; height: 16px;[^}]*stroke-width: 1\.5;/)
+  assert.match(css, /header \.control-chevron path \{ stroke: currentColor; stroke-width: 2;/)
+  assert.match(css, /\.filter-eye \{ width: 16px; height: 16px;[^}]*stroke-width: 2;/)
+  assert.match(css, /@media \(max-resolution: 1\.49dppx\) \{\n    header :is\(\.control-chevron, \.filter-eye\), :is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\)::before \{ width: 24px; height: 24px; \}\n  \}/, 'abaixo de 150% de escala o ícone ocupa 24 pixels de tela')
   assert.match(css, /#exitSplit\)::before \{\s*content: ''; flex: none; width: 16px; height: 16px;/)
   const masks = [...css.matchAll(/--header-icon: url\("data:image\/svg\+xml,([^"]+)"\)/g)].map(match => match[1])
   assert.equal(masks.length, 8)
   for (const mask of masks) {
-    assert.match(mask, /viewBox='-\.75 -\.75 24 24'/, 'meio pixel de deslocamento põe o traço de 1px sobre um pixel inteiro')
-    assert.deepEqual([...mask.matchAll(/stroke-width='([^']+)'/g)].map(match => match[1]), ['1.5'])
+    assert.match(mask, /viewBox='0 0 24 24'/, 'sem deslocamento, cada unidade da grade cai num pixel inteiro')
+    assert.deepEqual([...mask.matchAll(/stroke-width='([^']+)'/g)].map(match => match[1]), ['2'])
   }
   assert.match(css, /:is\(\.run-trigger, \.header-menu > summary, \.filter-toggle, \.agent-limit-menu > summary\):is\(:hover, :focus-visible\) \.control-chevron \{ transform: translateY\(2px\); \}/)
-  assert.match(css, /:is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\):not\(:disabled\):is\(:hover, :focus-visible\)::before \{ transform: translateY\(-1px\); \}/, 'todos os botões com ícone do cabeçalho e da tela dividida animam o hover')
+  assert.match(css, /:is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\):not\(:disabled\):is\(:hover, :focus-visible\)::before \{ transform: translateY\(-2px\); \}/, 'todos os botões com ícone do cabeçalho e da tela dividida animam o hover em pixels inteiros de tela em 100% e 150%')
+  assert.match(css, /\.filter-toggle\):is\(:hover, :focus-visible\) \.filter-eye \{ color: var\(--text\); transform: translateY\(-2px\); \}/)
   assert.match(css, /header \{ grid-area: 1 \/ 1;[^}]*height: 64px; padding: 0 24px 1px; border-bottom: 1px solid/, 'a área útil de 62px centraliza os controles de 36px em pixel inteiro')
   const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n    header :is(.control-chevron'))
   assert.ok(reduced.length < css.length, 'há uma regra de movimento reduzido para o cabeçalho')
