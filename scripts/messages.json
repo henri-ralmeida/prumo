@@ -2502,7 +2502,7 @@
   "Side by side": "lado a lado",
   "Stacked": "empilhado",
   "Grid": "grade",
-  "Move panel {0}: drag it to the edge of another panel, or use the arrow keys to dock it on a side": "mover painel {0}: arraste até a borda de outro painel ou use as setas para encostá-lo num lado",
+  "Move panel {0}: drag it onto another panel, use the arrow keys to dock it on a side of the screen, or Shift and an arrow key to swap it with the neighbouring panel": "mover painel {0}: arraste sobre outro painel, use as setas para encostá-lo num lado da tela ou Shift e uma seta para trocá-lo com o painel vizinho",
   "Close panel {0}": "fechar painel {0}",
   "Resize panels": "redimensionar painéis",
   "Exit split screen": "sair da tela dividida",
