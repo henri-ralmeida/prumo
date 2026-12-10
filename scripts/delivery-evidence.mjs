@@ -5,8 +5,20 @@ import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import { insideTouches, externalTouchPaths } from './task-scope.mjs'
 import { safeRepositoryPath, gitInventoryPath, evidenceLocation, gitDirectoryEvidence } from './git-directory-evidence.mjs'
+import { tr } from './i18n.mjs'
 
 const MAX_FILE = 1024 * 1024, MAX_TOTAL = 8 * MAX_FILE
+const MAX_TRAVERSAL = 4096
+// O erro carrega a medida que estourou o limite para que o motor explique tarefa, contagem, limite e saída.
+const limitError = (message, readingLimit) => Object.assign(new Error(message), { readingLimit })
+const mib = bytes => Number((bytes / MAX_FILE).toFixed(1)) + ' MiB'
+export function readingLimitMessage(taskId, error) {
+  const limit = error?.readingLimit
+  if (!limit) return error?.message
+  if (limit.kind === 'traversal') return tr('Task {0}: delivery scan visited {1} entries under touches without Git, above the reading limit of {2}; narrow the task touches to the folders it changes, or run it in a Git repository', taskId, limit.count, limit.limit)
+  if (limit.kind === 'file') return tr('Task {0}: text file {1} has {2}, above the per-file reading limit of {3}; narrow the task touches so the file is outside them, or split the file', taskId, limit.path, mib(limit.count), mib(limit.limit))
+  return tr('Task {0}: text evidence under touches reached {1} at {2}, above the reading limit of {3}; narrow the task touches to the folders it changes, or split the task', taskId, mib(limit.count), limit.path, mib(limit.limit))
+}
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const safeEvidencePath = safeRepositoryPath
 export function assertEvidenceContract(task) {
@@ -78,7 +90,7 @@ function readSafe(root, path, budget, allowLargeBinary = false) {
       } while (count)
       if (!binary) { try { decoder.decode() } catch { binary = true } }
       unchanged(bytes)
-      if (!binary) throw new Error(`Evidence reading limit: ${path}; text exceeds 1 MiB and requires bounded independent inspection`)
+      if (!binary) throw limitError(`Evidence reading limit: ${path}; text exceeds 1 MiB and requires bounded independent inspection`, { kind: 'file', path, count: bytes, limit: MAX_FILE })
       return { binary: true, size: bytes, digest: digest.digest('hex'), digestMethod: 'sha256',
         identity: { device: stat.dev.toString(), inode: stat.ino.toString() } }
     }
@@ -86,8 +98,9 @@ function readSafe(root, path, budget, allowLargeBinary = false) {
     const data = Buffer.alloc(MAX_FILE + 1)
     let bytes = 0, count
     do { count = readSync(fd, data, bytes, data.length - bytes, bytes); bytes += count } while (count && bytes < data.length)
-    if (bytes > MAX_FILE || ((!allowLargeBinary || !(data.subarray(0, bytes).includes(0) || !isUtf8(data.subarray(0, bytes)))) &&
-        (budget.bytes += bytes) > MAX_TOTAL)) throw new Error(`Evidence reading limit: ${path}`)
+    if (bytes > MAX_FILE) throw limitError(`Evidence reading limit: ${path}`, { kind: 'file', path, count: bytes, limit: MAX_FILE })
+    if ((!allowLargeBinary || !(data.subarray(0, bytes).includes(0) || !isUtf8(data.subarray(0, bytes)))) &&
+        (budget.bytes += bytes) > MAX_TOTAL) throw limitError(`Evidence reading limit: ${path}`, { kind: 'total', path, count: budget.bytes, limit: MAX_TOTAL })
     unchanged(bytes)
     return data.subarray(0, bytes)
   } catch (error) {
@@ -102,7 +115,7 @@ function deliveryFiles(task, cwd) {
     const paths = []
     let visited = 0
     const walk = path => {
-      if (++visited > 4096) throw new Error('Delivery traversal exceeds reading limit')
+      if (++visited > MAX_TRAVERSAL) throw limitError('Delivery traversal exceeds reading limit', { kind: 'traversal', count: visited, limit: MAX_TRAVERSAL })
       path = safeEvidencePath(path)
       const absolute = resolve(cwd, path)
       let stat

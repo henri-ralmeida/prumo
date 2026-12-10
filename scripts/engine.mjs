@@ -104,7 +104,7 @@ import { replanningRecovery } from './replanning-recovery.mjs'
 import { taskIdentifierProblem, phaseIdentifierProblem } from './task-identifiers.mjs'
 import { parseTaskMapping, parsePhaseOrder, renumberTasks, renumberBlockers, RenumberError, eventLogPath, renumberEventHistory } from './task-renumber.mjs'
 import { terminalAttemptRepairs, repairTerminalAttempts, attemptsForContext } from './legacy-attempts.mjs'
-import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidenceContract, assertReviewedDelivery } from './delivery-evidence.mjs'
+import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidenceContract, assertReviewedDelivery, readingLimitMessage } from './delivery-evidence.mjs'
 import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reportedUsageTotals, pauseRun, resumeRun, shellCommand, taskBrief, agentRoles, repeatedPlanQuestions, recordedPlanIdentity } from './run-metadata.mjs'
 import { scoreCvss4 } from './cvss4.mjs'
 import { refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
@@ -772,6 +772,8 @@ function warnPlanTouchPaths(plan, cwd) {
       if (mismatch) printValidationProjectWarning(mismatch)
     }
     if (!Array.isArray(task.touches) || !task.touches.length) continue
+    // O start lê a evidência da entrega no projeto da tarefa; avisar aqui evita discutir e planejar touches que ele recusará.
+    try { captureDelivery(task, task.project ?? cwd) } catch (error) { if (error.readingLimit) log('[prumo] ' + readingLimitMessage(task.id, error)) }
     const roots = validationRoots(task, cwd)
     if (!roots.length) {
       if (!unknownRootWarned) log('[prumo] ' + tr('touches check skipped: project directory is unknown; use sync-plan --cwd <project> or declare validation step.cwd'))
@@ -4361,7 +4363,7 @@ const commands = {
     if (planDigest) t.taskPlan.digest = planDigest
     let deliveryBaseline
     if (t.project && captureScopeBaseline(t.project).method !== 'git') die(tr('task {0} project must be an accessible Git repository root: {1}', id, t.project))
-    try { deliveryBaseline = captureDelivery(t, t.project ?? state.plan.cwd) } catch (error) { die(error.message) }
+    try { deliveryBaseline = captureDelivery(t, t.project ?? state.plan.cwd) } catch (error) { die(readingLimitMessage(id, error)) }
     const concurrentScopes = recordConcurrentScopes(state, t)
     const previous = t.attempts.at(-1)
     const redo = previous?.result === 'cancelled' && previous.redoRequest?.confirmedByUser === true &&

@@ -4,6 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
 const canonicalRoot = realpathSync.native
+// Nested repositories share the delivery reading budget; the measured value lets start and
+// sync-plan explain the task, the amount read, the limit and how to narrow the touches.
+const limitError = (message, readingLimit) => Object.assign(new Error(message), { readingLimit })
 
 export function safeRepositoryPath(path) {
   if (typeof path !== 'string' || !path || /[\x00-\x1f]/.test(path) || /^(?:[/\\]|[A-Za-z]:)/.test(path) || path.replaceAll('\\', '/').split('/').some(part => part === '..' || part === ''))
@@ -81,7 +84,7 @@ export function gitDirectoryEvidence(root, path, budget = { bytes: 0, files: 0 }
   const working = git('diff', '--binary', '--no-ext-diff', '--no-textconv')
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean)
   budget.bytes += Buffer.byteLength(index) + Buffer.byteLength(staged) + Buffer.byteLength(working)
-  if (budget.bytes > 8 * 1024 * 1024) throw new Error(`Evidence reading limit: ${path}`)
+  if (budget.bytes > 8 * 1024 * 1024) throw limitError(`Evidence reading limit: ${path}`, { kind: 'total', path, count: budget.bytes, limit: 8 * 1024 * 1024 })
   const files = untracked.map(entry => {
     const relative = safeRepositoryPath(entry)
     const absolute = evidenceLocation(directory, relative)
@@ -95,8 +98,10 @@ export function gitDirectoryEvidence(root, path, budget = { bytes: 0, files: 0 }
       const bytes = Buffer.alloc(1024 * 1024 + 1), digest = createHash('sha256')
       let count = 0, chunk
       do { chunk = readSync(descriptor, bytes, count, bytes.length - count, count); count += chunk } while (chunk && count < bytes.length)
-      if (count > 1024 * 1024 || (budget.bytes += count) > 8 * 1024 * 1024)
-        throw new Error(`Evidence reading limit: ${path}/${relative}`)
+      if (count > 1024 * 1024)
+        throw limitError(`Evidence reading limit: ${path}/${relative}`, { kind: 'file', path: `${path}/${relative}`, count: Math.max(count, Number(stat.size)), limit: 1024 * 1024 })
+      if ((budget.bytes += count) > 8 * 1024 * 1024)
+        throw limitError(`Evidence reading limit: ${path}/${relative}`, { kind: 'total', path: `${path}/${relative}`, count: budget.bytes, limit: 8 * 1024 * 1024 })
       digest.update(bytes.subarray(0, count))
       return { path: relative, digest: digest.digest('hex') }
     } finally { closeSync(descriptor) }
