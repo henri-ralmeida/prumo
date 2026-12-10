@@ -2533,13 +2533,13 @@ test('an individually planned task under an external block is told to unblock be
 for (const lang of ['en', 'pt-BR']) for (const authorized of [true, false]) test(`a failed individually planned task is told to retry before its own discussion (${lang}, ${authorized ? 'authorization revoked' : 'no authorization to revoke'})`, t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Failed after a block' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
   const text = lang === 'en' ? {
-    reauthorize: /A keeps state failed; plans on its own, not in phase F1; once the user authorizes it again, run retry A, then begin-discussion A/,
+    reauthorize: /A keeps state failed; plans on its own, not in phase F1; once the user authorizes it again, run retry A --confirmed-by-user, then begin-discussion A/,
     retry: /A keeps state failed; plans on its own, not in phase F1; run retry A, then begin-discussion A/,
     direct: /A keeps state failed; plans on its own, not in phase F1; resume with begin-discussion A/,
     refused: /A must be ready for discussion or require fresh planning/,
     unauthorized: /A has no execution authorization/,
   } : {
-    reauthorize: /A mantém o estado failed; planeja individualmente, fora da fase F1; depois que o usuário autorizá-la de novo, rode retry A e depois begin-discussion A/,
+    reauthorize: /A mantém o estado failed; planeja individualmente, fora da fase F1; depois que o usuário autorizá-la de novo, rode retry A --confirmed-by-user e depois begin-discussion A/,
     retry: /A mantém o estado failed; planeja individualmente, fora da fase F1; rode retry A e depois begin-discussion A/,
     direct: /A mantém o estado failed; planeja individualmente, fora da fase F1; retome com begin-discussion A/,
     refused: /A deve estar pronta para discussão ou exigir novo planejamento/,
@@ -2583,10 +2583,131 @@ for (const lang of ['en', 'pt-BR']) for (const authorized of [true, false]) test
   f.rejects(text.refused, 'begin-discussion', 'A')
   // Following the printed line literally is accepted by the engine.
   if (authorized) {
-    f.rejects(text.unauthorized, 'retry', 'A')
+    f.rejects(text.unauthorized, 'retry', 'A', '--confirmed-by-user')
     f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+    f.ok('retry', 'A', '--confirmed-by-user')
+  } else f.ok('retry', 'A')
+  f.ok('begin-discussion', 'A')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`individually planned tasks are told to wait for open dependencies before their own discussion (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Paused for a revised plan' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
+  const text = lang === 'en' ? {
+    waiting: /A keeps state blocked; plans on its own, not in phase F1; once its dependencies \(D\) are done or skipped, resume with begin-discussion A/,
+    direct: /A keeps state blocked; plans on its own, not in phase F1; resume with begin-discussion A/,
+    refused: /A still waiting on: D/,
+  } : {
+    waiting: /A mantém o estado blocked; planeja individualmente, fora da fase F1; quando as dependências dela \(D\) estiverem concluídas ou puladas, retome com begin-discussion A/,
+    direct: /A mantém o estado blocked; planeja individualmente, fora da fase F1; retome com begin-discussion A/,
+    refused: /A ainda depende de: D/,
   }
-  f.ok('retry', 'A')
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('start', 'A', '--agent', 'executor')
+  f.ok('pause-replanning', 'A', '--reason', 'The contract needs a revised plan')
+  f.plan.tasks.push({ id: 'D', phase: 'F1', title: 'Added later', summary: 'A new delivery joins the phase.', validation })
+  f.plan.tasks.find(task => task.id === 'A').deps = ['D']
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  const before = JSON.stringify(f.state()), events = f.events()
+  // The engine refuses begin-discussion while a dependency is open, so the guidance names it.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, text.waiting)
+    assert.doesNotMatch(output, text.direct)
+  }
+  assert.equal(JSON.stringify(f.state()), before)
+  assert.equal(f.events(), events)
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.rejects(text.refused, 'begin-discussion', 'A')
+  // Following the printed line literally is accepted once the dependency is skipped.
+  f.ok('skip', 'D', '--reason', 'The delivery is no longer needed')
+  f.ok('begin-discussion', 'A')
+})
+
+for (const lang of ['en', 'pt-BR']) for (const revoked of [false, true]) test(`a failed individually planned task under manual authorization is told to confirm the retry (${lang}, ${revoked ? 'authorization revoked' : 'authorization kept'})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Failed after a block' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
+  const text = lang === 'en' ? {
+    line: revoked
+      ? /A keeps state failed; plans on its own, not in phase F1; once the user authorizes it again, run retry A --confirmed-by-user, then begin-discussion A/
+      : /A keeps state failed; plans on its own, not in phase F1; run retry A --confirmed-by-user, then begin-discussion A/,
+    unconfirmed: /run retry A, then/,
+  } : {
+    line: revoked
+      ? /A mantém o estado failed; planeja individualmente, fora da fase F1; depois que o usuário autorizá-la de novo, rode retry A --confirmed-by-user e depois begin-discussion A/
+      : /A mantém o estado failed; planeja individualmente, fora da fase F1; rode retry A --confirmed-by-user e depois begin-discussion A/,
+    unconfirmed: /rode retry A e depois/,
+  }
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('authorize', '--scope', 'tasks:A', '--mode', 'manual', '--confirmed-by-user')
+  f.ok('start', 'A', '--agent', 'executor', '--confirmed-by-user')
+  f.ok('block', 'A', '--reason', 'Waiting for the external base')
+  f.ok('unblock', 'A', '--confirmed-by-user')
+  f.ok('fail', 'A', '--reason', 'The external base changed')
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  if (!revoked) {
+    // After an earlier description change the user authorized A again in manual mode and the phase was discussed again;
+    // a later change to another task invalidates that discussion without touching the authorization of A.
+    f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+    f.ok('authorize', '--scope', 'tasks:A', '--mode', 'manual', '--confirmed-by-user')
+    f.ok('begin-phase-discussion', 'F1')
+    f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+    f.plan.tasks.find(task => task.id === 'B').title = 'Planned with the phase, renamed'
+    writeFileSync(f.planPath, JSON.stringify(f.plan))
+  }
+  const before = JSON.stringify(f.state()), events = f.events()
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, text.line)
+    assert.doesNotMatch(output, text.unconfirmed)
+  }
+  assert.equal(JSON.stringify(f.state()), before)
+  assert.equal(f.events(), events)
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  assert.equal(f.state().tasks.A.executionAuthorization?.mode, revoked ? undefined : 'manual')
+  // Following the printed line literally is accepted; the manual authorization refuses the retry without confirmation.
+  if (revoked) f.ok('authorize', '--scope', 'tasks:A', '--mode', 'manual', '--confirmed-by-user')
+  f.rejects(/--confirmed-by-user/, 'retry', 'A')
+  f.ok('retry', 'A', '--confirmed-by-user')
+  f.ok('begin-discussion', 'A')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`the phase line is omitted when pausing the active tasks leaves the phase nothing to discuss (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Running' }, { id: 'B', phase: 'F1', title: 'Dropped' }], { lang })
+  const text = lang === 'en' ? {
+    phase: /begin-phase-discussion F1 is accepted only after/,
+    active: /A keeps state running; its plan is no longer current: run pause-replanning A --reason <reason>, then begin-discussion A; it then plans on its own, not in phase F1/,
+    empty: /F1 has no nonterminal tasks to discuss/,
+  } : {
+    phase: /begin-phase-discussion F1 só é aceito depois/,
+    active: /A mantém o estado running; o plano dela deixou de ser atual: rode pause-replanning A --reason <motivo> e depois begin-discussion A; a partir daí ela planeja individualmente, fora da fase F1/,
+    empty: /F1 (?:has no nonterminal tasks to discuss|não tem tarefas não terminais para discutir)/,
+  }
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('skip', 'B', '--reason', 'The delivery is no longer needed')
+  f.ok('start', 'A', '--agent', 'executor')
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  const before = JSON.stringify(f.state()), events = f.events()
+  // Once A is paused it plans on its own, so the phase would have no task left to discuss.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.doesNotMatch(output, text.phase)
+    assert.match(output, text.active)
+  }
+  assert.equal(JSON.stringify(f.state()), before)
+  assert.equal(f.events(), events)
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.ok('pause-replanning', 'A', '--reason', 'The contract changed')
+  f.rejects(text.empty, 'begin-phase-discussion', 'F1')
   f.ok('begin-discussion', 'A')
 })
 

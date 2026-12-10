@@ -2369,49 +2369,61 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
   for (const phaseId of phaseIds) {
     // O motor recusa a discussão da fase enquanto uma tarefa alvo estiver em execução ou revisão.
     const active = phaseTargets(state, phaseId).filter(task => ['running', 'reviewing'].includes(task.state))
-    if (active.length)
+    // Pausadas, as tarefas ativas passam ao planejamento individual; sem outros alvos, a fase não tem o que discutir.
+    const remaining = phaseMembers(state, phaseId).filter(task => !active.includes(task) && usesCurrentPlanning(state, task) &&
+      !['done', 'skipped'].includes(task.state) && !isExternalBlock(task) && !task.individualPlanning)
+    if (active.length && remaining.length)
       log('[prumo] ' + tr('sync-plan effect: begin-phase-discussion {0} is accepted only after pause-replanning {1}',
         displayIdentifier(phaseId), active.map(task => displayIdentifier(task.id)).join(', ')))
     for (const task of Object.values(state.tasks).filter(item => item.phase === phaseId)) {
+      const id = displayIdentifier(task.id), phase = displayIdentifier(phaseId)
+      // O motor recusa begin-discussion enquanto alguma dependência não estiver concluída ou pulada.
+      const waiting = task.deps.filter(dep => !['done', 'skipped'].includes(state.tasks[dep]?.state)).map(displayIdentifier).join(', ')
       if (['done', 'skipped'].includes(task.state))
-        log('[prumo] ' + tr('sync-plan effect: {0} stays {1}; completed work is not reopened', displayIdentifier(task.id), task.state))
+        log('[prumo] ' + tr('sync-plan effect: {0} stays {1}; completed work is not reopened', id, task.state))
       // Uma tarefa no ciclo de vida legado não tem plano de tarefa e não entra na rodada da fase.
       else if (!usesCurrentPlanning(state, task))
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its legacy lifecycle does not depend on the phase discussion', displayIdentifier(task.id), task.state))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its legacy lifecycle does not depend on the phase discussion', id, task.state))
       else if (hasCurrentTaskPlan(state, task))
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its current task plan remains valid', displayIdentifier(task.id), task.state))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its current task plan remains valid', id, task.state))
       // Uma execução ativa sem plano atual só volta a planejar depois de pausada; pause-replanning a leva ao planejamento individual.
       else if (['running', 'reviewing'].includes(task.state))
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its plan is no longer current: run pause-replanning {0} --reason <reason>, then begin-discussion {0}; it then plans on its own, not in phase {2}',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+        log('[prumo] ' + (waiting
+          ? tr('sync-plan effect: {0} keeps state {1}; its plan is no longer current: run pause-replanning {0} --reason <reason>; once its dependencies ({3}) are done or skipped, run begin-discussion {0}; it then plans on its own, not in phase {2}', id, task.state, phase, waiting)
+          : tr('sync-plan effect: {0} keeps state {1}; its plan is no longer current: run pause-replanning {0} --reason <reason>, then begin-discussion {0}; it then plans on its own, not in phase {2}', id, task.state, phase)))
       // Uma tarefa com planejamento individual não volta para a rodada da fase: ela retoma pela própria discussão,
       // que o motor só aceita depois do unblock quando há bloqueio externo.
       else if (task.individualPlanning && isExternalBlock(task))
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked, resume with begin-discussion {0}',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+        log('[prumo] ' + (waiting
+          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked and its dependencies ({3}) are done or skipped, resume with begin-discussion {0}', id, task.state, phase, waiting)
+          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked, resume with begin-discussion {0}', id, task.state, phase)))
       // O motor recusa begin-discussion numa tarefa que falhou; retry a devolve a pending, exigindo novo planejamento.
-      // Se este sync revoga a autorização dela, o retry só é aceito depois que a pessoa autorizar de novo.
+      // Se este sync revoga a autorização dela, o retry só é aceito depois que a pessoa autorizar de novo; como o modo da
+      // nova autorização ainda não é conhecido, o retry leva --confirmed-by-user, que o modo manual exige e o automático ignora.
       else if (task.individualPlanning && task.state === 'failed' &&
           ((!taskAuthorization(task) && task.authorizationHistory?.length) || (revokesAuthorization && taskAuthorization(task))))
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once the user authorizes it again, run retry {0}, then begin-discussion {0}',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
-      else if (task.individualPlanning && task.state === 'failed')
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; run retry {0}, then begin-discussion {0}',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+        log('[prumo] ' + (waiting
+          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once the user authorizes it again, run {3}; once its dependencies ({4}) are done or skipped, run begin-discussion {0}', id, task.state, phase, `retry ${id} --confirmed-by-user`, waiting)
+          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once the user authorizes it again, run {3}, then begin-discussion {0}', id, task.state, phase, `retry ${id} --confirmed-by-user`)))
+      // Com a autorização mantida, o retry só exige --confirmed-by-user quando ela é manual.
+      else if (task.individualPlanning && task.state === 'failed') {
+        const retry = `retry ${id}${taskAuthorization(task)?.mode === 'manual' ? ' --confirmed-by-user' : ''}`
+        log('[prumo] ' + (waiting
+          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; run {3}; once its dependencies ({4}) are done or skipped, run begin-discussion {0}', id, task.state, phase, retry, waiting)
+          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; run {3}, then begin-discussion {0}', id, task.state, phase, retry)))
+      }
       else if (task.individualPlanning)
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; resume with begin-discussion {0}',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+        log('[prumo] ' + (waiting
+          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once its dependencies ({3}) are done or skipped, resume with begin-discussion {0}', id, task.state, phase, waiting)
+          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; resume with begin-discussion {0}', id, task.state, phase)))
       // Enquanto o bloqueio externo durar, a tarefa fica fora da rodada da fase.
       else if (isExternalBlock(task))
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; once unblocked, needs a new discussion of phase {2} before planning',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; once unblocked, needs a new discussion of phase {2} before planning', id, task.state, phase))
       // Uma tarefa incluída por este sync ainda não tinha estado anterior a preservar.
       else if (added.includes(task.id))
-        log('[prumo] ' + tr('sync-plan effect: {0} is added in state {1}; needs a discussion of phase {2} before planning',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+        log('[prumo] ' + tr('sync-plan effect: {0} is added in state {1}; needs a discussion of phase {2} before planning', id, task.state, phase))
       else
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; needs a new discussion of phase {2} before planning',
-          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; needs a new discussion of phase {2} before planning', id, task.state, phase))
     }
   }
 }
