@@ -63,6 +63,44 @@ for (const scenario of ['projetos diferentes', 'dependência', 'um executor', 'i
   assert.doesNotMatch(f.ok('ready'), /share validation project|compartilham o projeto de validação/)
 })
 
+test('authorize avisa quando tarefas paralelas planejadas compartilham o projeto de validação, sem bloquear', t => {
+  const f = fixture(t, { tasks: [{ id: 'T1', touches: ['a'] }, { id: 'T2', touches: ['b'] }] })
+  f.skipTaskPlan('T1'); f.skipTaskPlan('T2')
+  const output = f.ok('authorize', '--scope', 'tasks:T1,T2', '--confirmed-by-user')
+  // Caminhos de escrita disjuntos não isolam a compilação nem os testes do mesmo projeto.
+  assert.match(output, /T1.*T2.*share validation project/)
+  assert.ok(output.includes(f.project))
+  assert.equal(f.state().tasks.T2.executionAuthorization.scope, 'tasks:T1,T2')
+})
+
+test('cwd relativo de validação é resolvido no projeto de cada tarefa ao avisar sobre compartilhamento', t => {
+  const f = fixture(t, { tasks: [{ id: 'T1', touches: ['a'] }, { id: 'T2', touches: ['b'] }] })
+  const repository = name => {
+    const path = join(f.home, name)
+    mkdirSync(join(path, 'tests'), { recursive: true })
+    writeFileSync(join(path, 'tests', 'check.cjs'), "require('node:assert/strict').equal(1, 1)\n")
+    for (const command of [['init'], ['add', '.'], ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Base']])
+      assert.equal(spawnSync('git', ['-C', path, ...command], { windowsHide: true }).status, 0)
+    return path
+  }
+  const x = repository('x'), y = repository('y')
+  const share = /share validation project/
+  // Projetos distintos com o mesmo cwd relativo não compartilham compilação nem testes.
+  f.plan.tasks.forEach((task, index) => { task.project = index ? y : x; task.validation = [{ ...task.validation[0], cwd: 'tests' }] })
+  f.writePlan(); f.ok('sync-plan', '--plan', f.source)
+  f.skipTaskPlan('T1'); f.skipTaskPlan('T2')
+  assert.doesNotMatch(f.ok('ready'), share)
+  assert.doesNotMatch(f.ok('authorize', '--scope', 'tasks:T1,T2', '--confirmed-by-user'), share)
+  // No mesmo projeto, o mesmo cwd relativo aponta para a mesma pasta de testes e continua avisado.
+  const same = fixture(t, { tasks: [{ id: 'T1', touches: ['a'] }, { id: 'T2', touches: ['b'] }] })
+  same.plan.tasks.forEach(task => { task.project = x; task.validation = [{ ...task.validation[0], cwd: 'tests' }] })
+  same.writePlan(); same.ok('sync-plan', '--plan', same.source)
+  same.skipTaskPlan('T1'); same.skipTaskPlan('T2')
+  const output = same.ok('ready')
+  assert.match(output, share)
+  assert.ok(output.includes(join(x, 'tests')))
+})
+
 test('aprovação em outro repositório exige revisão independente mesmo em contrato legado com revisão opcional', t => {
   const f = fixture(t, { git: true }), other = join(f.home, 'other')
   mkdirSync(other)

@@ -1678,8 +1678,11 @@ function validationProjectEvidence(task, mismatches, paths, evidence) {
 function printSharedValidationWarnings(state, derived) {
   if (occupancy(state).maxExec < 2) return
   const tasks = Object.values(derived).filter(task => ['ready', 'running', 'reviewing'].includes(task.effective))
-  const roots = task => [...new Set((Array.isArray(task.validation) ? task.validation : [])
-    .map(step => step?.cwd ?? task.project ?? state.plan.cwd).filter(cwd => typeof cwd === 'string' && cwd.trim()))]
+  // Um cwd relativo pertence ao projeto da tarefa; o mesmo nome em projetos distintos não é a mesma pasta.
+  const roots = task => { const base = task.project ?? state.plan.cwd
+    return [...new Set((Array.isArray(task.validation) ? task.validation : [])
+      .map(step => step?.cwd ?? base).filter(cwd => typeof cwd === 'string' && cwd.trim())
+      .map(cwd => resolve(...[base].filter(Boolean), cwd)))] }
   for (let i = 0; i < tasks.length; i++) for (let j = i + 1; j < tasks.length; j++) {
     const a = tasks[i], b = tasks[j]
     for (const directory of roots(a)) {
@@ -3349,6 +3352,7 @@ const commands = {
     emit(name, 'run_authorized', null, { scope, mode, confirmedByUser: true, at: authorization.at,
       channel: authorization.channel, tasks: taskIds })
     log('[prumo] ' + tr('authorized {0} task(s) for {1} mode ({2}) via {3}', taskIds.length, mode, scope, authorization.channel))
+    printSharedValidationWarnings(state, derive(state))
     printDispatchSuggestions(state)
   },
 
