@@ -34,6 +34,19 @@ test('brief de revisão usa o projeto da tarefa e conserva o projeto padrão par
   assert.match(taskBrief(state, task, 'reviewer', tokens => tokens.join(' ')).commands.at(-1), /--cwd \/projeto\/principal$/)
 })
 
+test('brief de revisão indica review-progress antes de validate somente para critérios de inspeção rastreados', () => {
+  const state = { plan: { cwd: '/projeto' }, tasks: {} }
+  const task = { id: 'T1' }
+  const criteria = { total: 2, basis: 'inspection', inspection: true }
+  const reviewer = taskBrief(state, task, 'reviewer', tokens => tokens.join(' '), criteria)
+  assert.deepEqual(reviewer.commands.slice(-2), ['review-progress T1 --step <index> --agent <reviewer>', 'validate T1 --ok --evidence <independent observations> --cwd /projeto'])
+  assert.match(reviewer.rules.at(-1), /each of the 2 numbered inspection criteria, in order, before validate --ok/)
+  const executor = taskBrief(state, task, 'executor', tokens => tokens.join(' '), criteria)
+  assert.equal(executor.commands.some(command => command.startsWith('review-progress')), false)
+  const checks = taskBrief(state, task, 'reviewer', tokens => tokens.join(' '), { total: 1, basis: 'checks', inspection: false })
+  assert.equal(checks.commands.some(command => command.startsWith('review-progress')), false)
+})
+
 for (const lang of ['en', 'pt-BR']) test(`ready avisa sobre validações paralelas no mesmo projeto sem bloquear a execução em ${lang}`, t => {
   const f = fixture(t, { lang, tasks: [{ id: 'T1', touches: ['a'] }, { id: 'T2', touches: ['b'] }] })
   f.skipTaskPlan('T1'); f.skipTaskPlan('T2')

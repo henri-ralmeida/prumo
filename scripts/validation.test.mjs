@@ -571,6 +571,28 @@ test('documentation may use a static checker; inspection needs a justification',
   bad.rejected(/inspectionReason/, 'init', '--plan', bad.planPath, '--run', 'regression')
 })
 
+test('reviewer brief lists review-progress before validate when inspection criteria are tracked', (t) => {
+  // validate --ok refuses tracked inspection criteria that the reviewer has not traversed,
+  // so the reviewer brief must name review-progress before the validate command.
+  const f = fixture(t, { validationMode: 'inspection', inspectionReason: 'Documentation-only syntax example', validation: [staticStep] })
+  f.beginReview()
+  const brief = JSON.parse(f.ok('brief', '--role', 'reviewer', 'T1').output)
+  const progress = brief.commands.findIndex(command => /review-progress/.test(command))
+  assert.ok(progress >= 0, brief.commands.join('\n'))
+  assert.match(brief.commands[progress], /'T1' '--step' '<index>' '--agent' 'reviewer'/)
+  assert.ok(brief.rules.some(rule => /review-progress.*before validate/.test(rule)), brief.rules.join('\n'))
+  assert.match(brief.commands.at(-1), /'validate' 'T1' '--ok'/)
+  assert.ok(progress < brief.commands.length - 1)
+  // Legacy inspection without a criteria denominator keeps the brief unchanged.
+  const legacy = fixture(t, { validationMode: 'inspection', inspectionReason: 'Documentation-only change',
+    validation: 'Compare the setup instructions with the package scripts.' })
+  legacy.beginReview()
+  const plain = JSON.parse(legacy.ok('brief', '--role', 'reviewer', 'T1').output)
+  assert.equal(plain.commands.some(command => /review-progress/.test(command)), false)
+  assert.equal(plain.rules.some(rule => /review-progress/.test(rule)), false)
+  assert.match(plain.commands.at(-1), /'validate' 'T1' '--ok'/)
+})
+
 test('empty evidence and pre-upgrade bare approval cannot reach done', (t) => {
   const f = fixture(t)
   f.beginReview()

@@ -3161,7 +3161,7 @@ const commands = {
     if (args.role === 'security') return console.log(JSON.stringify(securityBrief(state, brief), null, 2))
     if (args.role === 'qa') return console.log(JSON.stringify(auditAction(() => qaReviewBrief(state)), null, 2))
     const task = getTask(state, args._[0])
-    console.log(JSON.stringify(taskBrief(state, task, args.role, brief), null, 2))
+    console.log(JSON.stringify(taskBrief(state, task, args.role, brief, reviewDenominator(task)), null, 2))
   },
   'set-role'() {
     const name = runName(), state = loadState(name)

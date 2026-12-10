@@ -109,7 +109,9 @@ export function shellCommand(tokens, powershell = process.platform === 'win32' &
   const quote = value => "'" + String(value).replaceAll("'", powershell ? "''" : "'\\''") + "'"
   return (powershell ? '& ' : '') + tokens.map(quote).join(' ')
 }
-export function taskBrief(state, task, role, command) {
+export function taskBrief(state, task, role, command, reviewCriteria = null) {
+  // validate --ok refuses tracked inspection criteria that the reviewer has not traversed, so the reviewer learns the order up front.
+  const reviewProgress = role === 'reviewer' && reviewCriteria?.inspection === true
   if (!['executor', 'reviewer'].includes(role)) throw new Error('brief requires --role executor|reviewer')
   const attempt = task.attempts?.at(-1)
   const verdict = task.validations?.findLast(receipt => receipt.by === 'review' && !receipt.ok && (!receipt.token || Object.hasOwn(receipt, 'error')))
@@ -136,7 +138,7 @@ export function taskBrief(state, task, role, command) {
     rolePreferences: state.plan.rolePreferences ?? {},
     planningAndDiscussionDispatches: dispatchOwners(state).filter(item => item.task === task.id && ['discussion', 'planning'].includes(item.role)).flatMap(item => item.owner.modelDispatches ?? []),
     modelDispatches: attempt?.modelDispatches ?? [], modelNotice: 'Preferences and dispatch values are reported; the engine does not call or verify models.',
-    rules: ['Keep internal identifiers out of new product text; apply approved literal patterns and specific exceptions.', 'Inspect the current delivery and validate every applicable criterion independently; previous receipts are historical evidence, not a new reviewer verdict.', 'Check sources, exact locations, declared values and calculation rules for numeric summaries. Dependency receipts do not prove counts.'],
-    commands: [command(['show-contract', task.id]), command(['show-check', task.id]), ...(role === 'reviewer' ? [command(['validate', task.id, '--ok', '--evidence', '<independent observations>', ...(task.project ?? state.plan.cwd ? ['--cwd', task.project ?? state.plan.cwd] : [])])] : [])],
+    rules: ['Keep internal identifiers out of new product text; apply approved literal patterns and specific exceptions.', 'Inspect the current delivery and validate every applicable criterion independently; previous receipts are historical evidence, not a new reviewer verdict.', 'Check sources, exact locations, declared values and calculation rules for numeric summaries. Dependency receipts do not prove counts.', ...(reviewProgress ? [`Record review-progress for each of the ${reviewCriteria.total} numbered inspection criteria, in order, before validate --ok; validate refuses criteria not traversed.`] : [])],
+    commands: [command(['show-contract', task.id]), command(['show-check', task.id]), ...(reviewProgress ? [command(['review-progress', task.id, '--step', '<index>', '--agent', task.reviewer ?? '<reviewer>'])] : []), ...(role === 'reviewer' ? [command(['validate', task.id, '--ok', '--evidence', '<independent observations>', ...(task.project ?? state.plan.cwd ? ['--cwd', task.project ?? state.plan.cwd] : [])])] : [])],
   }
 }
