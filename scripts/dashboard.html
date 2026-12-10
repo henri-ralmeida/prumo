@@ -551,14 +551,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #lanes { position: absolute; inset: 0; pointer-events: none; }
   .lane { position: absolute; left: 36px; right: 0; transition: top .3s var(--ease), height .3s var(--ease); }
   /* O selo da fase fica no fim da linha do cabeçalho, que cede só a largura real do selo.
-     Numa faixa estreita, a linha de situação encolhe primeiro e o nome da fase continua legível. */
+     Numa faixa estreita, a linha de situação encolhe primeiro; depois o nome da fase ganha reticências,
+     para que a situação da fase continue sempre visível. */
   .lane-h { position: absolute; top: 0; height: 24px; left: 4px; right: 14px; display: flex; align-items: center; gap: 10px;
             white-space: nowrap; overflow: hidden; }
   .lane-h .ln { flex-shrink: 0; height: 24px; font: 700 12px/24px var(--font-mono); color: var(--accent); background: transparent; border: 0; padding: 0 4px; cursor: pointer; pointer-events: auto; }
   .lane-h .ln:hover { background: #e8b04b18; border-radius: 4px; }
   .lane-h .ln:focus-visible, #pop .phase-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .lane-h .lt { flex-shrink: .001; font: 600 15px/1.2 var(--font-display); color: #bdb5a8; overflow: hidden; text-overflow: ellipsis; }
-  .lane-h .ls { min-width: 0; flex-shrink: 100; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--dim); }
+  .lane-h .lt { min-width: 0; flex-shrink: 1; font: 600 15px/1.2 var(--font-display); color: #bdb5a8; overflow: hidden; text-overflow: ellipsis; }
+  .lane-h .ls { min-width: 0; flex-shrink: 1000; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--dim); }
   .lane.done .lt, .lane.live .lt { color: var(--text); }
   .lane.live .ln { color: var(--accent); }
   .lanes-cap { position: absolute; left: 40px; color: #6b645a; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
@@ -3681,14 +3682,17 @@ function layout(tasks) {
   const maxCapacity = Math.max(1, ...phaseCounts)
   // O espaço horizontal define as colunas das fases. A quantidade de fases afeta somente a altura,
   // evitando que um plano longo force todos os cards para uma única coluna vertical.
-  // A margem PAD de cada lado já deixa livre o botão da barra lateral (24px), então cabem tantas colunas
-  // de 160px quantas a largura comportar: duas a partir de cerca de 424px, como num painel da tela dividida.
-  const availableW = Math.max(1, viewportWidth - 2 * PAD)
-  const viewportCapacity = Math.max(1, Math.floor((availableW + gapX) / (minNodeW + gapX)))
+  // À esquerda fica o trilho das fases (PAD). À direita a margem PAD se mantém, salvo quando reduzi-la a 32px
+  // (o botão da barra lateral, de 24px, com folga de 8px) acomoda mais uma coluna de 160px: assim duas colunas
+  // cabem a partir de 416px, como num painel da tela dividida, e as demais larguras seguem iguais.
+  const columnsIn = (width) => Math.max(1, Math.floor((Math.max(1, width) + gapX) / (minNodeW + gapX)))
+  const viewportCapacity = columnsIn(viewportWidth - PAD - 32)
+  const rightMargin = columnsIn(viewportWidth - 2 * PAD) >= viewportCapacity ? PAD : 32
+  const availableW = Math.max(1, viewportWidth - PAD - rightMargin)
   const capacity = Math.min(maxCapacity, viewportCapacity)
   // Os cards aproveitam a largura restante, até 200px, para tornar os títulos legíveis.
   const nodeW = Math.max(minNodeW, Math.min(200, Math.floor((availableW - (capacity - 1) * gapX) / capacity)))
-  const naturalWidth = 2 * PAD + capacity * nodeW + (capacity - 1) * gapX
+  const naturalWidth = PAD + rightMargin + capacity * nodeW + (capacity - 1) * gapX
   // Com o cabeçalho de papéis compacto, as faixas acompanham a largura visível e o selo da fase não sai da tela.
   const w = viewportWidth < hubWidth ? Math.max(naturalWidth, Math.floor(viewportWidth)) : Math.max(hubWidth, naturalWidth)
   const metrics = { ...layoutMetrics, nodeW }

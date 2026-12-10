@@ -2858,9 +2858,12 @@ test('fase mostra tempo corrido independente de atividade aferida, sem duplicar 
     const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
     assert.doesNotMatch(css, /max-width: calc\(100% - 190px\)/)
     assert.match(css, /\.lane-h \{[^}]*right: 14px;[^}]*overflow: hidden; \}/)
-    assert.match(css, /\.lane-h \.ls \{ min-width: 0; flex-shrink: 100; overflow: hidden; text-overflow: ellipsis;/)
+    assert.match(css, /\.lane-h \.ls \{ min-width: 0; flex-shrink: 1000; overflow: hidden; text-overflow: ellipsis;/)
     assert.match(css, /\.lane-state \{ flex-shrink: 0; margin-left: auto;/)
-    assert.match(css, /\.lane-h \.lt \{ flex-shrink: \.001;/, 'The phase name only shrinks after the status line is gone.')
+    // A long phase name must absorb all the remaining overflow and get an ellipsis, so the badge is never clipped.
+    // A shrink factor below 1 would only distribute that fraction of the overflow and push the badge out of the line.
+    assert.match(css, /\.lane-h \.lt \{ min-width: 0; flex-shrink: 1; [^}]*overflow: hidden; text-overflow: ellipsis; \}/)
+    assert.doesNotMatch(css, /\.lane-h [^{]*\{[^}]*flex-shrink: (0?\.\d+)/, 'No header item uses a fractional shrink factor.')
     assert.match(markup, lang === 'en' ? /title="active time not measured"/ : /title="tempo ativo não aferido"/)
     assert.equal(ui.run(`phaseElapsedTiming(STATE, 'F1', [], ${now}).elapsedMs`), 600000)
     ui.run(`globalThis.clockNode = document.querySelector('#clockFixture'); clockNode.dataset.phaseClock = 'F1';
@@ -3380,8 +3383,10 @@ test('responsive layout selects density and sizes phase lanes from their cards',
 })
 
 test('a grade de tarefas usa duas colunas num painel estreito e uma só quando dois cards não cabem', () => {
-  // Painéis de 425px (três lado a lado em 1280px) e 500px cabem dois cards de 160px entre as margens de 40px.
-  for (const [width, capacity, nodeW, canvas] of [[400, 1, 200, 400], [423, 1, 200, 423], [425, 2, 160, 425], [478, 2, 187, 478],
+  // Dois cards de 160px cabem entre o trilho das fases (40px) e o botão da barra lateral (24px + 8px de folga)
+  // a partir de 416px, o que cobre painéis de 419px (três lado a lado em 1264px), 425px e 500px.
+  for (const [width, capacity, nodeW, canvas] of [[400, 1, 200, 400], [415, 1, 200, 415], [416, 2, 160, 416], [419, 2, 161, 419],
+    [423, 2, 163, 423], [425, 2, 160, 425], [478, 2, 187, 478],
     [500, 2, 198, 500], [640, 3, 170, 640], [1200, 6, 166, 1196], [1440, 6, 200, 1400]]) {
     const ui = dashboard('pt-BR', width)
     const result = JSON.parse(ui.run('STATE = input; JSON.stringify(layout(STATE.tasks))', { input: graphState(6, 1) }))
