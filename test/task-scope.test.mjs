@@ -213,7 +213,7 @@ test('motor recusa limites e escopos inválidos e serializa recursos compartilha
   f.plan.tasks[0].sharedResources = [{ id: 'database', access: 'read' }]
   f.plan.tasks[1].sharedResources = [{ id: 'database', access: 'write' }]
   f.writePlan()
-  f.rejected(/share write resources: database/, 'init', '--plan', f.source, '--run', 'invalid')
+  f.rejected(/T1 reads and T2 writes shared resources: database/, 'init', '--plan', f.source, '--run', 'invalid')
   f.ok('init', '--plan', f.source, '--run', 'scope', '--allow-overlap')
   assert.deepEqual(f.state().tasks.T1.sharedResources, [{ id: 'database', access: 'read' }])
   f.ok('authorize', '--scope', 'run', '--confirmed-by-user')
@@ -236,6 +236,34 @@ test('motor recusa limites e escopos inválidos e serializa recursos compartilha
   f.ok('init', '--plan', f.source, '--run', 'ordered')
   f.plan.tasks[0].deps = ['T2']; delete f.plan.tasks[1].deps; f.writePlan()
   f.ok('init', '--plan', f.source, '--run', 'reverse-ordered')
+})
+
+test('init lista todos os pares e distingue leitura contra escrita de escrita contra escrita', t => {
+  // Qualquer escritor de um recurso compartilhado continua exigindo ordem em relação a leitores e outros
+  // escritores; a mensagem só precisa dizer qual tarefa lê e qual escreve para orientar a dependência certa.
+  const tasks = [
+    { id: 'T1', sharedResources: [{ id: 'svc:x', access: 'write' }] },
+    { id: 'T2', sharedResources: [{ id: 'svc:x', access: 'write' }] },
+    { id: 'T3', writeScope: 'read-only', touches: [], sharedResources: [{ id: 'svc:z', access: 'read' }] },
+    { id: 'T4', sharedResources: [{ id: 'svc:z', access: 'write' }] },
+    { id: 'T5', sharedResources: [{ id: 'svc:z', access: 'write' }] },
+    { id: 'T6', writeScope: 'read-only', touches: [], sharedResources: [{ id: 'svc:w', access: 'read' }] },
+    { id: 'T7', writeScope: 'read-only', touches: [], sharedResources: [{ id: 'svc:w', access: 'read' }] },
+  ]
+  const en = engineFixture(t, tasks)
+  const output = en.rejected(/T1 and T2 share write resources: svc:x/, 'init', '--plan', en.source, '--run', 'pairs')
+  const text = output.stdout + output.stderr
+  assert.match(text, /T3 reads and T4 writes shared resources: svc:z/)
+  assert.match(text, /T3 reads and T5 writes shared resources: svc:z/)
+  assert.match(text, /T4 and T5 share write resources: svc:z/)
+  assert.doesNotMatch(text, /T3 and T[45] share write resources/)
+  assert.doesNotMatch(text, /T6|T7/, 'leitores do mesmo recurso podem rodar em paralelo')
+  const pt = engineFixture(t, [
+    { id: 'T1', sharedResources: [{ id: 'svc:z', access: 'write' }] },
+    { id: 'T2', writeScope: 'read-only', touches: [], sharedResources: [{ id: 'svc:z', access: 'read' }] },
+  ], {}, 'pt-BR')
+  const ptText = pt.rejected(/T2 lê e T1 escreve recursos compartilhados: svc:z/, 'init', '--plan', pt.source, '--run', 'pairs')
+  assert.doesNotMatch(ptText.stdout + ptText.stderr, /compartilham recursos de escrita/)
 })
 
 test('sem Git, execução exige evidência independente e done reconfere a atribuição do revisor', t => {

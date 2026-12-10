@@ -336,6 +336,7 @@
   "plan has a dependency cycle: {0}": "o plano contém um ciclo de dependências: {0}",
   "{0} and {1} can run in parallel but both touch \"{2}\" — add a dep between them (or --allow-overlap)": "{0} e {1} podem executar em paralelo, mas alteram \"{2}\" — adicione uma dependência entre elas (ou --allow-overlap)",
   "{0} and {1} share write resources: {2} — add a dep between them (or --allow-overlap); projects: {3}, {4}": "{0} e {1} compartilham recursos de escrita: {2} — adicione uma dependência entre elas (ou --allow-overlap); projetos: {3}, {4}",
+  "{0} reads and {1} writes shared resources: {2} — a reader cannot run in parallel with a writer; add a dep between them (or --allow-overlap); projects: {3}, {4}": "{0} lê e {1} escreve recursos compartilhados: {2} — uma leitora não pode rodar em paralelo com uma escritora; adicione uma dependência entre elas (ou --allow-overlap); projetos: {3}, {4}",
   "active work needs a recorded agent": "trabalho ativo exige um agente registrado",
   "begin-discussion <task>": "begin-discussion <tarefa>",
   "finish-discussion <task> --context <discovery.json>": "finish-discussion <tarefa> --context <descoberta.json>",

@@ -1086,10 +1086,23 @@ function validatePlan(plan, allowOverlap = false, historical = new Set(), defaul
       const b = plan.tasks[j]
       if (historical.has(a.id) || historical.has(b.id)) continue
       const shared = scopeConflicts(a, b).resources
-      if (shared.length && !allowOverlap && !reaches(byId, a.id, b.id) && !reaches(byId, b.id, a.id))
-        conflicts.push(tr('{0} and {1} share write resources: {2} — add a dep between them (or --allow-overlap); projects: {3}, {4}',
-          a.id, b.id, shared.map(resource => JSON.stringify(resource).slice(1, -1)).join(', '),
-          JSON.stringify(a.project ?? defaultProject ?? '-'), JSON.stringify(b.project ?? defaultProject ?? '-')))
+      if (shared.length && !allowOverlap && !reaches(byId, a.id, b.id) && !reaches(byId, b.id, a.id)) {
+        // Um escritor exige ordem tanto contra outro escritor quanto contra um leitor; a mensagem
+        // separa os dois casos para indicar qual tarefa lê e qual escreve o recurso.
+        const writes = (task, id) => task.sharedResources.some(resource => resource.id === id && resource.access === 'write')
+        const format = ids => ids.map(resource => JSON.stringify(resource).slice(1, -1)).join(', ')
+        const project = task => JSON.stringify(task.project ?? defaultProject ?? '-')
+        const bothWrite = shared.filter(id => writes(a, id) && writes(b, id))
+        const aReads = shared.filter(id => !writes(a, id))
+        const bReads = shared.filter(id => !writes(b, id))
+        if (bothWrite.length)
+          conflicts.push(tr('{0} and {1} share write resources: {2} — add a dep between them (or --allow-overlap); projects: {3}, {4}',
+            a.id, b.id, format(bothWrite), project(a), project(b)))
+        for (const [reader, writer, ids] of [[a, b, aReads], [b, a, bReads]])
+          if (ids.length)
+            conflicts.push(tr('{0} reads and {1} writes shared resources: {2} — a reader cannot run in parallel with a writer; add a dep between them (or --allow-overlap); projects: {3}, {4}',
+              reader.id, writer.id, format(ids), project(reader), project(writer)))
+      }
       if (!a.touches?.length || !b.touches?.length) continue
       if (reaches(byId, a.id, b.id) || reaches(byId, b.id, a.id)) continue
       const clash = plan.scopePolicy === 'explicit' ? scopeConflicts(a, b, defaultProject).paths[0] :
