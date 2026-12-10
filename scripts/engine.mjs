@@ -4785,8 +4785,18 @@ const commands = {
     const retryConfirmation = manualDispatchConfirmation(t, 'manual authorization for {0} requires --confirmed-by-user before retry')
     assertApprovedRetrySource(state, id)
     const cap = t.maxAttempts ?? MAX_ATTEMPTS_SOFT
-    if (t.attempts.length >= cap && !args.force)
-      die(`${id} already has ${t.attempts.length} attempts (cap ${cap}) — escalate instead, or --force`)
+    if (t.attempts.length >= cap && !args.force) {
+      // O limite contém loops de falha; achados reais da revisão podem justificar seguir, mas a decisão é do usuário.
+      const command = `engine.mjs retry ${id} --force --run ${name}${retryConfirmation ? ' --confirmed-by-user' : ''}`
+      die([tr('{0} already has {1} attempts (cap {2}) — escalate instead, or --force', id, t.attempts.length, cap),
+        tr('The attempt cap stops repeated failures from looping; real findings from independent review can justify another attempt, but only the user decides.'),
+        tr('Failure history of {0}:', id),
+        ...t.attempts.map((a, i) => tr('  attempt {0} ({1}): {2}', i + 1, a.result,
+          a.reason || a.redoRequest?.reason || tr('no reason recorded'))),
+        tr('If the user agrees, continue beyond the cap with: {0}', command),
+        tr('Ask the user: {0} failed {1} times for the reasons above. Authorize one more attempt beyond the cap of {2}?', id, t.attempts.length, cap),
+      ].join('\n'))
+    }
     const failed = t.attempts.at(-1)
     recordManualConfirmation(failed, 'retry', retryConfirmation)
     const planningSkipped = currentPlanningSkip(state, t)

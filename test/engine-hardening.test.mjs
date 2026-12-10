@@ -187,6 +187,60 @@ test('retry respeita o limite de tentativas e o plano aprovado antes de alterar 
   assert.deepEqual(f.snapshot(), before)
 })
 
+test('retry no limite mostra os motivos das falhas, o comando de --force e a pergunta ao usuário', t => {
+  // O limite de tentativas contém loops de falha; achados reais de revisão podem justificar seguir,
+  // mas só o usuário decide. A recusa precisa trazer o histórico e a saída exata sem alterar nada.
+  const f = fixture(t)
+  const approved = JSON.parse(readFileSync(f.planPath, 'utf8'))
+  approved.tasks[0].maxAttempts = 2
+  f.writePlan(approved)
+  assert.equal(f.init().status, 0)
+  makeLegacy(f)
+  assert.equal(f.cli('start', 'T1', '--agent', 'executor').status, 0)
+  assert.equal(f.cli('fail', 'T1', '--reason', 'revisão achou comparação por prefixo').status, 0)
+  const legit = f.cli('retry', 'T1')
+  assert.equal(legit.status, 0, f.output(legit))
+  assert.doesNotMatch(f.output(legit), /--force/)
+  assert.equal(f.cli('start', 'T1', '--agent', 'executor').status, 0)
+  assert.equal(f.cli('fail', 'T1', '--reason', 'revisão achou dígito Unicode aceito').status, 0)
+  const before = f.snapshot()
+  const capped = f.cli('retry', 'T1')
+  assert.equal(capped.status, 1, f.output(capped))
+  const text = f.output(capped)
+  assert.match(text, /already has 2 attempts \(cap 2\)/)
+  assert.match(text, /loop/)
+  assert.match(text, /attempt 1 \(failed\): revisão achou comparação por prefixo/)
+  assert.match(text, /attempt 2 \(failed\): revisão achou dígito Unicode aceito/)
+  assert.match(text, /engine\.mjs retry T1 --force/)
+  assert.match(text, /Ask the user/)
+  assert.deepEqual(f.snapshot(), before)
+  const pt = spawnSync(process.execPath, [engine, 'retry', 'T1'], { cwd: f.project,
+    env: { ...f.env, PRUMO_LANG: 'pt-BR' }, encoding: 'utf8', timeout: 30000, windowsHide: true })
+  assert.equal(pt.status, 1)
+  assert.match(pt.stderr, /já tem 2 tentativas \(limite 2\)/)
+  assert.match(pt.stderr, /tentativa 2 \(failed\): revisão achou dígito Unicode aceito/)
+  assert.match(pt.stderr, /engine\.mjs retry T1 --force/)
+  assert.match(pt.stderr, /Pergunte ao usuário/)
+  assert.deepEqual(f.snapshot(), before)
+  // Tentativa refeita mostra o motivo do refazer; falha sem motivo continua visível no histórico.
+  const state = f.state()
+  state.tasks.T1.attempts[0].reason = ''
+  state.tasks.T1.attempts[0].redoRequest = { reason: 'refazer por decisão do usuário' }
+  state.tasks.T1.attempts[1].reason = ''
+  f.save(state)
+  assert.equal(f.cli('authorize', '--scope', 'tasks:T1', '--mode', 'manual', '--confirmed-by-user').status, 0)
+  const manualBefore = f.snapshot()
+  const manual = f.cli('retry', 'T1', '--confirmed-by-user')
+  assert.equal(manual.status, 1, f.output(manual))
+  assert.match(f.output(manual), /attempt 1 \(failed\): refazer por decisão do usuário/)
+  assert.match(f.output(manual), /attempt 2 \(failed\): no reason recorded/)
+  assert.match(f.output(manual), /engine\.mjs retry T1 --force --run hardening --confirmed-by-user/)
+  assert.deepEqual(f.snapshot(), manualBefore)
+  const forced = f.cli('retry', 'T1', '--force', '--confirmed-by-user')
+  assert.equal(forced.status, 0, f.output(forced))
+  assert.equal(f.state().tasks.T1.state, 'pending')
+})
+
 test('pergunta delegada ao executor não bloqueia discussão nem início da entrega', t => {
   const f = fixture(t)
   assert.equal(f.init().status, 0)
