@@ -2396,6 +2396,167 @@ test('material sync invalidates a completed phase discussion before planner disp
   assert.equal(f.events(), events)
 })
 
+test('invalidating a completed phase discussion lists the effect on each task of the phase', t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Delivered' }, { id: 'B', phase: 'F1', title: 'Waiting for deploy' },
+    { id: 'C', phase: 'F1', title: 'Not started' }, { id: 'E', phase: 'F1', title: 'Legacy lifecycle' }])
+  // A task kept on its legacy lifecycle does not depend on the phase discussion to run.
+  const legacy = f.state()
+  legacy.tasks.E.planningRequired = false
+  f.save(legacy)
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  const current = f.state()
+  current.tasks.A.state = 'done'
+  Object.assign(current.tasks.B, { state: 'blocked', blockReason: 'waiting for the deploy' })
+  f.save(current)
+  f.plan.tasks.push({ id: 'D', phase: 'F1', title: 'Added later', summary: 'A new delivery joins the phase.', validation })
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  const before = JSON.stringify(f.state()), events = f.events()
+  // Before confirming, the person sees that completed work stays closed and which tasks need the phase discussion again.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, /A stays done; completed work is not reopened/)
+    // An externally blocked task stays out of the phase round until it is unblocked.
+    assert.match(output, /B keeps state blocked; once unblocked, needs a new discussion of phase F1 before planning/)
+    assert.match(output, /C keeps state pending; needs a new discussion of phase F1 before planning/)
+    // A task added by this sync had no previous state to keep.
+    assert.match(output, /D is added in state pending; needs a discussion of phase F1 before planning/)
+    assert.doesNotMatch(output, /D keeps state/)
+    assert.match(output, /E keeps state pending; its legacy lifecycle does not depend on the phase discussion/)
+    assert.doesNotMatch(output, /E keeps state pending; its current task plan remains valid/)
+  }
+  assert.equal(JSON.stringify(f.state()), before)
+  assert.equal(f.events(), events)
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  assert.equal(f.state().tasks.A.state, 'done')
+  assert.equal(f.state().tasks.B.state, 'blocked')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`invalidation effects tell active phase-planned tasks to pause before replanning (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Running' }, { id: 'B', phase: 'F1', title: 'Under review' },
+    { id: 'C', phase: 'F1', title: 'Planned, not started' }], { lang })
+  const text = lang === 'en' ? {
+    phase: /begin-phase-discussion F1 is accepted only after pause-replanning A, B/,
+    active: (id, state) => new RegExp(`${id} keeps state ${state}; its plan is no longer current: run pause-replanning ${id} --reason <reason>, then begin-discussion ${id}; it then plans on its own, not in phase F1`),
+    pending: /C keeps state pending; needs a new discussion of phase F1 before planning/,
+    added: /D is added in state pending; needs a discussion of phase F1 before planning/,
+    wrong: /[AB] keeps state (?:running|reviewing); needs a new discussion of phase F1|D keeps state/,
+  } : {
+    phase: /begin-phase-discussion F1 só é aceito depois de pause-replanning A, B/,
+    active: (id, state) => new RegExp(`${id} mantém o estado ${state}; o plano dela deixou de ser atual: rode pause-replanning ${id} --reason <motivo> e depois begin-discussion ${id}; a partir daí ela planeja individualmente, fora da fase F1`),
+    pending: /C mantém o estado pending; precisa de nova discussão da fase F1 antes do planejamento/,
+    added: /D é incluída no estado pending; precisa de discussão da fase F1 antes do planejamento/,
+    wrong: /[AB] mantém o estado (?:running|reviewing); precisa de nova discussão|D mantém o estado|sync-plan effect/,
+  }
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('start', 'A', '--agent', 'executor-a')
+  f.ok('start', 'B', '--agent', 'executor-b')
+  f.ok('review', 'B', '--agent', 'reviewer-b')
+  assert.deepEqual(['A', 'B'].map(id => f.state().tasks[id].state), ['running', 'reviewing'])
+  f.plan.description = 'An external base is now part of the contract'
+  f.plan.tasks.push({ id: 'D', phase: 'F1', title: 'Added later', summary: 'A new delivery joins the phase.', validation })
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // The engine refuses the phase discussion while a target executes, so active tasks are told to pause first.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, text.phase)
+    assert.match(output, text.active('A', 'running'))
+    assert.match(output, text.active('B', 'reviewing'))
+    assert.match(output, text.pending)
+    assert.match(output, text.added)
+    assert.doesNotMatch(output, text.wrong)
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  // Each suggested command is accepted by the engine in the order the guidance gives.
+  f.rejects(lang === 'en' ? /A is running and needs updated planning/ : /A está em running e precisa de planejamento atualizado/, 'begin-phase-discussion', 'F1')
+  f.ok('pause-replanning', 'A', '--reason', 'The contract changed')
+  f.ok('pause-replanning', 'B', '--reason', 'The contract changed')
+  f.ok('begin-discussion', 'A')
+  f.ok('begin-discussion', 'B')
+  f.ok('begin-phase-discussion', 'F1')
+  assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets.sort(), ['C', 'D'])
+})
+
+test('invalidation effects point individually planned tasks to their own discussion and phase-planned tasks to the phase', t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Paused for a revised plan' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }])
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  assert.equal(f.state().tasks.B.taskPlan.phaseId, 'F1')
+  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+  f.ok('start', 'A', '--agent', 'executor')
+  f.ok('pause-replanning', 'A', '--reason', 'The contract needs a revised plan')
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // A task paused for replanning leaves the phase round and resumes through its own discussion;
+  // a task whose plan came from the invalidated phase discussion needs that discussion again.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, /A keeps state blocked; plans on its own, not in phase F1; resume with begin-discussion A/)
+    assert.doesNotMatch(output, /A keeps state blocked; (?:once unblocked, )?needs a new discussion of phase F1/)
+    assert.match(output, /B keeps state pending; needs a new discussion of phase F1 before planning/)
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  // The guidance matches what the engine accepts for each task.
+  f.ok('begin-discussion', 'A')
+  f.ok('begin-phase-discussion', 'F1')
+  assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['B'])
+})
+
+test('an individually planned task under an external block is told to unblock before its own discussion', t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Waiting for an external base' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }])
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  const current = f.state()
+  current.tasks.A.individualPlanning = true
+  f.save(current)
+  f.ok('block', 'A', '--reason', 'Waiting for the external base')
+  f.plan.tasks.push({ id: 'D', phase: 'F1', title: 'Added later', summary: 'A new delivery joins the phase.', validation })
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // The engine refuses begin-discussion while the external block lasts, so the guidance names the unblock first.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, /A keeps state blocked; plans on its own, not in phase F1; once unblocked, resume with begin-discussion A/)
+    assert.doesNotMatch(output, /A keeps state blocked; plans on its own, not in phase F1; resume with begin-discussion A/)
+    assert.doesNotMatch(output, /A keeps state blocked; (?:once unblocked, )?needs a new discussion of phase F1/)
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.rejects(/Use unblock before discussing/, 'begin-discussion', 'A')
+  f.ok('unblock', 'A')
+  f.ok('begin-discussion', 'A')
+})
+
+test('adding a task to a planned phase keeps current task plans and sends only the new task to the phase discussion', t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Planned' }, { id: 'B', phase: 'F1', title: 'Planned too' }])
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.plan.tasks.push({ id: 'D', phase: 'F1', title: 'Added later', summary: 'A new delivery joins the phase.', validation })
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // Tasks whose plan stays current are not sent back to the phase discussion.
+  for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
+    f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
+    assert.match(output, /A keeps state pending; its current task plan remains valid/)
+    assert.match(output, /B keeps state pending; its current task plan remains valid/)
+    assert.match(output, /D is added in state pending; needs a discussion of phase F1 before planning/)
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.ok('begin-phase-discussion', 'F1')
+  assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['D'])
+})
+
+test('a phase without a completed discussion lists no task effects', t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Original' }])
+  f.plan.tasks.push({ id: 'D', phase: 'F1', title: 'Added later', summary: 'A new delivery joins the phase.', validation })
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  assert.doesNotMatch(f.ok('sync-plan', '--plan', f.planPath).stdout, /completed work is not reopened|needs a new discussion of phase/)
+})
+
 test('rodada importada com contexto obsoleto não pode ser redisparada nem substituir histórico', t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Entrega' }])
   f.ok('begin-phase-discussion', 'F1')

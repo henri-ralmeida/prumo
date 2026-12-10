@@ -2363,6 +2363,50 @@ function invalidatedSyncWorkflows(name, before, after) {
   return result
 }
 
+// Invalidar a discussão concluída de uma fase não reabre trabalho concluído nem muda estados persistidos;
+// a pessoa precisa ver, por tarefa, o que fica intacto e o que volta a exigir discussão antes de confirmar.
+function printPhaseInvalidationEffects(state, phaseIds, added = []) {
+  for (const phaseId of phaseIds) {
+    // O motor recusa a discussão da fase enquanto uma tarefa alvo estiver em execução ou revisão.
+    const active = phaseTargets(state, phaseId).filter(task => ['running', 'reviewing'].includes(task.state))
+    if (active.length)
+      log('[prumo] ' + tr('sync-plan effect: begin-phase-discussion {0} is accepted only after pause-replanning {1}',
+        displayIdentifier(phaseId), active.map(task => displayIdentifier(task.id)).join(', ')))
+    for (const task of Object.values(state.tasks).filter(item => item.phase === phaseId)) {
+      if (['done', 'skipped'].includes(task.state))
+        log('[prumo] ' + tr('sync-plan effect: {0} stays {1}; completed work is not reopened', displayIdentifier(task.id), task.state))
+      // Uma tarefa no ciclo de vida legado não tem plano de tarefa e não entra na rodada da fase.
+      else if (!usesCurrentPlanning(state, task))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its legacy lifecycle does not depend on the phase discussion', displayIdentifier(task.id), task.state))
+      else if (hasCurrentTaskPlan(state, task))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its current task plan remains valid', displayIdentifier(task.id), task.state))
+      // Uma execução ativa sem plano atual só volta a planejar depois de pausada; pause-replanning a leva ao planejamento individual.
+      else if (['running', 'reviewing'].includes(task.state))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its plan is no longer current: run pause-replanning {0} --reason <reason>, then begin-discussion {0}; it then plans on its own, not in phase {2}',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+      // Uma tarefa com planejamento individual não volta para a rodada da fase: ela retoma pela própria discussão,
+      // que o motor só aceita depois do unblock quando há bloqueio externo.
+      else if (task.individualPlanning && isExternalBlock(task))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked, resume with begin-discussion {0}',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+      else if (task.individualPlanning)
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; resume with begin-discussion {0}',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+      // Enquanto o bloqueio externo durar, a tarefa fica fora da rodada da fase.
+      else if (isExternalBlock(task))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; once unblocked, needs a new discussion of phase {2} before planning',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+      // Uma tarefa incluída por este sync ainda não tinha estado anterior a preservar.
+      else if (added.includes(task.id))
+        log('[prumo] ' + tr('sync-plan effect: {0} is added in state {1}; needs a discussion of phase {2} before planning',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+      else
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; needs a new discussion of phase {2} before planning',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
+    }
+  }
+}
+
 // Alterar a descrição invalida decisões concluídas; a pessoa deve conhecer o alcance antes de confirmar.
 function completedDescriptionInvalidations(before, after, invalidated) {
   if ((before.plan.description ?? '') === after.plan.description) return []
@@ -3072,8 +3116,12 @@ const commands = {
         : 'sync-plan description change invalidates completed planning for {0} {1}; tasks: {2}',
         tr(item.scope), displayIdentifier(item.id),
         (item.tasks ?? [item.id]).map(displayIdentifier).join(', ')))
+    const completedPhases = invalidatedWorkflows.filter(item => item.scope === 'phase' && item.workflow === 'discussion' &&
+      beforeState.phaseWorkflows[item.id].discussionAttempts.some(round =>
+        round.roundId === item.roundId && round.endedAt && round.result === 'discussed'))
     if (args['dry-run']) {
       printSyncPlanAudit(changes, diagnostics)
+      printPhaseInvalidationEffects(preview, completedPhases.map(item => item.id), added)
       if (preserved.length) printPreservedPlanDifferences(changes, storedSource, source)
       if (removed.length) log('[prumo] ' + tr('Removal preview: {0}; no tasks or history were changed', removed.join(', ')))
       log('[prumo] ' + tr('sync-plan dry-run: no changes written; added {0}, updated {1}, metadata {2}',
@@ -3085,11 +3133,9 @@ const commands = {
     // Fix tasks for audit findings enter only as a proposal; the existing proposal gate keeps them unexecuted until the user accepts the contract.
     const unproposed = added.filter(id => state.tasks[id].tags?.some(tag => SECURITY_FINDING_TAG.test(tag)))
     if (unproposed.length && !args.propose) die(tr('security fix tasks ({0}) are added only as a proposal for user acceptance; run sync-plan --plan <file.json> --propose', unproposed.map(displayIdentifier).join(', ')))
-    const completedPhases = invalidatedWorkflows.filter(item => item.scope === 'phase' && item.workflow === 'discussion' &&
-      beforeState.phaseWorkflows[item.id].discussionAttempts.some(round =>
-        round.roundId === item.roundId && round.endedAt && round.result === 'discussed'))
     if (completedPhases.length && !args['confirm-invalidation']) {
       printSyncPlanAudit(changes, diagnostics)
+      printPhaseInvalidationEffects(preview, completedPhases.map(item => item.id), added)
       die(tr('sync-plan requires --confirm-invalidation to invalidate completed phase discussions: {0}; inspect --dry-run first',
         completedPhases.map(item => item.id).join(', ')))
     }
