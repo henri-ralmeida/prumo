@@ -6988,7 +6988,66 @@ test('todos os ícones das entidades usam a mesma grade e o mesmo traço', () =>
   const icons = [...html.matchAll(/<svg class="ric" viewBox="([^"]+)"/g)].map(match => match[1])
   assert.ok(icons.length >= 12, 'painel e guia desenham as seis entidades')
   assert.deepEqual([...new Set(icons)], ['0 0 24 24'])
-  assert.match(html, /\.role \.ric :is\(path, circle, line\) \{ stroke: currentColor; stroke-width: 1\.8;/)
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+  assert.match(css, /\.role \.ric \{ flex: none; width: 24px; height: 24px;[^}]*shape-rendering: geometricPrecision; \}/, 'tamanho nativo da grade, em pixels inteiros')
+  assert.match(css, /\.role \.ric :is\(path, circle, line, rect, polyline\) \{ stroke: currentColor; stroke-width: 2;[^}]*vector-effect: non-scaling-stroke; \}/)
+  assert.doesNotMatch(css, /\.ric \{[^}]*(width: (?!24px|round\()|filter|blur|scale\()/, 'nenhuma variante encolhe, desfoca ou escala o ícone')
+  assert.doesNotMatch(html, /<svg class="ric"[^>]*>(?:(?!<\/svg>)[\s\S])*(stroke-width|transform=)/, 'o traço vem só do CSS comum')
+})
+
+test('os seis ícones das entidades vêm da mesma biblioteca de traço, iguais no painel e no guia', () => {
+  // Um único desenho por entidade evita que o mesmo papel apareça com ícones diferentes no painel e no guia.
+  const hub = html.slice(html.indexOf('<div id="hub">'), html.indexOf('<svg id="edges">'))
+  const guide = html.slice(html.indexOf('<section id="guideMockRoles"'), html.indexOf('</section>', html.indexOf('<section id="guideMockRoles"')))
+  const icons = part => [...part.matchAll(/<svg class="ric" viewBox="0 0 24 24" data-lucide="([a-z-]+)" aria-hidden="true">/g)].map(match => match[1])
+  const expected = ['network', 'shield-check', 'clipboard-check', 'list-todo', 'zap', 'search-check']
+  assert.deepEqual(icons(hub), expected)
+  assert.deepEqual(new Set(icons(guide)), new Set(expected))
+  assert.equal(html.match(/<svg class="ric"/g).length, 12)
+  for (const name of expected) {
+    const drawings = new Set([...html.matchAll(new RegExp(`data-lucide="${name}" aria-hidden="true">([\\s\\S]*?)</svg>`, 'g'))].map(match => match[1]))
+    assert.equal(drawings.size, 1, name)
+  }
+  assert.match(html, /<svg class="orchestrator-frame" viewBox="0 0 100 100"/, 'o hexágono continua sendo o contorno do card do Orquestrador')
+})
+
+test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o hover sem ignorar o movimento reduzido', () => {
+  // Traço igual em todos os botões: na grade de 24 desenhada a 16px, 1,5 vira exatamente 1px de tela.
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+  const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'))
+  const inline = [...header.matchAll(/<svg class="(control-chevron|filter-eye)" viewBox="([^"]+)" data-lucide="([a-z-]+)"/g)]
+  assert.equal(inline.length, 6)
+  assert.deepEqual([...new Set(inline.map(match => match[2]))], ['0 0 24 24'])
+  assert.deepEqual([...new Set(inline.map(match => match[3]))].sort(), ['chevron-down', 'eye'])
+  assert.match(css, /header \.control-chevron \{ flex: none; width: 16px; height: 16px;/)
+  assert.match(css, /header \.control-chevron path \{ stroke: currentColor; stroke-width: 1\.5;/)
+  assert.match(css, /\.filter-eye \{ width: 16px; height: 16px;[^}]*stroke-width: 1\.5;/)
+  assert.match(css, /#exitSplit\)::before \{\s*content: ''; flex: none; width: 16px; height: 16px;/)
+  const masks = [...css.matchAll(/--header-icon: url\("data:image\/svg\+xml,([^"]+)"\)/g)].map(match => match[1])
+  assert.equal(masks.length, 8)
+  for (const mask of masks) {
+    assert.match(mask, /viewBox='0 0 24 24'/)
+    assert.deepEqual([...mask.matchAll(/stroke-width='([^']+)'/g)].map(match => match[1]), ['1.5'])
+  }
+  assert.match(css, /:is\(\.run-trigger, \.header-menu > summary, \.filter-toggle, \.agent-limit-menu > summary\):is\(:hover, :focus-visible\) \.control-chevron \{ transform: translateY\(2px\); \}/)
+  assert.match(css, /#guideButton\):is\(:hover, :focus-visible\)::before \{ transform: translateY\(-1px\); \}/)
+  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n    header :is(.control-chevron'))
+  assert.ok(reduced.length < css.length, 'há uma regra de movimento reduzido para o cabeçalho')
+  assert.match(reduced, /^@media \(prefers-reduced-motion: reduce\) \{\n    header :is\(\.control-chevron, \.filter-eye\), header :is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton\)::before \{ transition: none; \}[\s\S]*?::before \{ transform: none; \}[\s\S]*?\{ transform: rotate\(180deg\); \}\n  \}/)
+})
+
+test('o board fica em pixels inteiros mesmo centralizado numa largura ímpar', () => {
+  // Meio pixel de deslocamento borra todos os cards e ícones do board.
+  const ui = dashboard('en', 1111)
+  ui.render(graphState(3, 1))
+  const center = ui.run("($('#viewport').getBoundingClientRect().width - CANVAS_W) / 2")
+  assert.ok(center > 0 && !Number.isInteger(center), `o cenário centraliza em meio pixel (${center})`)
+  ui.run('VIEW.x = 0; applyView()')
+  const x = ui.run('VIEW.x')
+  assert.equal(x, Math.round(center))
+  assert.match(ui.nodes.get('#canvas').style.transform, /^translate\(-?\d+px, -?\d+px\) scale\(1\)$/)
+  ui.run('VIEW.x = -40.6; VIEW.y = -0.4; VIEW_MANUAL = true; applyView()')
+  assert.deepEqual(JSON.parse(ui.run('JSON.stringify({ y: VIEW.y, negativeZero: Object.is(VIEW.y, -0) })')), { y: 0, negativeZero: false })
 })
 
 test('painel avisa quando deixa de receber o estado do motor e volta ao normal ao reconsultar', async () => {
