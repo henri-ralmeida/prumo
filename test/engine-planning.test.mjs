@@ -2530,14 +2530,20 @@ test('an individually planned task under an external block is told to unblock be
   f.ok('begin-discussion', 'A')
 })
 
-for (const lang of ['en', 'pt-BR']) test(`a failed individually planned task is told to retry before its own discussion (${lang})`, t => {
+for (const lang of ['en', 'pt-BR']) for (const authorized of [true, false]) test(`a failed individually planned task is told to retry before its own discussion (${lang}, ${authorized ? 'authorization revoked' : 'no authorization to revoke'})`, t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Failed after a block' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
   const text = lang === 'en' ? {
+    reauthorize: /A keeps state failed; plans on its own, not in phase F1; once the user authorizes it again, run retry A, then begin-discussion A/,
     retry: /A keeps state failed; plans on its own, not in phase F1; run retry A, then begin-discussion A/,
     direct: /A keeps state failed; plans on its own, not in phase F1; resume with begin-discussion A/,
+    refused: /A must be ready for discussion or require fresh planning/,
+    unauthorized: /A has no execution authorization/,
   } : {
+    reauthorize: /A mantém o estado failed; planeja individualmente, fora da fase F1; depois que o usuário autorizá-la de novo, rode retry A e depois begin-discussion A/,
     retry: /A mantém o estado failed; planeja individualmente, fora da fase F1; rode retry A e depois begin-discussion A/,
     direct: /A mantém o estado failed; planeja individualmente, fora da fase F1; retome com begin-discussion A/,
+    refused: /A deve estar pronta para discussão ou exigir novo planejamento/,
+    unauthorized: /A não tem autorização de execução/,
   }
   f.ok('begin-phase-discussion', 'F1')
   f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
@@ -2551,20 +2557,36 @@ for (const lang of ['en', 'pt-BR']) test(`a failed individually planned task is 
   f.ok('fail', 'A', '--reason', 'The external base changed')
   assert.equal(f.state().tasks.A.state, 'failed')
   assert.equal(f.state().tasks.A.individualPlanning, true)
+  if (!authorized) {
+    // A task without an authorization record has nothing for the sync to revoke, so retry needs no new authorization.
+    const current = f.state()
+    delete current.tasks.A.executionAuthorization
+    delete current.tasks.A.authorizationHistory
+    f.save(current)
+  }
   f.plan.description = 'An external base is now part of the contract'
   writeFileSync(f.planPath, JSON.stringify(f.plan))
-  // The engine refuses begin-discussion on a failed task, so the guidance names the retry first.
+  // The engine refuses begin-discussion on a failed task, so the guidance names the retry first;
+  // when this sync revokes the authorization of the task, the retry also needs a new authorization.
   for (const output of [f.ok('sync-plan', '--plan', f.planPath, '--dry-run').stdout,
     f.rejects(/--confirm-invalidation/, 'sync-plan', '--plan', f.planPath).stdout]) {
-    assert.match(output, text.retry)
+    if (authorized) {
+      assert.match(output, text.reauthorize)
+      assert.doesNotMatch(output, text.retry)
+    } else {
+      assert.match(output, text.retry)
+      assert.doesNotMatch(output, text.reauthorize)
+    }
     assert.doesNotMatch(output, text.direct)
   }
   f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
-  f.rejects(lang === 'en' ? /A must be ready for discussion or require fresh planning/ : /A deve estar pronta para discussão ou exigir novo planejamento/, 'begin-discussion', 'A')
-  // Following the guidance in order is accepted by the engine; the contract change asks for a new authorization first.
-  f.rejects(lang === 'en' ? /A has no execution authorization/ : /A não tem autorização de execução/, 'retry', 'A', '--confirmed-by-user')
-  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
-  f.ok('retry', 'A', '--confirmed-by-user')
+  f.rejects(text.refused, 'begin-discussion', 'A')
+  // Following the printed line literally is accepted by the engine.
+  if (authorized) {
+    f.rejects(text.unauthorized, 'retry', 'A')
+    f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+  }
+  f.ok('retry', 'A')
   f.ok('begin-discussion', 'A')
 })
 

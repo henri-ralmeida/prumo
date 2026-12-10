@@ -2365,7 +2365,7 @@ function invalidatedSyncWorkflows(name, before, after) {
 
 // Invalidar a discussão concluída de uma fase não reabre trabalho concluído nem muda estados persistidos;
 // a pessoa precisa ver, por tarefa, o que fica intacto e o que volta a exigir discussão antes de confirmar.
-function printPhaseInvalidationEffects(state, phaseIds, added = []) {
+function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAuthorization = false) {
   for (const phaseId of phaseIds) {
     // O motor recusa a discussão da fase enquanto uma tarefa alvo estiver em execução ou revisão.
     const active = phaseTargets(state, phaseId).filter(task => ['running', 'reviewing'].includes(task.state))
@@ -2390,6 +2390,11 @@ function printPhaseInvalidationEffects(state, phaseIds, added = []) {
         log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked, resume with begin-discussion {0}',
           displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
       // O motor recusa begin-discussion numa tarefa que falhou; retry a devolve a pending, exigindo novo planejamento.
+      // Se este sync revoga a autorização dela, o retry só é aceito depois que a pessoa autorizar de novo.
+      else if (task.individualPlanning && task.state === 'failed' &&
+          ((!taskAuthorization(task) && task.authorizationHistory?.length) || (revokesAuthorization && taskAuthorization(task))))
+        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once the user authorizes it again, run retry {0}, then begin-discussion {0}',
+          displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
       else if (task.individualPlanning && task.state === 'failed')
         log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; run retry {0}, then begin-discussion {0}',
           displayIdentifier(task.id), task.state, displayIdentifier(phaseId)))
@@ -3125,7 +3130,7 @@ const commands = {
         round.roundId === item.roundId && round.endedAt && round.result === 'discussed'))
     if (args['dry-run']) {
       printSyncPlanAudit(changes, diagnostics)
-      printPhaseInvalidationEffects(preview, completedPhases.map(item => item.id), added)
+      printPhaseInvalidationEffects(preview, completedPhases.map(item => item.id), added, changedPlanFields.length > 0)
       if (preserved.length) printPreservedPlanDifferences(changes, storedSource, source)
       if (removed.length) log('[prumo] ' + tr('Removal preview: {0}; no tasks or history were changed', removed.join(', ')))
       log('[prumo] ' + tr('sync-plan dry-run: no changes written; added {0}, updated {1}, metadata {2}',
@@ -3139,7 +3144,7 @@ const commands = {
     if (unproposed.length && !args.propose) die(tr('security fix tasks ({0}) are added only as a proposal for user acceptance; run sync-plan --plan <file.json> --propose', unproposed.map(displayIdentifier).join(', ')))
     if (completedPhases.length && !args['confirm-invalidation']) {
       printSyncPlanAudit(changes, diagnostics)
-      printPhaseInvalidationEffects(preview, completedPhases.map(item => item.id), added)
+      printPhaseInvalidationEffects(preview, completedPhases.map(item => item.id), added, changedPlanFields.length > 0)
       die(tr('sync-plan requires --confirm-invalidation to invalidate completed phase discussions: {0}; inspect --dry-run first',
         completedPhases.map(item => item.id).join(', ')))
     }
