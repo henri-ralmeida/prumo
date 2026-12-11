@@ -1594,7 +1594,7 @@ function userAnswerOnly(state, item) {
 function dueQuestionAdvice(state, due, message) {
   const user = due.filter(item => userAnswerOnly(state, item)), other = due.filter(item => !userAnswerOnly(state, item))
   return [other.length ? tr(message, other.map(item => item.ref).join(', ')) : '',
-    user.length ? tr('ask the user and record the answer to {0} with answer-question <ref> --answer "..." --confirmed-by-user, or resolve it in the discussion with the user', user.map(item => item.ref).join(', ')) : '']
+    user.length ? tr('ask the user and record the answer to {0} with answer-question <ref> --answer "..." --confirmed-by-user', user.map(item => item.ref).join(', ')) : '']
     .filter(Boolean).join('; ')
 }
 
@@ -1675,7 +1675,7 @@ function printPlannedQuestionSummary(tasks, state) {
       const item = { ref: question.questionRef, task: task.id, question }
       if (question.proposedAnswer) proposals.push(item)
       if (question.answer) log('[prumo] ' + tr('Answer origin for {0}: {1}; only an exact recorded user discussion is identified as user input',
-        item.ref, tr(questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery))))
+        item.ref, tr(questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery, state.questionResolutions))))
       if (decideBy === 'user-now') (question.answer && !awaitsUserAnswer(state, task, question) ? answered : now).push(item)
       else if (decideBy && typeof decideBy === 'object') (question.answer ? answered : later).push({ ...item, decideBy })
       else if (question.decideBy === 'executor' && !question.answer && !question.proposedAnswer) unanswered.push(item)
@@ -1961,7 +1961,7 @@ function actionForTask(state, task, slots) {
       if (!authorization && runHasAuthorizationScope(state)) return `${tr('ask user to authorize')}: authorize --scope tasks:${task.id} --confirmed-by-user`
       if (authorization?.mode === 'manual') return tr('ask user before dispatching {0}', task.id)
       const due = overdueQuestions(state, task.id, task.phase)
-      if (due.length) return tr('Resolve due questions before review: {0}', due.map(question => question.ref).join(', '))
+      if (due.length) return dueQuestionAdvice(state, due, 'Resolve due questions before review: {0}')
     }
     const occupied = occupancy(state)
     if (occupied.busy.filter(other => other.id !== task.id).length >= occupied.cap)
@@ -1978,6 +1978,8 @@ function actionForTask(state, task, slots) {
     return `${command}${due.length ? `; ${dueQuestionAdvice(state, due, 'resolve due questions {0} in the plan decisions')}` : ''}`
   }
   if (due.length) {
+    // Só perguntas para o usuário agora: answer-question basta, e reabrir a discussão descartaria o plano válido.
+    if (due.every(item => userAnswerOnly(state, item))) return dueQuestionAdvice(state, due, '')
     const command = state.plan.planningMode === 'phase' && !task.individualPlanning ? `begin-phase-discussion ${task.phase}` : `begin-discussion ${task.id}`
     return `${command}; ${dueQuestionAdvice(state, due, 'resolve due questions {0} before dispatch')}`
   }

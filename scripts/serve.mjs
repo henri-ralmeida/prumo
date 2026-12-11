@@ -20,7 +20,7 @@ import { isReviewRejected, isReadyForReview } from './review-readiness.mjs'
 import { securityAuditView, graphClosed } from './security-audit.mjs'
 import { qaReviewView } from './qa-review.mjs'
 import { currentStageSkips } from './stage-skips.mjs'
-import { executionReadiness, isExternalBlock, occupancy } from './execution-readiness.mjs'
+import { executionReadiness, isExternalBlock, occupancy, pendingUserAnswers } from './execution-readiness.mjs'
 import { dashboardUpdate } from './dashboard-update.mjs'
 import { releaseHistory } from '../lib/release-notes.mjs'
 
@@ -569,7 +569,8 @@ const server = createServer((req, res) => {
     if (!existsSync(p)) return json(res, 404, { error: tr(`run "${run}" not found`) })
     const state = hydrateDiscoveries(JSON.parse(readFileSync(p, 'utf8')), dirname(p))
     const usage = occupancy(state)
-    return json(res, 200, { ...state, derived: derive(state), securityAuditView: securityAuditView(state), qaReviewView: qaReviewView(state), agentUsage: { used: usage.busy.length, maxAgents: usage.cap },
+    // A origem da resposta é calculada com as rodadas arquivadas já hidratadas, para que o painel só a exiba.
+    return json(res, 200, { ...state, userAnswerPending: pendingUserAnswers(state), derived: derive(state), securityAuditView: securityAuditView(state), qaReviewView: qaReviewView(state), agentUsage: { used: usage.busy.length, maxAgents: usage.cap },
       agentControlToken: AGENT_CONTROL_TOKEN, commandMetrics: readCommandMetrics(join(selected.graphDir, run)) })
   }
 

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { setTimeout } from 'node:timers/promises'
 import { compactDiscoveries, hydrateDiscoveries } from '../scripts/discovery-history.mjs'
-import { executionReadiness, planQuestionRef, openQuestionRecords, questionResolutionMap, taskHasStarted, phaseWorkflowHasStarted, targetHasStarted, overdueQuestions, questionIsOverdue, occupancy, isExternalBlock } from '../scripts/execution-readiness.mjs'
+import { pendingUserAnswers, executionReadiness, planQuestionRef, openQuestionRecords, questionResolutionMap, taskHasStarted, phaseWorkflowHasStarted, targetHasStarted, overdueQuestions, questionIsOverdue, occupancy, isExternalBlock } from '../scripts/execution-readiness.mjs'
 
 const task = (id, fields = {}) => ({ id, title: id, state: 'pending', deps: [], attempts: [], discussionAttempts: [], planningAttempts: [], planningHistory: [], planningSkips: [], discussionSkips: [], touches: [], ...fields })
 const base = () => ({ run: 'scope', plan: { name: 'Escopo', planningMode: 'task', scopePolicy: 'explicit' }, tasks: { T1: task('T1', { writeScope: 'files', touches: ['src'] }) } })
@@ -103,6 +103,34 @@ test('API real expõe prontidão compartilhada sem modificar o contrato persisti
   assert.equal(readFileSync(join(graph, 'scope', reference), 'utf8'), archived)
   rmSync(join(graph, 'scope', reference))
   await check(JSON.parse(JSON.stringify(state)), ['questions'])
+  // A resposta que repete a decisão de uma rodada de discussão anterior (arquivada) é do usuário: o servidor calcula a
+  // origem com a rodada hidratada e não a marca como pendente; sem o arquivo, ela volta a aguardar o usuário.
+  state = base()
+  state.tasks.T1.taskPlan = { userNowAnswerRule: 'user-verified',
+    openQuestions: [{ question: 'Qual pasta de saída?', answer: 'Usar reports', decideBy: 'user-now' }] }
+  state.tasks.T1.discussionAttempts = [{ roundId: 'previous', endedAt: '2026-01-01',
+    discovery: { decisions: [{ question: 'Qual pasta de saída?', answer: 'Usar reports' }] } }, {}]
+  compactDiscoveries(state, join(graph, 'scope'))
+  const previousRound = state.tasks.T1.discussionAttempts[0].discoveryArtifact
+  hydrateDiscoveries(state, join(graph, 'scope'))
+  const verified = await check(state, [])
+  assert.deepEqual(verified.userAnswerPending, {})
+  rmSync(join(graph, 'scope', previousRound))
+  const pending = await check(JSON.parse(JSON.stringify(state)), ['questions'])
+  assert.deepEqual(pending.userAnswerPending, { T1: [0] })
+})
+
+test('respostas pendentes do usuário consideram perguntas bloqueantes, outros prazos e planos legados', () => {
+  const plan = (fields, ...openQuestions) => ({ taskPlan: { ...fields, openQuestions } })
+  const proposed = { question: 'Qual formato?', answer: 'Proposta do planejador' }
+  const state = { tasks: {
+    blocking: plan({ userNowAnswerRule: 'user-verified' }, { ...proposed, blocking: true }),
+    later: plan({ userNowAnswerRule: 'user-verified' }, { ...proposed, decideBy: { beforeTask: 'blocking' } }),
+    legacy: plan({}, { ...proposed, decideBy: 'user-now' }),
+    confirmed: plan({ userNowAnswerRule: 'user-verified' }, { question: 'Qual prazo?', answer: '30 dias', decideBy: 'user-now' }),
+    unplanned: {},
+  }, questionResolutions: [{ question: 'Qual prazo?', answer: '30 dias', confirmedByUser: true }] }
+  assert.deepEqual(pendingUserAnswers(state), { blocking: [0] })
 })
 
 test('prontidão considera ocupação por planejador de fase e estado ativo', () => {

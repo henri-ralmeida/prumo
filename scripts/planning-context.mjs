@@ -4,11 +4,13 @@ export const USER_VERIFIED_ANSWERS = 'user-verified'
 
 // Propostas e notas dão contexto; não substituem contratos nem comprovam decisões do usuário.
 // A resposta é identificada como do usuário quando repete literalmente uma pergunta respondida ou uma decisão
-// registrada na discussão; assim uma decisão já tomada com o usuário não precisa ser pedida de novo.
-export function questionAnswerOrigin(question, task, phaseDiscovery) {
+// registrada na discussão, ou uma resposta confirmada pelo usuário com answer-question; assim uma decisão já tomada
+// com o usuário não precisa ser pedida de novo quando um plano novo a repete.
+export function questionAnswerOrigin(question, task, phaseDiscovery, resolutions = []) {
   if (!question.answer) return 'proposal'
   const discoveries = [phaseDiscovery, task.discovery, ...(task.discussionAttempts ?? []).map(round => round.discovery)]
   const repeats = item => item.question === question.question && item.answer === question.answer
+  if (resolutions.some(item => item.confirmedByUser && repeats(item))) return 'user-answer'
   return discoveries.some(discovery => discovery?.questions?.some(item => repeats(item) && item.channel) ||
     discovery?.decisions?.some(repeats))
     ? 'user-discussion' : 'unverified'

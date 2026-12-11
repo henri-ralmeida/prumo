@@ -905,8 +905,8 @@ for (const lang of ['en', 'pt-BR']) test(`orientação para pergunta do usuário
   f.planTask('A', { openQuestions: [{ question: 'Which retention period applies?', blocking: false, decideBy: 'user-now' }] })
   const ref = f.state().tasks.A.taskPlan.openQuestions[0].questionRef
   const advice = lang === 'en'
-    ? `ask the user and record the answer to ${ref} with answer-question <ref> --answer "..." --confirmed-by-user, or resolve it in the discussion with the user`
-    : `pergunte ao usuário e registre a resposta de ${ref} com answer-question <ref> --answer "..." --confirmed-by-user, ou resolva-a na discussão com o usuário`
+    ? `ask the user and record the answer to ${ref} with answer-question <ref> --answer "..." --confirmed-by-user`
+    : `pergunte ao usuário e registre a resposta de ${ref} com answer-question <ref> --answer "..." --confirmed-by-user`
   const status = f.ok('status').stdout
   assert.ok(status.includes(advice), status)
   assert.doesNotMatch(status, new RegExp(`resolve due questions ${ref}|resolva as perguntas vencidas ${ref}`))
@@ -921,4 +921,27 @@ for (const lang of ['en', 'pt-BR']) test(`orientação para pergunta do usuário
   assert.match(discussion, lang === 'en' ? /questions for the user now; a plan cannot resolve them/ : /perguntas para o usuário agora; um plano não pode resolvê-las/)
   assert.match(discussion, new RegExp(`${ref} \\(from A\\)`))
   assert.doesNotMatch(discussion, /decisions\[\]\.resolvesQuestion/)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`próxima ação de pergunta do usuário agora leva ao start seguida ao pé da letra em ${lang}`, t => {
+  // Com só perguntas para o usuário agora vencidas, a próxima ação orienta answer-question e não reabre a discussão,
+  // que descartaria o plano válido; seguida literalmente, ela leva ao start.
+  const f = fixture(t, { run: `user-now-literal-${lang}`, lang,
+    tasks: [{ id: 'A', title: 'Source' }, { id: 'B', title: 'Target' }, { id: 'C', title: 'Report' }] })
+  // Linha da tarefa no status: "  A  ready ... → próxima ação".
+  const suggestion = (output, id) => output.split('\n').find(line => line.startsWith(`  ${id}  `) && line.includes('→'))?.split('→')[1] ?? ''
+  f.planTask('A', { openQuestions: [{ question: 'Which retention period applies?', blocking: false, decideBy: 'user-now' }] })
+  const ref = f.state().tasks.A.taskPlan.openQuestions[0].questionRef
+  const advice = suggestion(f.ok('status').stdout, 'A')
+  assert.doesNotMatch(advice, /begin-discussion|begin-phase-discussion/)
+  assert.ok(advice.includes('answer-question <ref> --answer "..." --confirmed-by-user') && advice.includes(ref), advice)
+  f.ok('answer-question', ref, '--answer', '30 days', '--confirmed-by-user')
+  assert.match(suggestion(f.ok('status').stdout, 'A'), /start A --agent <executor>/)
+  f.ok('start', 'A', '--agent', 'executor-A')
+  // Um plano novo que repete literalmente a resposta confirmada pelo usuário conta como verificado; outra resposta, não.
+  f.planTask('C', { openQuestions: [{ question: 'Which retention period applies?', answer: '30 days', blocking: false, decideBy: 'user-now' }] })
+  f.planTask('B', { openQuestions: [{ question: 'Which retention period applies?', answer: '60 days', blocking: false, decideBy: 'user-now' }] })
+  const status = f.ok('status').stdout
+  assert.doesNotMatch(suggestion(status, 'C'), /answer-question/)
+  assert.ok(suggestion(status, 'B').includes(f.state().tasks.B.taskPlan.openQuestions[0].questionRef), status)
 })

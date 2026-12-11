@@ -420,8 +420,8 @@ test('contrato alterado invalida a dispensa anterior e dispensar execução não
   assert.equal(f.state().tasks.T1.state, 'reviewing')
 })
 
-test('revisão sem execução respeita pergunta pendente do plano individual e avança após resposta explícita', t => {
-  const f = fixture(t)
+for (const lang of ['en', 'pt-BR']) test(`revisão sem execução respeita pergunta pendente do plano individual e avança após resposta explícita em ${lang}`, t => {
+  const f = fixture(t, { lang })
   f.ok('skip-discussion', 'T1', '--reason', 'Escopo já discutido', '--confirmed-by-user')
   f.ok('plan-task', 'T1', '--agent', 'planner')
   const path = join(f.home, 'task-plan.json')
@@ -431,11 +431,21 @@ test('revisão sem execução respeita pergunta pendente do plano individual e a
     openQuestions: [{ question: 'Qual regra deve valer?', blocking: false, decideBy: 'user-now' }] }))
   f.ok('finish-planning', 'T1', '--plan', path)
   f.ok('skip-execution', 'T1', '--reason', 'Implementação existente será revisada', '--confirmed-by-user')
-  assert.match(f.ok('ready'), /Resolve due questions before review/)
+  // Pergunta para o usuário agora: a próxima ação aponta answer-question, não uma resolução genérica.
+  const ref = f.state().tasks.T1.taskPlan.openQuestions[0].questionRef
+  const ready = f.ok('ready')
+  assert.ok(ready.includes(lang === 'en'
+    ? `ask the user and record the answer to ${ref} with answer-question <ref> --answer "..." --confirmed-by-user`
+    : `pergunte ao usuário e registre a resposta de ${ref} com answer-question <ref> --answer "..." --confirmed-by-user`), ready)
+  assert.doesNotMatch(ready, /Resolve due questions before review|Responda às perguntas pendentes antes da revisão/)
+  // Contraprova legada: sem a marca, a orientação anterior continua.
+  const current = f.state(), legacy = structuredClone(current)
+  delete legacy.tasks.T1.taskPlan.userNowAnswerRule; f.importState(legacy)
+  assert.match(f.ok('ready'), lang === 'en' ? /Resolve due questions before review/ : /Responda às perguntas pendentes antes da revisão/)
+  f.importState(current)
   const before = f.state(), events = f.events()
-  f.rejects(/unresolved questions/, 'review', 'T1', '--agent', 'reviewer')
+  f.rejects(lang === 'en' ? /unresolved questions/ : /perguntas/, 'review', 'T1', '--agent', 'reviewer')
   assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
-  const ref = before.tasks.T1.taskPlan.openQuestions[0].questionRef
   f.ok('answer-question', ref, '--answer', 'Preservar a regra aprovada.', '--confirmed-by-user')
   f.ok('review', 'T1', '--agent', 'reviewer')
   const attempt = f.state().tasks.T1.attempts[0]

@@ -4306,7 +4306,9 @@ test('dashboard mostra resposta do planejador sem origem verificada como propost
   ]) {
     const render = (fields, resolutions = []) => {
       const ui = dashboard(lang)
+      // O servidor informa as respostas que ainda aguardam o usuário; o painel só as exibe.
       ui.render({ run: 'user-now-proposal', plan: {}, questionResolutions: resolutions, derived: { T: { effective: 'ready' } },
+        ...(fields.userNowAnswerRule ? { userAnswerPending: { T: [0] } } : {}),
         tasks: { T: task('T', 'pending', { discovery: { ...discovery, decisions: [{ question: 'Keep the format?', answer: 'Yes.' }] },
           taskPlan: { ...plan, openQuestions, ...fields } }) } })
       ui.run("POP_EXPANDED = true; fillPop('T')")
@@ -4328,6 +4330,7 @@ test('dashboard mostra resposta do planejador sem origem verificada como propost
     // Plano gravado antes da regra (sem a marca): a resposta registrada continua exibida como antes.
     const legacy = render({})
     assert.match(legacy, /Which folder\? → Planner folder/)
+    assert.match(legacy, /Keep the format\? → Yes\./)
     assert.ok(!legacy.includes(proposal))
   }
 })

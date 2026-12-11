@@ -61,9 +61,19 @@ export function openQuestionRecords(state) {
 // quando a resposta coincide com a discussão registrada com ele; uma resposta escrita só pelo planejador continua
 // pendente, como proposta, inclusive em replanejamento com a execução pausada. Planos gravados antes dessa regra
 // não têm a marca e conservam a resposta registrada, para que execuções existentes não travem após a atualização.
+// Por tarefa, os índices das perguntas para o usuário agora cuja resposta é proposta do planejador ainda aguardando o
+// usuário; o painel recebe essa lista pronta e não recalcula a origem da resposta.
+export function pendingUserAnswers(state) {
+  return Object.fromEntries(Object.entries(state.tasks).flatMap(([id, task]) => {
+    const pending = (task.taskPlan?.openQuestions ?? []).flatMap((question, index) =>
+      (question.blocking || question.decideBy === 'user-now') && awaitsUserAnswer(state, task, question) ? [index] : [])
+    return pending.length ? [[id, pending]] : []
+  }))
+}
+
 export function awaitsUserAnswer(state, task, question) {
   return task.taskPlan.userNowAnswerRule === USER_VERIFIED_ANSWERS && Boolean(question.answer) &&
-    questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery) === 'unverified'
+    questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery, state.questionResolutions) === 'unverified'
 }
 
 export function questionResolutionMap(state) {
