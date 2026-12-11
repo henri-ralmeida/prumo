@@ -4292,6 +4292,41 @@ test('discovery, planner identity and task plan render as escaped text, includin
     'Planejador', 'Plano registrado da tarefa', 'Pesquisa', 'Decisões', 'Passos de execução', 'Verificação', 'Perguntas', 'verificação 1', 'não bloqueante']) assert.ok(body.includes(text), text)
 })
 
+test('dashboard mostra resposta do planejador sem origem verificada como proposta pendente e depois a resposta do usuário', () => {
+  // Em plano com a regra de resposta verificada, a resposta escrita só pelo planejador não aparece como resposta: fica
+  // como proposta aguardando o usuário; depois de answer-question, vale a resposta confirmada pelo usuário.
+  const ref = 'T:plan:aaaaaaaaaaaa', verifiedRef = 'T:plan:bbbbbbbbbbbb'
+  const openQuestions = [
+    { question: 'Which folder?', answer: 'Planner folder', blocking: false, decideBy: 'user-now', questionRef: ref },
+    { question: 'Keep the format?', answer: 'Yes.', blocking: false, decideBy: 'user-now', questionRef: verifiedRef },
+  ]
+  for (const [lang, proposal, confirmed] of [
+    ['en', 'planner proposal awaiting the user: Planner folder', 'confirmed by the user'],
+    ['pt-BR', 'proposta do planejador, aguardando o usuário: Planner folder', 'confirmada pelo usuário'],
+  ]) {
+    const render = (fields, resolutions = []) => {
+      const ui = dashboard(lang)
+      ui.render({ run: 'user-now-proposal', plan: {}, questionResolutions: resolutions, derived: { T: { effective: 'ready' } },
+        tasks: { T: task('T', 'pending', { discovery: { ...discovery, decisions: [{ question: 'Keep the format?', answer: 'Yes.' }] },
+          taskPlan: { ...plan, openQuestions, ...fields } }) } })
+      ui.run("POP_EXPANDED = true; fillPop('T')")
+      return ui.nodes.get('#popBody').innerHTML
+    }
+    const pending = render({ userNowAnswerRule: 'user-verified' })
+    assert.ok(pending.includes(proposal), pending)
+    assert.doesNotMatch(pending, /Which folder\? → Planner folder/)
+    assert.match(pending, /Keep the format\? → Yes\./)
+    const answered = render({ userNowAnswerRule: 'user-verified' }, [{ questionRef: ref, answer: 'User folder', confirmedByUser: true }])
+    assert.match(answered, /Which folder\? → User folder/)
+    assert.ok(answered.includes(`(${confirmed})`), answered)
+    assert.ok(!answered.includes(proposal))
+    // Plano gravado antes da regra (sem a marca): a resposta registrada continua exibida como antes.
+    const legacy = render({})
+    assert.match(legacy, /Which folder\? → Planner folder/)
+    assert.ok(!legacy.includes(proposal))
+  }
+})
+
 test('dashboard keeps a future open-question reference and its later decision visible', () => {
   const reference = 'T:plan:012345abcdef'
   for (const [lang, deadline, resolved] of [

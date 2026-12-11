@@ -862,3 +862,38 @@ test('new block and unblock validation errors are translated to pt-BR', t => {
   f.ok('block', 'A', '--reason', 'Escolha necessária', '--question', 'Qual política?')
   f.rejects(/unblock exige --answer/, 'unblock', 'A')
 })
+
+for (const lang of ['en', 'pt-BR']) test(`decisão de planejamento de outra tarefa não resolve pergunta para o usuário agora em ${lang}`, t => {
+  // Uma pergunta para o usuário agora só se resolve com a resposta dele (answer-question ou discussão); o plano de
+  // outra tarefa não pode respondê-la por resolvesQuestion. Planos gravados antes da regra conservam o caminho antigo.
+  const f = fixture(t, { run: `user-now-resolution-${lang}`, lang })
+  f.planTask('A', { openQuestions: [{ question: 'Which retention period applies?', blocking: false, decideBy: 'user-now' }] })
+  const ref = f.state().tasks.A.taskPlan.openQuestions[0].questionRef
+  const refusal = f.rejects(new RegExp(ref), 'start', 'A', '--agent', 'executor-A')
+  assert.doesNotMatch(refusal.stdout + refusal.stderr, /planning decisions|decisões da discussão ou do planejamento/)
+  assert.match(refusal.stdout + refusal.stderr, lang === 'en' ? /answer-question <ref>/ : /registre a resposta literal com answer-question <ref>/)
+  f.discuss('B')
+  f.ok('plan-task', 'B', '--agent', 'planner-B')
+  const path = join(f.root, 'B-resolution-plan.json')
+  writeFileSync(path, JSON.stringify(f.basePlan('B', { decisions: [{ question: 'Which retention period applies?', answer: '30 days', resolvesQuestion: ref }] })))
+  const before = f.stateBytes()
+  const rejected = f.rejects(lang === 'en' ? /is for the user now; a planning decision cannot resolve it/ : /é para o usuário agora; uma decisão do planejamento não pode resolvê-la/,
+    'finish-planning', 'B', '--plan', path)
+  assert.match(rejected.stdout + rejected.stderr, new RegExp(`answer-question ${ref}`))
+  assert.deepEqual(f.stateBytes(), before)
+  f.rejects(new RegExp(ref), 'start', 'A', '--agent', 'executor-A')
+  // Contraprova legada: sem a marca no plano de A, a decisão do planejamento continua resolvendo como antes.
+  const legacy = f.state(); delete legacy.tasks.A.taskPlan.userNowAnswerRule; f.saveState(legacy)
+  f.ok('finish-planning', 'B', '--plan', path)
+  assert.equal(f.state().questionResolutions.at(-1).questionRef, ref)
+  f.ok('start', 'A', '--agent', 'executor-A')
+})
+
+test('answer-question resolve a pergunta para o usuário agora que o planejamento não pode resolver', t => {
+  const f = fixture(t, { run: 'user-now-answer' })
+  f.planTask('A', { openQuestions: [{ question: 'Which retention period applies?', blocking: false, decideBy: 'user-now' }] })
+  const ref = f.state().tasks.A.taskPlan.openQuestions[0].questionRef
+  f.ok('answer-question', ref, '--answer', '30 days', '--confirmed-by-user')
+  assert.equal(f.state().questionResolutions.at(-1).confirmedByUser, true)
+  f.ok('start', 'A', '--agent', 'executor-A')
+})

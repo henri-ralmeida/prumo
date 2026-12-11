@@ -1556,8 +1556,9 @@ function validateQuestionDeadlines(state, taskId, openQuestions) {
   }
 }
 
-function validateQuestionResolutions(state, decisions) {
-  const known = new Set(openQuestionRecords(state).map(item => item.ref))
+function validateQuestionResolutions(state, decisions, { planning = false } = {}) {
+  const records = openQuestionRecords(state)
+  const known = new Set(records.map(item => item.ref))
   const requested = decisions.filter(item => item?.resolvesQuestion).map(item => item.resolvesQuestion)
   if (new Set(requested).size !== requested.length)
     die(tr('decisions cannot resolve the same open question more than once'))
@@ -1566,6 +1567,13 @@ function validateQuestionResolutions(state, decisions) {
   const resolved = questionResolutionMap(state)
   for (const ref of requested) if (resolved.has(ref))
     die(tr('open question {0} was already resolved', ref))
+  // Em planos com a regra de resposta verificada, uma pergunta para o usuário agora só se resolve com a resposta
+  // dele: um planejador não pode respondê-la por decisions[].resolvesQuestion de outro plano.
+  if (planning) for (const ref of requested) {
+    const item = records.find(record => record.ref === ref)
+    if (item.decideBy === 'user-now' && state.tasks[item.sourceTask].taskPlan.userNowAnswerRule === USER_VERIFIED_ANSWERS)
+      die(tr('open question {0} is for the user now; a planning decision cannot resolve it. Ask the user and record the literal answer with answer-question {0} --answer "..." --confirmed-by-user', ref))
+  }
   return requested
 }
 
@@ -1664,9 +1672,13 @@ function printMissingExecutionSteps(task) {
 
 function assertNoOverdueQuestions(state, task) {
   const questions = overdueQuestions(state, task.id, task.phase)
-  if (questions.length)
+  const others = questions.filter(item => item.decideBy !== 'user-now')
+  if (others.length)
     die(tr('{0} has unresolved questions due before it starts: {1}; resolve them in discussion or planning decisions',
-      task.id, questions.map(item => item.ref).join(', ')) + userNowAnswerHint(questions))
+      task.id, others.map(item => item.ref).join(', ')) + userNowAnswerHint(questions))
+  if (questions.length)
+    die(tr('{0} has unresolved questions due before it starts: {1}', task.id, questions.map(item => item.ref).join(', ')) +
+      userNowAnswerHint(questions))
 }
 
 // Uma pergunta para o usuário agora só se resolve com a resposta dele; a recusa aponta o comando que a registra.
@@ -3903,7 +3915,7 @@ const commands = {
         }
         assertPhaseTaskPlan(state, task, plan, binding, round.requiredInputs?.[task.id] ?? [])
         validateQuestionDeadlines(state, task.id, plan.openQuestions)
-        const questionRefs = validateQuestionResolutions(state, plan.decisions)
+        const questionRefs = validateQuestionResolutions(state, plan.decisions, { planning: true })
         for (const ref of questionRefs) {
           if (plannedQuestionRefs.has(ref))
             throw new Error(tr('phase planning cannot resolve the same open question more than once'))
@@ -4318,7 +4330,7 @@ const commands = {
       assertTaskPlan(t, plan)
       validateQuestionDeadlines(state, id, plan.openQuestions)
     } catch (error) { die(planningArtifactError(filename, error)) }
-    const questionRefs = validateQuestionResolutions(state, plan.decisions)
+    const questionRefs = validateQuestionResolutions(state, plan.decisions, { planning: true })
     warnTaskPlan(t, plan, state)
     const artifact = Object.fromEntries(['summary', 'research', 'decisions', 'steps', 'verification', 'openQuestions', 'writes', 'externalDeliverables'].map(field => [field, plan[field]]))
     artifact.openQuestions = annotatePlanQuestions(t, artifact.openQuestions, round.startedAt)
