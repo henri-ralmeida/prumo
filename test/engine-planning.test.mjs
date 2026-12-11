@@ -2436,13 +2436,13 @@ for (const lang of ['en', 'pt-BR']) test(`invalidation effects tell active phase
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Running' }, { id: 'B', phase: 'F1', title: 'Under review' },
     { id: 'C', phase: 'F1', title: 'Planned, not started' }], { lang })
   const text = lang === 'en' ? {
-    phase: /phase F1 needs a new discussion; next: pause-replanning A --reason <reason>; then pause-replanning B --reason <reason>; then begin-phase-discussion F1/,
+    phase: /phase F1 needs a new discussion; next: once A, B are paused as their lines above say; then begin-phase-discussion F1/,
     active: (id, state) => new RegExp(`${id} keeps state ${state}; it plans on its own, not in phase F1; next: pause-replanning ${id} --reason <reason>; then begin-discussion ${id}`),
     pending: /C keeps state pending; needs a new discussion of phase F1 before planning/,
     added: /D is added in state pending; needs a discussion of phase F1 before planning/,
     wrong: /[AB] keeps state (?:running|reviewing); needs a new discussion of phase F1|D keeps state/,
   } : {
-    phase: /a fase F1 precisa de nova discussão; próximos passos: pause-replanning A --reason <motivo>; depois pause-replanning B --reason <motivo>; depois begin-phase-discussion F1/,
+    phase: /a fase F1 precisa de nova discussão; próximos passos: quando A, B estiverem pausadas conforme as linhas acima; depois begin-phase-discussion F1/,
     active: (id, state) => new RegExp(`${id} mantém o estado ${state}; ela planeja individualmente, fora da fase F1; próximos passos: pause-replanning ${id} --reason <motivo>; depois begin-discussion ${id}`),
     pending: /C mantém o estado pending; precisa de nova discussão da fase F1 antes do planejamento/,
     added: /D é incluída no estado pending; precisa de discussão da fase F1 antes do planejamento/,
@@ -2715,11 +2715,13 @@ const effectText = lang => lang === 'en'
   ? { own: (id, state, phase) => `${id} keeps state ${state}; it plans on its own, not in phase ${phase}; next: `, then: '; then ',
     authorize: id => `the user authorizes ${id} again with authorize --scope tasks:${id} --confirmed-by-user`,
     pause: id => `pause-replanning ${id} --reason <reason>`, phase: phase => `phase ${phase} needs a new discussion; next: `,
+    paused: list => `once ${list} are paused as their lines above say`, resume: 'sync-plan effect: run resume-run once before the steps below',
     blockers: (phase, list) => `wait until the dependencies of phase ${phase} in ${list} are done or skipped`,
     cap: (command, cap) => `${command} only if the user decides on another attempt beyond the cap of ${cap}` }
   : { own: (id, state, phase) => `${id} mantém o estado ${state}; ela planeja individualmente, fora da fase ${phase}; próximos passos: `, then: '; depois ',
     authorize: id => `o usuário autoriza ${id} de novo com authorize --scope tasks:${id} --confirmed-by-user`,
     pause: id => `pause-replanning ${id} --reason <motivo>`, phase: phase => `a fase ${phase} precisa de nova discussão; próximos passos: `,
+    paused: list => `quando ${list} estiverem pausadas conforme as linhas acima`, resume: 'efeito do sync-plan: rode resume-run uma vez antes dos passos abaixo',
     blockers: (phase, list) => `aguarde até que as dependências da fase ${phase} em ${list} estejam concluídas ou puladas`,
     cap: (command, cap) => `${command}, somente se o usuário decidir por mais uma tentativa além do limite de ${cap}` }
 const effectLine = (prefix, text, steps) => prefix + steps.join(text.then)
@@ -2771,7 +2773,7 @@ for (const lang of ['en', 'pt-BR']) test(`the phase line names the phases a rema
   f.plan.tasks.find(task => task.id === 'D').deps = ['A']
   writeFileSync(f.planPath, JSON.stringify(f.plan))
   // The engine keeps the approved phase order, so the phase discussion also waits for the dependency in F1.
-  const line = effectLine(text.phase('F2'), text, [text.pause('C'), text.blockers('F2', 'F1'), 'begin-phase-discussion F2'])
+  const line = effectLine(text.phase('F2'), text, [text.paused('C'), text.blockers('F2', 'F1'), 'begin-phase-discussion F2'])
   for (const output of invalidationOutputs(f)) assert.ok(output.includes(line), output)
   f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
   f.ok('pause-replanning', 'C', '--reason', 'The contract changed')
@@ -2876,23 +2878,70 @@ for (const lang of ['en', 'pt-BR']) test(`a block with a question is told to unb
   f.ok('begin-discussion', 'A')
 })
 
-for (const lang of ['en', 'pt-BR']) test(`a paused run is told to resume before the guided commands (${lang})`, t => {
-  const f = failedIndividualFixture(t, lang)
+for (const lang of ['en', 'pt-BR']) test(`a paused run is told to resume once before the guided commands (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Running' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
   const text = effectText(lang)
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('start', 'A', '--agent', 'executor')
   f.ok('pause-run', '--reason', 'Waiting for the release window')
-  const line = effectLine(text.own('A', 'failed', 'F1'), text, ['resume-run', text.authorize('A'), 'retry A --confirmed-by-user', 'begin-discussion A'])
-  const phaseLine = effectLine(text.phase('F1'), text, ['resume-run', 'begin-phase-discussion F1'])
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // resume-run applies to every line, so it is printed once before them; the phase line follows the task lines
+  // and does not repeat the pause each task line already names.
+  const taskLine = effectLine(text.own('A', 'running', 'F1'), text, [text.pause('A'), 'begin-discussion A'])
+  const phaseLine = effectLine(text.phase('F1'), text, [text.paused('A'), 'begin-phase-discussion F1'])
   for (const output of invalidationOutputs(f)) {
-    assert.ok(output.includes(line), output)
-    assert.ok(output.includes(phaseLine), output)
+    const effects = output.split(/\r?\n/).filter(line => /sync-plan effect|efeito do sync-plan/.test(line)).join('\n')
+    assert.equal(effects.split('resume-run').length - 1, 1, effects)
+    assert.ok(effects.indexOf(text.resume) < effects.indexOf(taskLine) && effects.indexOf(taskLine) < effects.indexOf(phaseLine), effects)
+    assert.equal(effects.split('pause-replanning A').length - 1, 1, effects)
   }
   f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
   f.rejects(/Run is paused/, 'begin-phase-discussion', 'F1')
+  // Following every line in order is accepted.
   f.ok('resume-run')
-  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
-  f.ok('retry', 'A', '--confirmed-by-user')
+  f.ok('pause-replanning', 'A', '--reason', 'The contract changed')
   f.ok('begin-discussion', 'A')
   f.ok('begin-phase-discussion', 'F1')
+  assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['B'])
+})
+
+for (const lang of ['en', 'pt-BR']) test(`a task blocked while planning on its own waits for its dependencies before unblock (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Planned on its own' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
+  const text = effectText(lang)
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('start', 'A', '--agent', 'executor')
+  f.ok('pause-replanning', 'A', '--reason', 'The contract needs a revised plan')
+  f.ok('begin-discussion', 'A')
+  const round = f.state().tasks.A.discussionAttempts.at(-1)
+  const context = JSON.parse(readFileSync(f.discovery('F1'), 'utf8'))
+  Object.assign(context, { roundId: round.roundId, nonce: round.nonce, executionBoundary: { deferredToExecutor: ['A'], prematureTaskWork: [] } })
+  context.questions[0].roundId = round.roundId
+  if (round.confirmsContract) context.questions[0].confirmsContract = round.confirmsContract
+  else delete context.questions[0].confirmsContract
+  const contextPath = join(f.root, 'discovery-A.json')
+  writeFileSync(contextPath, JSON.stringify(context))
+  f.ok('finish-discussion', 'A', '--context', contextPath)
+  f.ok('plan-task', 'A', '--agent', 'planner')
+  f.ok('block', 'A', '--reason', 'Waiting for the external base')
+  f.plan.description = 'An external base is now part of the contract'
+  f.plan.tasks.find(task => task.id === 'A').deps = ['B']
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // Unblock resumes planning with the original planner, which the engine accepts only once the dependencies are done.
+  const wait = lang === 'en' ? 'wait until B are done or skipped' : 'aguarde até que B estejam concluídas ou puladas'
+  const line = effectLine(text.own('A', 'blocked', 'F1'), text, [wait, 'unblock A', 'begin-discussion A'])
+  for (const output of invalidationOutputs(f)) assert.ok(output.includes(line), output)
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.rejects(/A (?:still waiting on|ainda depende de): B/, 'unblock', 'A')
+  f.ok('skip', 'B', '--reason', 'The delivery is no longer needed')
+  f.ok('unblock', 'A')
+  f.ok('begin-discussion', 'A')
 })
 
 test('adding a task to a planned phase keeps current task plans and sends only the new task to the phase discussion', t => {

@@ -2412,19 +2412,20 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
   const confirm = reauthorize || taskAuthorization(task)?.mode === 'manual' ? ' --confirmed-by-user' : ''
   const authorize = tr('the user authorizes {0} again with authorize --scope tasks:{0} --confirmed-by-user', id)
   const individual = item => state.plan.planningMode === 'phase' && item.phase ? true : item.individualPlanning
-  // Com a execução pausada, o motor recusa unblock, retry e begin-* até a retomada explícita.
-  if (runPaused(state)) steps.push('resume-run')
   let current = task
   if (current.state === 'blocked' && isExternalBlock(current)) {
     const { previous, needsReplanning, target } = unblockTarget(state, current)
     if (!['pending', 'discussing', 'planning', 'running', 'reviewing', 'failed'].includes(previous)) return { own: Boolean(current.individualPlanning), steps, accepted: false }
     const dispatch = ['running', 'reviewing'].includes(target)
-    if (dispatch) {
-      // Retomar a execução exige as mesmas entradas do início; um recibo diferente é decisão do usuário.
-      const inputs = executionInputsProblem(state, current)
-      if (inputs?.waiting) steps.push(tr('wait until {0} are done or skipped', inputs.waiting.map(displayIdentifier).join(', ')))
-      else if (inputs) return { own: Boolean(current.individualPlanning), steps, accepted: false }
-      if (reauthorize) steps.push(authorize)
+    if (dispatch || target === 'planning') {
+      // Retomar trabalho ativo ocupa o agente original: as mesmas condições de unblock definem a espera ou a recusa.
+      const inputs = dispatch ? executionInputsProblem(state, current) : null
+      const available = inputs ? null : availabilityProblem(state, current, target, target === 'planning' ? current.planner : current.agent)
+      const problem = inputs ?? available
+      if (problem?.waiting) steps.push(tr('wait until {0} are done or skipped', problem.waiting.map(displayIdentifier).join(', ')))
+      else if (problem?.kind === 'slot') steps.push(tr('wait until an agent slot is available ({0})', problem.message))
+      else if (problem) return { own: Boolean(current.individualPlanning), steps, accepted: false }
+      if (dispatch && reauthorize) steps.push(authorize)
     }
     // Um bloqueio com pergunta só termina com a resposta do usuário.
     steps.push(current.blockQuestion ? tr('unblock {0} --answer <answer from the user>', id) + (dispatch ? confirm : '') : `unblock ${id}${dispatch ? confirm : ''}`)
@@ -2449,7 +2450,8 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
     current = { ...current, state: 'pending' }
   }
   const waiting = openDependencies(state, current)
-  if (waiting.length) steps.push(tr('wait until {0} are done or skipped', waiting.map(displayIdentifier).join(', ')))
+  const wait = waiting.length && tr('wait until {0} are done or skipped', waiting.map(displayIdentifier).join(', '))
+  if (wait && !steps.includes(wait)) steps.push(wait)
   const readiness = discussionReadiness(state, current)
   if (!current.discussionRequired || !readiness.accepted || readiness.openCurrentRound) return { own: true, steps, accepted: false }
   steps.push(`begin-discussion ${id}`)
@@ -2461,6 +2463,8 @@ const joinSteps = steps => steps.reduce((left, right) => tr('{0}; then {1}', lef
 // Invalidar a discussão concluída de uma fase não reabre trabalho concluído nem muda estados persistidos;
 // a pessoa precisa ver, por tarefa, o que fica intacto e o que volta a exigir discussão antes de confirmar.
 function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAuthorization = false) {
+  // Com a execução pausada, o motor recusa unblock, retry e begin-* até a retomada explícita, que vale para todas as linhas.
+  if (phaseIds.length && runPaused(state)) log('[prumo] ' + tr('sync-plan effect: run resume-run once before the steps below'))
   for (const phaseId of phaseIds) {
     const phase = displayIdentifier(phaseId)
     // O motor recusa a discussão da fase enquanto uma tarefa alvo estiver em execução ou revisão; pausadas, elas
@@ -2470,11 +2474,14 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
       { ...task, state: 'blocked', blockKind: 'replan', stateBeforeBlock: task.state, individualPlanning: true }])) } }
     const remaining = phaseDiscussionTargets(paused, phaseId, { targetsFallback: true })
     const blockers = phasePlanningBlockers(paused, phaseId)
-    if (remaining.length && (active.length || blockers.length || runPaused(state)))
-      log('[prumo] ' + tr('sync-plan effect: phase {0} needs a new discussion; next: {1}', phase, joinSteps([
-        ...(runPaused(state) ? ['resume-run'] : []),
-        ...active.map(task => tr('pause-replanning {0} --reason <reason>', displayIdentifier(task.id))),
+    // begin-phase-discussion também recusa com todas as vagas de agentes ocupadas; isso só espera uma vaga.
+    const occ = occupancy(paused), full = occ.busy.length >= occ.cap
+    // A linha da fase vem depois das linhas das tarefas: a pausa de cada tarefa ativa já está na linha dela e não se repete.
+    const phaseLine = remaining.length && (active.length || blockers.length || full) &&
+      ('[prumo] ' + tr('sync-plan effect: phase {0} needs a new discussion; next: {1}', phase, joinSteps([
+        ...(active.length ? [tr('once {0} are paused as their lines above say', active.map(task => displayIdentifier(task.id)).join(', '))] : []),
         ...(blockers.length ? [tr('wait until the dependencies of phase {0} in {1} are done or skipped', phase, blockers.map(displayIdentifier).join(', '))] : []),
+        ...(full ? [tr('wait until an agent slot is available ({0})', `${occ.busy.length} agents busy (cap ${occ.cap})`)] : []),
         `begin-phase-discussion ${phase}`])))
     for (const task of Object.values(state.tasks).filter(item => item.phase === phaseId)) {
       const id = displayIdentifier(task.id)
@@ -2501,6 +2508,7 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
           log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; needs a new discussion of phase {2} before planning', id, task.state, phase))
       }
     }
+    if (phaseLine) log(phaseLine)
   }
 }
 
@@ -2879,27 +2887,35 @@ function agentBusy(state, agent) {
 }
 
 // Iniciar e retomar adquirem uma vaga; uma tarefa pausada não possui mais uma.
-function assertAvailable(state, task, role, agent) {
-  if (typeof agent !== 'string' || !agent.trim()) die('active work needs a recorded agent')
+// Condições para ocupar um agente: kind diz se a recusa espera dependências (waiting), uma vaga ou o
+// agente livres (slot) ou uma decisão (decision).
+function availabilityProblem(state, task, role, agent) {
+  if (typeof agent !== 'string' || !agent.trim()) return { kind: 'decision', message: 'active work needs a recorded agent' }
   const blockedBy = task.deps.filter((id) => !['done', 'skipped'].includes(state.tasks[id]?.state))
-  if (blockedBy.length) die(task.id + ' still waiting on: ' + blockedBy.join(', '))
+  if (blockedBy.length) return { kind: 'waiting', waiting: blockedBy, message: task.id + ' still waiting on: ' + blockedBy.join(', ') }
   const occ = occupancy(state)
   if (role === 'running' && state.plan.scopePolicy === 'explicit') {
-    if (!task.writeScope || task.writeScope === 'unknown') die('Write scope must be resolved before execution')
+    if (!task.writeScope || task.writeScope === 'unknown') return { kind: 'decision', message: 'Write scope must be resolved before execution' }
     for (const other of occ.busy.filter(other => other.id !== task.id && other.touches)) {
       const conflict = scopeConflicts(task, other, state.plan.cwd)
-      if (conflict.paths.length || conflict.resources.length) die(`Execution scope conflicts with ${other.id}: ${[...conflict.paths, ...conflict.resources].join(', ')}`)
+      if (conflict.paths.length || conflict.resources.length) return { kind: 'slot', message: `Execution scope conflicts with ${other.id}: ${[...conflict.paths, ...conflict.resources].join(', ')}` }
     }
   }
   if (role === 'running' && occ.executors.length >= occ.maxExec)
-    die(occ.executors.length + ' executors already running (max ' + occ.maxExec + ')')
+    return { kind: 'slot', message: occ.executors.length + ' executors already running (max ' + occ.maxExec + ')' }
   // A revisão substitui o executor na vaga atual, mesmo após reduzir o limite.
   const reviewHandoff = role === 'reviewing' && task.state === 'running'
   if (occ.busy.filter(t => t.id !== task.id).length >= occ.cap && !reviewHandoff)
-    die(occ.busy.length + ' agents busy (cap ' + occ.cap + ')')
+    return { kind: 'slot', message: occ.busy.length + ' agents busy (cap ' + occ.cap + ')' }
   const busy = agentBusy(state, agent)
   if (busy && busy.id !== task.id)
-    die('agent "' + agent + '" is already on ' + busy.id + ' — one agent per task')
+    return { kind: 'slot', message: 'agent "' + agent + '" is already on ' + busy.id + ' — one agent per task' }
+  return null
+}
+
+function assertAvailable(state, task, role, agent) {
+  const problem = availabilityProblem(state, task, role, agent)
+  if (problem) die(problem.message)
 }
 
 function progress(state) {
