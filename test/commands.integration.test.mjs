@@ -401,8 +401,8 @@ fs.writeFileSync = (path, ...args) => {
 };`, ['init', '--plan', f.planPath, '--run', 'second'], lang)
   assert.equal(failed.status, 1, failed.stderr)
   const guidance = lang === 'en'
-    ? 'Insufficient disk space while selecting run second as CURRENT; the run was created but is not selected. Free space, then run init again with --run second --force, or pass --run second to each command.'
-    : 'Espaço em disco insuficiente ao selecionar a execução second como CURRENT; a execução foi criada, mas não está selecionada. Libere espaço e rode init novamente com --run second --force, ou passe --run second em cada comando.'
+    ? 'Insufficient disk space while selecting run second as CURRENT; the run was created but is not selected. Free space and pass --run second to each command. Run init again with --run second --force only if the run has not been used yet, because it overwrites the run progress.'
+    : 'Espaço em disco insuficiente ao selecionar a execução second como CURRENT; a execução foi criada, mas não está selecionada. Libere espaço e passe --run second em cada comando. Rode init novamente com --run second --force só se a execução ainda não tiver sido usada, porque isso sobrescreve o progresso dela.'
   assert.ok(failed.stderr.includes(guidance), failed.stderr)
   assert.doesNotMatch(failed.stderr, /\n\s+at |Node\.js v/)
   assert.equal(readFileSync(current, 'utf8'), 'example')
@@ -420,6 +420,75 @@ fs.writeFileSync = (path, ...args) => {
   assert.ok(third.stderr.includes(JSON.stringify(join(f.graphDir, 'third', 'events.ndjson'))), third.stderr)
   assert.match(third.stderr, lang === 'en' ? /Insufficient disk space while writing/ : /Espaço em disco insuficiente ao gravar/)
   assert.ok(existsSync(secondEvents))
+})
+
+for (const lang of ['en', 'pt-BR']) test(`init sem espaço para o evento de criação orienta seguir pelo status em ${lang}`, t => {
+  // A execução já foi criada e selecionada; repetir init falharia porque ela existe. A orientação manda seguir pelo
+  // status, e seguida ao pé da letra funciona.
+  const f = fixture(t)
+  const events = join(f.graphDir, 'example', 'events.ndjson')
+  const failed = withPreload(f, 'run-init.mjs', `const writeSync = fs.writeSync;
+fs.writeSync = (fd, data, ...args) => {
+  if (String(data).includes('"type":"run_init"')) throw full();
+  return writeSync(fd, data, ...args);
+};`, ['init', '--plan', f.planPath, '--run', 'example'], lang)
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.ok(failed.stderr.includes(lang === 'en'
+    ? `Insufficient disk space; run example was created and selected as CURRENT, but its creation event was not recorded in ${JSON.stringify(events)}. Free space and continue with status; do not run init again, because the run already exists.`
+    : `Espaço em disco insuficiente; a execução example foi criada e selecionada como CURRENT, mas o evento de criação não foi registrado em ${JSON.stringify(events)}. Libere espaço e continue pelo status; não rode init novamente, porque a execução já existe.`), failed.stderr)
+  assert.doesNotMatch(failed.stderr, /\n\s+at |Node\.js v/)
+  f.ok('status')
+  assert.match(f.command('init', '--plan', f.planPath, '--run', 'example').output, /already exists/)
+  f.ok('note', 'T1', '--text', 'Registro após liberar espaço')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`falha ao fechar o log de eventos mantém o aviso traduzido e não troca o erro da escrita em ${lang}`, t => {
+  const f = fixture(t); f.init()
+  const events = join(dirname(f.statePath), 'events.ndjson')
+  const closing = (code, writeFails) => `const open = fs.openSync, close = fs.closeSync, writeSync = fs.writeSync; let target;
+fs.openSync = (path, flags, ...args) => { const fd = open(path, flags, ...args); if (String(path) === ${JSON.stringify(events)} && typeof flags === 'number') target = fd; return fd; };
+fs.closeSync = fd => { close(fd); if (fd === target) { target = undefined; throw Object.assign(new Error('${code}: close failed'), { code: '${code}' }); } };
+fs.writeSync = (fd, data, ...args) => {
+  if (${writeFails} && String(data).includes('"type":"task_note"')) throw full();
+  return writeSync(fd, data, ...args);
+};`
+  const kept = lang === 'en' ? `the event log was kept without a partial entry: ${JSON.stringify(events)}` : `o log de eventos foi mantido sem registro parcial: ${JSON.stringify(events)}`
+  // Só o fechamento falha por falta de espaço: mesma marca e mesmo aviso traduzido.
+  const closeOnly = withPreload(f, 'close-only.mjs', closing('ENOSPC', false), ['note', 'T1', '--text', 'Resultado registrado'], lang)
+  assert.equal(closeOnly.status, 1, closeOnly.stderr)
+  assert.ok(closeOnly.stderr.includes(JSON.stringify(events)), closeOnly.stderr)
+  assert.match(closeOnly.stderr, lang === 'en' ? /Insufficient disk space; the event was not recorded/ : /Espaço em disco insuficiente; o evento não foi registrado/)
+  assert.doesNotMatch(closeOnly.stderr, /\n\s+at |Node\.js v/)
+  // A escrita falha por falta de espaço e o fechamento falha com outro erro: vale o erro marcado da escrita.
+  const both = withPreload(f, 'write-and-close.mjs', closing('EIO', true), ['note', 'T1', '--text', 'Resultado registrado'], lang)
+  assert.equal(both.status, 1, both.stderr)
+  assert.ok(both.stderr.includes(kept), both.stderr)
+  assert.doesNotMatch(both.stderr, /EIO|\n\s+at |Node\.js v/)
+  assert.ok(readFileSync(events, 'utf8').trim().split('\n').every(line => JSON.parse(line)))
+})
+
+for (const lang of ['en', 'pt-BR']) test(`cota de disco esgotada recebe o mesmo aviso de falta de espaço em ${lang}`, t => {
+  // EDQUOT (cota esgotada) tem para a pessoa o mesmo efeito de disco cheio: aviso traduzido com o caminho, sem stack.
+  const f = fixture(t); f.init()
+  const owner = join(dirname(f.statePath), '.lock', 'owner.json')
+  const quota = withPreload(f, 'quota-owner.mjs', `const write = fs.writeFileSync;
+fs.writeFileSync = (path, ...args) => {
+  if (String(path).endsWith('owner.json')) throw Object.assign(new Error('EDQUOT: disk quota exceeded'), { code: 'EDQUOT' });
+  return write(path, ...args);
+};`, ['note', 'T1', '--text', 'Resultado registrado'], lang)
+  assert.equal(quota.status, 1, quota.stderr)
+  assert.ok(quota.stderr.includes(lang === 'en' ? `Insufficient disk space while writing ${JSON.stringify(owner)}` : `Espaço em disco insuficiente ao gravar ${JSON.stringify(owner)}`), quota.stderr)
+  const before = f.snapshot()
+  const state = withPreload(f, 'quota-state.mjs', `const write = fs.writeFileSync;
+fs.writeFileSync = (path, ...args) => {
+  if (String(path).startsWith(${JSON.stringify(f.statePath)} + '.') && String(path).endsWith('.tmp')) throw Object.assign(new Error('EDQUOT: disk quota exceeded'), { code: 'EDQUOT' });
+  return write(path, ...args);
+};`, ['note', 'T1', '--text', 'Resultado registrado'], lang)
+  assert.equal(state.status, 1, state.stderr)
+  assert.ok(state.stderr.includes(JSON.stringify(f.statePath)), state.stderr)
+  assert.match(state.stderr, lang === 'en' ? /Insufficient disk space; the original file was not replaced/ : /Espaço em disco insuficiente/)
+  assert.doesNotMatch(quota.stderr + state.stderr, /EDQUOT|\n\s+at |Node\.js v/)
+  assert.deepEqual(f.snapshot(), before)
 })
 
 for (const lang of ['en', 'pt-BR']) test(`start não anuncia despacho quando a gravação falha em ${lang}`, t => {

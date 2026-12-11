@@ -551,7 +551,7 @@ function readableJson(path) {
 function emit(name, type, task, data = {}) {
   let line = Buffer.from(JSON.stringify({ at: new Date().toISOString(), type, task, ...data }) + '\n')
   const path = eventsPath(name)
-  let fd
+  let fd, failure
   try {
     // Sem O_APPEND: no Windows um descritor só de acréscimo não pode ser truncado de volta ao tamanho anterior.
     fd = openSync(path, constants.O_CREAT | constants.O_RDWR)
@@ -571,8 +571,16 @@ function emit(name, type, task, data = {}) {
     }
   } catch (error) {
     error.prumoEventLog = path
+    failure = error
     throw error
-  } finally { if (fd !== undefined) closeSync(fd) }
+  } finally {
+    // Uma falha ao fechar não substitui a falha já marcada da escrita; sozinha, recebe a mesma marca e o mesmo aviso.
+    if (fd !== undefined) try { closeSync(fd) } catch (error) {
+      if (failure) throw failure
+      error.prumoEventLog = path
+      throw error
+    }
+  }
 }
 
 function eventsPath(name) {
@@ -2790,7 +2798,11 @@ const commands = {
       error.prumoCurrentRun = name
       throw error
     }
-    emit(name, 'run_init', null, { plan: plan.name, tasks: plan.tasks.length })
+    // A execução já foi criada e selecionada; sem espaço para o evento de criação, repetir init falharia.
+    try { emit(name, 'run_init', null, { plan: plan.name, tasks: plan.tasks.length }) } catch (error) {
+      error.prumoInitRun = name
+      throw error
+    }
     log(
       `[prumo] run "${name}" initialised: ${plan.tasks.length} tasks, ` +
         `${state.plan.maxAgents} agents shared by all roles` +
@@ -5518,16 +5530,20 @@ function assertMigrationCommandAllowed(state, command) {
   die('migration is blocked by unsafe in-flight planning; only legacy attempt continuation, read-only commands, sync-plan and note are allowed')
 }
 function atomicWriteFailure(error) {
-  if (error?.code === 'ENOSPC' && error.prumoEventLog)
+  // Cota de disco esgotada (EDQUOT) tem o mesmo efeito de disco cheio para quem usa o Prumo.
+  const full = ['ENOSPC', 'EDQUOT'].includes(error?.code)
+  if (full && error.prumoInitRun)
+    die(tr('Insufficient disk space; run {0} was created and selected as CURRENT, but its creation event was not recorded in {1}. Free space and continue with status; do not run init again, because the run already exists.', error.prumoInitRun, JSON.stringify(error.prumoEventLog)))
+  if (full && error.prumoEventLog)
     die(tr(error.prumoEventLogPartial
       ? 'Insufficient disk space; the event was not recorded and the event log may end with a partial entry: {0}. The state change may already be saved; free space, remove the incomplete last line and check status before retrying.'
       : 'Insufficient disk space; the event was not recorded and the event log was kept without a partial entry: {0}. The state change may already be saved; free space and check status before retrying.', JSON.stringify(error.prumoEventLog)))
-  if (error?.code === 'ENOSPC' && error.prumoCurrentRun)
-    die(tr('Insufficient disk space while selecting run {0} as CURRENT; the run was created but is not selected. Free space, then run init again with --run {0} --force, or pass --run {0} to each command.', error.prumoCurrentRun))
-  if (error?.code === 'ENOSPC' && error.prumoAtomicFile)
+  if (full && error.prumoCurrentRun)
+    die(tr('Insufficient disk space while selecting run {0} as CURRENT; the run was created but is not selected. Free space and pass --run {0} to each command. Run init again with --run {0} --force only if the run has not been used yet, because it overwrites the run progress.', error.prumoCurrentRun))
+  if (full && error.prumoAtomicFile)
     die(tr('Insufficient disk space; the original file was not replaced: {0}. Free space and retry.', JSON.stringify(error.prumoAtomicFile)))
   // Outras gravações (trava, inicialização, cópias de preparação) também param com o aviso traduzido, nunca com o erro cru.
-  if (error?.code === 'ENOSPC' && error.prumoWritePath)
+  if (full && error.prumoWritePath)
     die(tr('Insufficient disk space while writing {0}; the command stopped before finishing. Free space, check status and retry.', JSON.stringify(error.prumoWritePath)))
   throw error
 }

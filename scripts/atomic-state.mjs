@@ -29,7 +29,7 @@ export function writeAtomicState(file, contents, { validateJson = false } = {}) 
     }
   /* c8 ignore next -- O laço sempre retorna ou lança; esta passagem até catch não é executável. */
   } catch (error) {
-    if (error?.code === 'ENOSPC') error.prumoAtomicFile = file
+    if (['ENOSPC', 'EDQUOT'].includes(error?.code)) error.prumoAtomicFile = file
     throw error
   /* c8 ignore next -- O fim do catch é inalcançável após o relançamento; o finally continua testado. */
   } finally {
