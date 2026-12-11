@@ -280,9 +280,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #splitCount { margin-inline-end: auto; }
   /* The panels form a free layout: side by side, stacked or any mix, with draggable dividers and no panel cap. */
   .split-stage { position: relative; min-height: 0; overflow: hidden; background: var(--faint); }
-  #splitPanes, #splitChrome { position: absolute; inset: 0; }
+  #splitPanes, #splitLoads, #splitChrome { position: absolute; inset: 0; }
   #splitPanes iframe { position: absolute; box-sizing: border-box; border: 0; border-inline: 1px solid var(--line); background: var(--bg); }
-  #splitChrome { pointer-events: none; }
+  #splitLoads, #splitChrome { pointer-events: none; }
   #splitChrome > * { pointer-events: auto; }
   .split-layouts { display: inline-flex; gap: 4px; }
   .split-bar { position: absolute; box-sizing: border-box; height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 2px; overflow: hidden;
@@ -1527,7 +1527,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
       </span>
       <button type="button" id="exitSplit" class="lbtn" onclick="document.querySelector('#splitBoard').close()" data-i18n="Exit split screen">Exit split screen</button>
     </div>
-    <div class="split-stage"><div id="splitPanes"></div><div id="splitChrome"></div><div id="splitDrop" class="split-drop" hidden></div></div>
+    <div class="split-stage"><div id="splitPanes"></div><div id="splitLoads"></div><div id="splitChrome"></div><div id="splitDrop" class="split-drop" hidden></div></div>
   </dialog>
   <dialog id="securityBoard" aria-labelledby="securityBoardTitle">
     <div class="security-board-heading"><div><h2 id="securityBoardTitle" data-i18n="Spec Security">Spec Security</h2><p data-i18n="Follow audit attempts and recorded findings. Progress is shown only when registered by the auditor.">Follow audit attempts and recorded findings. Progress is shown only when registered by the auditor.</p></div><button type="button" class="lbtn" onclick="document.querySelector('#securityBoard').close()" data-i18n="Back to tasks">Back to tasks</button></div>
@@ -2833,7 +2833,6 @@ function splitAddPlace() {
   const rect = $('#splitPanes').getBoundingClientRect()
   let best = null
   for (const leaf of splitView.leaves) if (!best || leaf.w * leaf.h >= best.w * best.h - 1e-9) best = leaf
-  if (!best) return ['right']
   return [best.w * rect.width >= best.h * rect.height ? 'right' : 'bottom', best.frame, true]
 }
 
@@ -2901,21 +2900,58 @@ function splitWalk(tree) {
   return { leaves, dividers }
 }
 
+// Redrawing the panel bars keeps the keyboard focus on the same control; when its panel or divider is gone, the
+// same control of the neighbouring panel takes it, so the focus does not fall back to the start of the page.
+function splitFocusedControl() {
+  const active = document.activeElement?.closest('#splitChrome [data-split-move], #splitChrome [data-split-close], #splitChrome [data-split-divider]')
+  if (!active) return null
+  const attr = ['data-split-move', 'data-split-close', 'data-split-divider'].find(name => active.hasAttribute(name)), index = Number(active.getAttribute(attr))
+  const divider = attr === 'data-split-divider', item = (divider ? splitView.dividers : splitView.leaves)[index]
+  return { attr, index, divider, same: other => divider ? other.node === item.node && other.index === item.index : other.frame === item.frame }
+}
+
+function splitRestoreFocus(control) {
+  if (!control) return
+  const list = control.divider ? splitView.dividers : splitView.leaves, found = list.findIndex(control.same)
+  const index = found >= 0 ? found : Math.min(control.index, list.length - 1)
+  if (index >= 0) $('#splitChrome').querySelector(`[${control.attr}="${index}"]`).focus()
+}
+
+// Until its first refresh each panel shows a loading state instead of an empty or half-drawn monitor. Its status
+// region stays the same node while the panel keeps loading, so screen readers announce it once.
+const splitLoads = new Map()
+function splitPaintLoading(leaves) {
+  const waiting = new Map(leaves.filter(leaf => !leaf.frame.dataset.ready).map(leaf => [leaf.frame, leaf]))
+  for (const [frame, node] of splitLoads) if (!waiting.has(frame)) { node.remove(); splitLoads.delete(frame) }
+  for (const [frame, leaf] of waiting) {
+    let node = splitLoads.get(frame)
+    if (!node) {
+      node = document.createElement('div')
+      node.className = 'split-loading'
+      node.setAttribute('role', 'status')
+      $('#splitLoads').append(node)
+      splitLoads.set(frame, node)
+    }
+    const text = tr('Loading run')
+    if (node.textContent !== text) node.textContent = text
+    Object.assign(node.style, { left: splitPct(leaf.x), top: `calc(${splitPct(leaf.y)} + ${SPLIT_BAR}px)`, width: splitPct(leaf.w), height: `calc(${splitPct(leaf.h)} - ${SPLIT_BAR}px)` })
+  }
+}
+
 function splitLayout() {
+  const focused = splitFocusedControl()
   splitView = splitWalk(splitTree)
   const { leaves, dividers } = splitView
   for (const leaf of leaves) {
     Object.assign(leaf.frame.style, { left: splitPct(leaf.x), top: `calc(${splitPct(leaf.y)} + ${SPLIT_BAR}px)`, width: splitPct(leaf.w), height: `calc(${splitPct(leaf.h)} - ${SPLIT_BAR}px)` })
   }
+  splitPaintLoading(leaves)
   $('#splitChrome').innerHTML = leaves.map((leaf, i) => {
     const number = leaf.frame.dataset.pane, move = esc(splitMoveLabel(number)), close = esc(tr('Close panel {0}', number))
-    // Until its first refresh the panel shows a loading state instead of an empty or half-drawn monitor.
-    const loading = leaf.frame.dataset.ready ? '' : `<div class="split-loading" role="status" style="left:${splitPct(leaf.x)};top:calc(${splitPct(leaf.y)} + ${SPLIT_BAR}px);` +
-      `width:${splitPct(leaf.w)};height:calc(${splitPct(leaf.h)} - ${SPLIT_BAR}px)">${esc(tr('Loading run'))}</div>`
     return `<div class="split-bar" style="left:${splitPct(leaf.x)};top:${splitPct(leaf.y)};width:${splitPct(leaf.w)}">` +
       `<button type="button" data-split-move="${i}" aria-label="${move}" title="${move}">${SPLIT_ICONS.move}</button>` +
       `<span>${esc(splitRunLabel(leaf.frame))}</span>` +
-      `<button type="button" data-split-close="${i}" aria-label="${close}" title="${close}">${SPLIT_ICONS.close}</button></div>` + loading
+      `<button type="button" data-split-close="${i}" aria-label="${close}" title="${close}">${SPLIT_ICONS.close}</button></div>`
   }).join('') + dividers.map((divider, i) => {
     const vertical = divider.node.dir === 'row'
     const value = Math.round(divider.node.sizes.slice(0, divider.index + 1).reduce((sum, size) => sum + size, 0) * 100)
@@ -2924,6 +2960,7 @@ function splitLayout() {
     return `<div class="split-divider${active}" role="separator" tabindex="0" data-split-divider="${i}" aria-orientation="${vertical ? 'vertical' : 'horizontal'}" ` +
       `aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}" aria-label="${esc(tr('Resize panels'))}" style="${place}"></div>`
   }).join('')
+  splitRestoreFocus(focused)
   saveSplitLayout()
 }
 
@@ -2991,6 +3028,27 @@ function splitResize(divider, delta) {
   splitLayout()
 }
 
+// A smaller window keeps every panel at a usable width and height: panels that fall below it take the missing
+// space from their larger neighbours in proportion, and the rest of the arrangement stays as it was.
+function splitFit() {
+  if (!$('#splitBoard').open || !splitTree) return
+  const rect = $('#splitPanes').getBoundingClientRect()
+  let changed = false
+  const fit = (node, w, h) => {
+    if (node.frame) return
+    const row = node.dir === 'row', min = Math.min(SPLIT_MIN_PX / (row ? w : h), 1 / node.children.length)
+    const need = node.sizes.reduce((sum, size) => sum + Math.max(0, min - size), 0)
+    if (need > 1e-9) {
+      const spare = node.sizes.reduce((sum, size) => sum + Math.max(0, size - min), 0)
+      node.sizes = node.sizes.map(size => size < min ? min : size - (size - min) / spare * need)
+      changed = true
+    }
+    node.children.forEach((child, i) => fit(child, row ? w * node.sizes[i] : w, row ? h : h * node.sizes[i]))
+  }
+  fit(splitTree, rect.width, rect.height)
+  if (changed) splitLayout()
+}
+
 function splitLeafAt(x, y) { return splitView.leaves.find(item => x >= item.x && x <= item.x + item.w && y >= item.y && y <= item.y + item.h) }
 
 // The neighbour on a side is the panel just past the middle of that edge.
@@ -3034,7 +3092,7 @@ function splitPointerMove(event) {
   if (splitDrag.node) {
     const { node, index, span } = splitDrag, rect = $('#splitPanes').getBoundingClientRect()
     node.sizes = [...splitDrag.sizes]
-    const delta = node.dir === 'row' ? (event.clientX - splitDrag.startX) / ((span.w * rect.width) || 1) : (event.clientY - splitDrag.startY) / ((span.h * rect.height) || 1)
+    const delta = node.dir === 'row' ? (event.clientX - splitDrag.startX) / (span.w * rect.width) : (event.clientY - splitDrag.startY) / (span.h * rect.height)
     splitResize({ node, index, w: span.w, h: span.h }, delta)
     return
   }
@@ -3070,15 +3128,12 @@ function splitKey(event) {
     const leaf = splitView.leaves[Number(move.dataset.splitMove)], frame = leaf.frame
     if (event.shiftKey) splitMove(frame, 'center', splitNeighbour(leaf, side)?.frame ?? frame)
     else splitMove(frame, side)
-    const index = splitView.leaves.findIndex(item => item.frame === frame)
-    $('#splitChrome').querySelector(`[data-split-move="${index}"]`)?.focus?.()
   } else if (divider) {
     const index = Number(divider.dataset.splitDivider), item = splitView.dividers[index], row = item.node.dir === 'row'
     const step = { Home: -1, End: 1, [row ? 'ArrowLeft' : 'ArrowUp']: -0.02, [row ? 'ArrowRight' : 'ArrowDown']: 0.02 }[event.key]
     if (!step) return
     event.preventDefault()
     splitResize(item, step)
-    $('#splitChrome').querySelector(`[data-split-divider="${index}"]`)?.focus?.()
   }
 }
 
@@ -3101,6 +3156,7 @@ $('#splitBoard').addEventListener('cancel', splitCancel)
 addEventListener('pointermove', splitPointerMove)
 addEventListener('pointerup', splitPointerUp)
 addEventListener('pointercancel', splitPointerUp)
+addEventListener('resize', splitFit)
 
 function syncSplitControls(message = '') {
   const panes = $('#splitPanes'), count = panes.childElementCount
@@ -3202,7 +3258,7 @@ function splitShowCurrent() {
   const item = (RUN_CATALOG.runs ?? []).find(entry => entry.root === root && entry.run === run)
   if (item && runComplete(item)) return
   const frame = splitFrame(root, run), first = splitLeaves()[0]?.frame
-  if (splitAuto) { splitInsert(frame, 'left', first ?? null); splitEvenGrid() } else splitInsert(frame, 'left', first ?? null, true)
+  if (splitAuto) { splitInsert(frame, 'left', first); splitEvenGrid() } else splitInsert(frame, 'left', first, true)
   splitLayout()
   syncSplitControls()
 }

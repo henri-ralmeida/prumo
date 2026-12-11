@@ -150,11 +150,13 @@ function splitBoardHarness(ui, rect = { width: 1000, height: 700 }) {
   const dialog = ui.run("$('#splitBoard')")
   dialog.showModal = () => { dialog.open = true }
   const run = frame => new URL(frame.dataset.src).searchParams.get('run')
-  return { panes, dialog, run, chrome: () => ui.nodes.get('#splitChrome').innerHTML }
+  // The loading states on screen: the status regions still attached to the board.
+  const loads = () => ui.run('[...splitLoads.values()]').filter(node => node.parentNode === ui.nodes.get('#splitLoads'))
+  return { panes, dialog, run, loads, chrome: () => ui.nodes.get('#splitChrome').innerHTML }
 }
 
 test('adicionar painel mostra o novo painel na hora sem recarregar os que já estão abertos', () => {
-  const ui = dashboard('pt-BR'), { panes, chrome, run } = splitBoardHarness(ui, { width: 1400, height: 300 })
+  const ui = dashboard('pt-BR'), { panes, chrome, run, loads: loading } = splitBoardHarness(ui, { width: 1400, height: 300 })
   ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c'].map(run => ({ root: 'equipe', run })) }; openSplitBoard()")
   const [a, b] = panes.children
   const loads = []
@@ -171,19 +173,20 @@ test('adicionar painel mostra o novo painel na hora sem recarregar os que já es
   assert.deepEqual([a.src, b.src], before, 'Their pages are not reloaded.')
   assert.equal(panes.appended, 3, 'Only the new frame enters the document.')
   assert.equal(c.src, undefined, 'The new page waits for the board to show the new layout.')
-  assert.equal((chrome().match(/class="split-loading" role="status"/g) ?? []).length, 3)
-  assert.match(chrome(), /Carregando execução…<\/div>/)
+  assert.equal(loading().length, 3)
+  assert.deepEqual(loading().map(node => [node.className, node.getAttribute('role'), node.textContent]), Array(3).fill(['split-loading', 'status', 'Carregando execução…']))
+  assert.doesNotMatch(chrome(), /split-loading/, 'The loading states live outside the bars that are redrawn.')
   ui.flushFrame()
   loads.splice(0).forEach(load => load())
   assert.match(c.src, /prumo-pane=3&root=equipe&run=c$/)
   assert.equal(run(c), 'c')
   ui.run('frame.prumoReady()', { frame: a })
-  assert.equal((chrome().match(/split-loading/g) ?? []).length, 2)
+  assert.equal(loading().length, 2)
   ui.nodes.get('#splitChrome').innerHTML = 'inalterado'
   ui.run('frame.prumoReady()', { frame: a })
   assert.equal(chrome(), 'inalterado', 'A panel that already reported its first refresh does not redraw the board again.')
   ui.run('splitPreset("row")')
-  assert.doesNotMatch(chrome(), /class="split-loading" role="status" style="left:0\.0000%/, 'The ready panel has no loading state.')
+  assert.equal(loading().some(node => node.style.left === '0.0000%'), false, 'The ready panel has no loading state.')
 
   // Each panel reports its first refresh to the board; outside the board there is nothing to report to.
   let reported = 0
@@ -351,6 +354,168 @@ test('painéis adicionados em sequência formam uma grade regular e os números 
   assert.equal([...before].filter(([frame, box]) => after.get(frame) === box).length, 3,
     'The resized row stays as the person left it; only the row that makes room for the new panel changes.')
   assert.equal(ui.run('splitAuto'), false)
+})
+
+test('um painel novo divide o maior painel pelo lado mais longo, também com o quadro ainda sem tamanho', () => {
+  const session = new Map(), ui = dashboard('pt-BR', 1000, session), rect = { width: 400, height: 900 }, { panes, dialog, run } = splitBoardHarness(ui, rect)
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c', 'd'].map(run => ({ root: 'equipe', run })) }; openSplitBoard()")
+  ui.run('splitPreset("row"); addSplitPane()')
+  // On a tall board the largest panel is taller than wide, so the new panel goes below it instead of beside it.
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => [leaf.x, leaf.y, leaf.w, leaf.h])'), [[0, 0, 0.5, 1], [0.5, 0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]])
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => leaf.frame)').map(run), ['a', 'b', 'c'])
+
+  // A board laid out before it is shown has no size yet and still forms an even grid of two rows.
+  dialog.open = false
+  ui.run('closeSplitPanes()')
+  Object.assign(rect, { width: 0, height: 0 })
+  session.clear()
+  ui.run('openSplitBoard(); addSplitPane(); addSplitPane()')
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => [leaf.x, leaf.y, leaf.w, leaf.h])'), [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]])
+  assert.equal(panes.children.length, 4)
+})
+
+test('o arranjo guardado volta sem painel extra quando não há demanda aberta e ganha a demanda aberta antes da lista chegar', () => {
+  const session = new Map(), ui = dashboard('pt-BR', 1000, session), { panes, dialog, run } = splitBoardHarness(ui)
+  const saved = JSON.stringify({ dir: 'row', sizes: [0.5, 0.5], auto: false, children: [{ root: 'equipe', run: 'b' }, { root: 'equipe', run: 'c' }] })
+  session.set('prumo-split-layout', saved)
+  ui.run('CURRENT_ROOT = null; CURRENT_RUN = null; openSplitBoard()')
+  assert.deepEqual(panes.children.map(run), ['b', 'c'], 'Without a plan open on the dashboard, the saved arrangement comes back as it was.')
+  dialog.open = false
+  ui.run('closeSplitPanes()')
+  session.set('prumo-split-layout', saved)
+  assert.equal(ui.run('RUN_CATALOG === RUN_CATALOG_PENDING'), true)
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; openSplitBoard()")
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => leaf.frame)').map(run), ['a', 'b', 'c'],
+    'Before the list of plans arrives, the plan open on the dashboard joins the saved arrangement.')
+})
+
+test('redesenhar a tela dividida mantém o foco do teclado no mesmo controle ou no controle do painel vizinho', () => {
+  const ui = dashboard('pt-BR'), { panes, dialog } = splitBoardHarness(ui, { width: 1400, height: 700 })
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c', 'd'].map(run => ({ root: 'equipe', run })) }; openSplitBoard(); addSplitPane()")
+  const [a, b, c] = panes.children, focused = []
+  ui.nodes.get('#splitChrome').querySelector = selector => ({ focus() { focused.push(selector) } })
+  const control = (attr, index) => {
+    const node = { closest: selector => selector.includes(`#splitChrome [${attr}]`) ? node : null,
+      hasAttribute: name => name === attr, getAttribute: name => name === attr ? String(index) : null }
+    ui.run('document.activeElement = node', { node })
+  }
+  const last = () => focused.splice(0).at(-1)
+  // A panel that finishes loading redraws the bars; the focused handle stays focused.
+  control('data-split-move', 1)
+  ui.run('frame.prumoReady()', { frame: a })
+  assert.equal(last(), '[data-split-move="1"]')
+  // Moving a panel keeps the focus on its own handle at its new place.
+  control('data-split-move', 0)
+  ui.run('splitMove(frame, "right")', { frame: a })
+  assert.equal(last(), '[data-split-move="2"]')
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => leaf.frame)'), [b, c, a])
+  // A divider moved by keyboard or pointer keeps the focus.
+  control('data-split-divider', 1)
+  ui.run('splitResize(splitView.dividers[1], 0.05)')
+  assert.equal(last(), '[data-split-divider="1"]')
+  // When the arrangement is rebuilt, the focus goes to the divider in the same place.
+  ui.run('splitPreset("col")')
+  assert.equal(last(), '[data-split-divider="1"]')
+  // Closing the last panel with its close button moves the focus to the close button of the panel beside it.
+  control('data-split-close', 2)
+  ui.run('splitClick(event)', { event: { target: { closest: selector => selector === '[data-split-close]' ? { dataset: { splitClose: '2' } } : null } } })
+  assert.equal(last(), '[data-split-close="1"]')
+  assert.equal(panes.children.length, 2)
+  // Focus outside the bars is left alone, and closing the board leaves nothing to focus.
+  ui.run('document.activeElement = node', { node: { closest: () => null } })
+  ui.run('splitLayout()')
+  assert.equal(focused.length, 0)
+  control('data-split-move', 0)
+  dialog.open = false
+  ui.run('closeSplitPanes()')
+  assert.equal(focused.length, 0)
+})
+
+test('o aviso de carregamento de um painel é o mesmo enquanto ele carrega e some quando ele fecha', () => {
+  const ui = dashboard('pt-BR'), { panes, loads } = splitBoardHarness(ui, { width: 1400, height: 700 })
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c'].map(run => ({ root: 'equipe', run })) }; openSplitBoard(); addSplitPane()")
+  const [a, , c] = panes.children, regions = loads()
+  assert.equal(regions.length, 3)
+  let writes = 0
+  for (const node of regions) {
+    let text = node.textContent
+    Object.defineProperty(node, 'textContent', { get: () => text, set: value => { writes++; text = value } })
+  }
+  // Another panel finishing its load redraws the board, but the panels still loading keep their status region and text.
+  ui.run('frame.prumoReady()', { frame: a })
+  assert.deepEqual(loads(), regions.slice(1))
+  assert.equal(writes, 0, 'An unchanged status is not written again, so it is not announced again.')
+  assert.equal(regions[0].parentNode, null)
+  // A panel moved while loading keeps the same region, placed over its new area.
+  ui.run('splitMove(frame, "left")', { frame: c })
+  assert.deepEqual(loads(), regions.slice(1))
+  assert.equal(regions[2].style.left, '0.0000%')
+  // Text from another language replaces the status text.
+  regions[1].textContent = 'Loading run'
+  ui.run('splitLayout()')
+  assert.equal(regions[1].textContent, 'Carregando execução…')
+  // Closing a loading panel takes its status region away.
+  ui.run('splitClick(event)', { event: { target: { closest: selector => selector === '[data-split-close]'
+    ? { dataset: { splitClose: String(ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: c })) } } : null } } })
+  assert.deepEqual(loads(), [regions[1]])
+})
+
+test('ao diminuir a janela cada painel mantém o tamanho mínimo sem desfazer o arranjo', () => {
+  const session = new Map(), ui = dashboard('pt-BR', 1000, session), rect = { width: 1000, height: 700 }, { panes, dialog } = splitBoardHarness(ui, rect)
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c'].map(run => ({ root: 'equipe', run })) }; openSplitBoard(); addSplitPane()")
+  const [a, b, c] = panes.children
+  ui.run(`splitTree = { dir: 'col', sizes: [0.8, 0.2], children: [{ frame: a }, { dir: 'row', sizes: [0.86, 0.14], children: [{ frame: b }, { frame: c }] }] }
+    splitAuto = false; splitLayout()`, { a, b, c })
+  const sizes = () => ui.run('JSON.stringify([splitTree.sizes, splitTree.children[1].sizes].map(list => list.map(size => Math.round(size * 1000) / 1000)))')
+  // A window that still fits every panel changes nothing.
+  Object.assign(rect, { width: 1000, height: 720 })
+  ui.resize(1000, 720)
+  assert.equal(sizes(), '[[0.8,0.2],[0.86,0.14]]')
+  // A smaller window gives the panels below 140 px the missing space, taken from their larger neighbours.
+  Object.assign(rect, { width: 800, height: 500 })
+  ui.resize(800, 500)
+  assert.equal(sizes(), '[[0.72,0.28],[0.825,0.175]]')
+  assert.equal(c.style.width, '17.5000%')
+  assert.equal(ui.run('splitAuto'), false, 'The arrangement stays the person’s own.')
+  const saved = JSON.parse(session.get('prumo-split-layout'))
+  assert.deepEqual([saved.dir, saved.children[1].dir, saved.children[1].children.map(child => child.run)], ['col', 'row', ['b', 'c']])
+  assert.equal(Math.round(saved.children[1].sizes[1] * 1000) / 1000, 0.175)
+  // With the board closed, resizing the window leaves the board alone.
+  dialog.open = false
+  Object.assign(rect, { width: 300, height: 300 })
+  ui.resize(300, 300)
+  assert.equal(sizes(), '[[0.72,0.28],[0.825,0.175]]')
+})
+
+test('um painel sozinho pode ser movido e ganha a demanda aberta ao lado; divisores horizontais e botões de arranjo respondem', () => {
+  const session = new Map(), ui = dashboard('pt-BR', 1000, session), { panes, dialog, run } = splitBoardHarness(ui)
+  session.set('prumo-split-layout', JSON.stringify({ root: 'equipe', run: 'b', auto: false }))
+  ui.run("RUN_CATALOG = { runs: [{ root: 'equipe', run: 'b' }] }; CURRENT_ROOT = null; CURRENT_RUN = null; openSplitBoard()")
+  const [b] = panes.children
+  // Docking the only panel on a side keeps it filling the board.
+  ui.run('splitMove(frame, "left")', { frame: b })
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => [leaf.x, leaf.y, leaf.w, leaf.h])'), [[0, 0, 1, 1]])
+  dialog.open = false
+  ui.run('closeSplitPanes()')
+  // A saved arrangement with a single panel places the plan open on the dashboard beside it.
+  ui.run("RUN_CATALOG = { runs: ['a', 'b'].map(run => ({ root: 'equipe', run })) }; CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; openSplitBoard()")
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => [leaf.x, leaf.w])'), [[0, 0.5], [0.5, 0.5]])
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => leaf.frame)').map(run), ['a', 'b'])
+
+  // Dragging a divider between stacked panels moves it by the pointer's vertical distance.
+  ui.run('splitPreset("col")')
+  ui.run('splitPointerDown(event)', { event: { clientX: 500, clientY: 350, pointerId: 7, preventDefault() {},
+    target: { closest: name => name === '[data-split-divider]' ? { dataset: { splitDivider: '0' }, setPointerCapture() {} } : null } } })
+  ui.run('splitPointerMove(event)', { event: { clientX: 500, clientY: 420 } })
+  ui.run('splitPointerUp()')
+  assert.equal(ui.run('Math.round(splitTree.sizes[0] * 100)'), 60)
+
+  // The arrangement buttons are available only while there is more than one panel.
+  const buttons = [{ disabled: true }, { disabled: true }]
+  ui.run("const all = document.querySelectorAll; document.querySelectorAll = selector => selector === '.split-layouts button' ? list : all(selector); syncSplitControls()", { list: buttons })
+  assert.deepEqual(buttons.map(button => button.disabled), [false, false])
+  ui.run('removeSplitPane()')
+  assert.deepEqual(buttons.map(button => button.disabled), [true, true])
 })
 
 test('o teclado troca painéis vizinhos e leva o divisor aos limites; Esc cancela o arraste sem fechar', () => {
@@ -2542,6 +2707,7 @@ function dashboard(lang = 'en', width = 1000, session = new Map(), navigation = 
       },
       setPointerCapture() {},
       scrollIntoView() {},
+      append(...items) { for (const item of items) { item.parentNode = this; item.remove = () => { item.parentNode = null } } },
       querySelector() { return element() },
       querySelectorAll() { return [] },
       setAttribute(name, value) { attributes.set(name, String(value)) },
