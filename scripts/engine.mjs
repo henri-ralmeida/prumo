@@ -74,14 +74,14 @@
 import {
   mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync,
   rmSync, statSync, lstatSync, copyFileSync, realpathSync, renameSync, constants,
-  openSync, fstatSync, writeSync, ftruncateSync, closeSync,
+  openSync, fstatSync, writeSync, readSync, ftruncateSync, closeSync,
 } from 'node:fs'
 import { randomUUID, createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { isReadyForReview, isReviewRejected } from './review-readiness.mjs'
 import { assertExplicitScope, scopeConflicts, sameProject, captureScopeBaseline, scopeEvidenceRequirement, verifyTaskScope, externalTouchPaths, validationProjectMismatch } from './task-scope.mjs'
 import { executionReadiness, planQuestionRef, openQuestionRecords, questionResolutionMap, targetHasStarted, overdueQuestions, questionIsOverdue, awaitsUserAnswer, taskAuthorization, runHasAuthorizationScope, occupancy, isExternalBlock } from './execution-readiness.mjs'
-import { writeAtomicState } from './atomic-state.mjs'
+import { writeAtomicState, writingPath } from './atomic-state.mjs'
 import { hydrateDiscoveries, compactDiscoveries } from './discovery-history.mjs'
 import { runValidation, assertValidation, assertValidationEnvironment, validationContract, validationDirectories, assertDiscovery, assertDiscussionBoundary, discoveryDigest, assertTaskPlan,
   assertUnavailableResources,
@@ -495,13 +495,13 @@ process.prependListener('exit', releaseLock)
 
 function withLock(name, fn) {
   const dir = runDir(name)
-  mkdirSync(dir, { recursive: true })   // init adquire o bloqueio antes de o diretório da execução existir
+  writingPath(dir, () => mkdirSync(dir, { recursive: true }))   // init adquire o bloqueio antes de o diretório da execução existir
   const lock = join(dir, '.lock')
   const waitMs = ['note', 'progress', 'activity-start', 'activity-stop'].includes(cmd) ? ACTIVITY_LOCK_WAIT_MS : LOCK_WAIT_MS
   const deadline = Date.now() + waitMs
   for (;;) {
     try {
-      mkdirSync(lock)
+      writingPath(lock, () => mkdirSync(lock))
       heldLock = lock
       break
     } catch (e) {
@@ -534,7 +534,8 @@ function withLock(name, fn) {
     }
   }
   try {
-    writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, command: cmd, acquiredAt: new Date().toISOString() }), { flag: 'wx' })
+    writingPath(join(lock, 'owner.json'), () => writeFileSync(join(lock, 'owner.json'),
+      JSON.stringify({ pid: process.pid, command: cmd, acquiredAt: new Date().toISOString() }), { flag: 'wx' }))
     return fn()
   } finally {
     releaseLock()
@@ -548,13 +549,19 @@ function readableJson(path) {
 // Uma falha ao acrescentar o evento devolve o registro ao tamanho anterior, sem linha parcial; com falta de espaço,
 // a pessoa recebe o aviso traduzido em vez do erro cru, inclusive quando a abertura ou a restauração falham.
 function emit(name, type, task, data = {}) {
-  const line = Buffer.from(JSON.stringify({ at: new Date().toISOString(), type, task, ...data }) + '\n')
+  let line = Buffer.from(JSON.stringify({ at: new Date().toISOString(), type, task, ...data }) + '\n')
   const path = eventsPath(name)
   let fd
   try {
     // Sem O_APPEND: no Windows um descritor só de acréscimo não pode ser truncado de volta ao tamanho anterior.
-    fd = openSync(path, constants.O_CREAT | constants.O_WRONLY)
-    const size = fstatSync(fd).size
+    fd = openSync(path, constants.O_CREAT | constants.O_RDWR)
+    const size = fstatSync(fd).size, last = Buffer.alloc(1)
+    // Uma falha anterior sem restauração pode ter deixado um registro parcial no fim; o novo evento começa em linha
+    // própria para não se colar a ele, e a pessoa é avisada para conferir e remover a linha incompleta.
+    if (size > 0 && (readSync(fd, last, 0, 1, size - 1), last[0] !== 10)) {
+      line = Buffer.concat([Buffer.from('\n'), line])
+      errorLog('[prumo] ' + tr('WARNING: the event log ended with an incomplete entry from an earlier failure; it was kept on its own line and the new event was recorded after it: {0}. Check and remove the incomplete line.', JSON.stringify(path)))
+    }
     try {
       // Uma escrita pode gravar só parte dos bytes sem erro; repita até gravar a linha inteira.
       for (let written = 0; written < line.length;) written += writeSync(fd, line, written, line.length - written, size + written)
@@ -2745,7 +2752,7 @@ const commands = {
     const dir = runDir(name)
     if (existsSync(join(dir, 'state.json')) && !args.force)
       die(`run "${name}" already exists (use --force to overwrite)`)
-    mkdirSync(dir, { recursive: true })
+    writingPath(dir, () => mkdirSync(dir, { recursive: true }))
     const state = {
       schemaVersion: STATE_SCHEMA_VERSION,
       run: name,
@@ -2772,9 +2779,13 @@ const commands = {
       state.plan.phases.map(phase => [phase.id, { id: phase.id, title: phase.title, state: 'pending',
         discussionAttempts: [], planningAttempts: [], planningHistory: [] }]),
     )
-    writeFileSync(join(dir, 'events.ndjson'), '')
+    writingPath(join(dir, 'events.ndjson'), () => writeFileSync(join(dir, 'events.ndjson'), ''))
     saveState(name, state)
-    writeAtomicState(CURRENT_FILE, name)
+    // A execução já foi criada; sem espaço para selecioná-la, a orientação diz como retomá-la sem perder a criação.
+    try { writeAtomicState(CURRENT_FILE, name) } catch (error) {
+      error.prumoCurrentRun = name
+      throw error
+    }
     emit(name, 'run_init', null, { plan: plan.name, tasks: plan.tasks.length })
     log(
       `[prumo] run "${name}" initialised: ${plan.tasks.length} tasks, ` +
@@ -2885,21 +2896,23 @@ const commands = {
     const backupRoot = join(runDir(name), 'task-id-backups'), plans = join(GRAPH_DIR, 'plans')
     for (const directory of [backupRoot, plans]) {
       if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) die('A renumeração não aceita diretórios ligados')
-      mkdirSync(directory, { recursive: true })
+      writingPath(directory, () => mkdirSync(directory, { recursive: true }))
     }
     const backup = join(backupRoot, preview.interrupted?.resumable ? pending.backupId : randomUUID())
     if (lstatSync(backup, { throwIfNoEntry: false })?.isSymbolicLink()) die('A renumeração não aceita diretórios ligados')
-    mkdirSync(backup, { recursive: true })
+    writingPath(backup, () => mkdirSync(backup, { recursive: true }))
     for (const file of ['mapping.json', 'state.json', 'original-events.ndjson', 'events.ndjson', 'original-plan.json'])
       if (lstatSync(join(backup, file), { throwIfNoEntry: false })?.isSymbolicLink()) die('A renumeração não aceita diretórios ligados')
     writeAtomicState(receiptPath, JSON.stringify({ backupId: basename(backup), beforeDigest, mapping, ...(phases ? { order: phaseSelection.order } : {}) }))
     preview.preparedBackup = backup
-    writeFileSync(join(backup, 'mapping.json'), JSON.stringify(mapping, null, 2))
-    copyFileSync(join(runDir(name), 'state.json'), join(backup, 'state.json'))
+    writingPath(join(backup, 'mapping.json'), () => writeFileSync(join(backup, 'mapping.json'), JSON.stringify(mapping, null, 2)))
+    writingPath(join(backup, 'state.json'), () => copyFileSync(join(runDir(name), 'state.json'), join(backup, 'state.json')))
     const events = readFileSync(eventsPath(name), 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))
-    writeFileSync(join(backup, 'original-events.ndjson'), events.map(event => JSON.stringify(event)).join('\n') + '\n')
-    writeFileSync(join(backup, 'events.ndjson'), renumberEventHistory(events, phases ? {} : mapping, phases ? mapping : {}).map(event => JSON.stringify(event)).join('\n') + '\n')
-    copyFileSync(state.plan.source, join(backup, 'original-plan.json'))
+    writingPath(join(backup, 'original-events.ndjson'), () =>
+      writeFileSync(join(backup, 'original-events.ndjson'), events.map(event => JSON.stringify(event)).join('\n') + '\n'))
+    writingPath(join(backup, 'events.ndjson'), () => writeFileSync(join(backup, 'events.ndjson'),
+      renumberEventHistory(events, phases ? {} : mapping, phases ? mapping : {}).map(event => JSON.stringify(event)).join('\n') + '\n'))
+    writingPath(join(backup, 'original-plan.json'), () => copyFileSync(state.plan.source, join(backup, 'original-plan.json')))
     const source = join(plans, `${safeRun(name)}-renumbered-${randomUUID()}.plan.json`)
     writeAtomicState(source, JSON.stringify(migrated.plan, null, 2), { validateJson: true })
     migrated.state.plan.source = source
@@ -2908,7 +2921,7 @@ const commands = {
     migrated.state[migrationKey] ??= []
     migrated.state[migrationKey].push({ mapping, backup, at: new Date().toISOString(), confirmedByUser: true, ...(phases ? { order: phaseSelection.order } : {}) })
     // A ativação e seu evento ficam no mesmo log preparado, sem uma janela de sucesso sem auditoria.
-    appendFileSync(join(backup, 'events.ndjson'), JSON.stringify({ at: new Date().toISOString(), type: phases ? 'phase_reordered' : 'task_renumbered', task: null, mapping, backup }) + '\n')
+    writingPath(join(backup, 'events.ndjson'), () => appendFileSync(join(backup, 'events.ndjson'), JSON.stringify({ at: new Date().toISOString(), type: phases ? 'phase_reordered' : 'task_renumbered', task: null, mapping, backup }) + '\n'))
     saveState(name, migrated.state)
     reportRenumber({ ...preview, applied: true, message: tr('Renumbering applied; state, source plan and event history were activated'), backup, source })
     try { rmSync(receiptPath) } catch { /* O recibo só é removido depois de emitir a confirmação da ativação. */ }
@@ -5505,11 +5518,13 @@ function atomicWriteFailure(error) {
     die(tr(error.prumoEventLogPartial
       ? 'Insufficient disk space; the event was not recorded and the event log may end with a partial entry: {0}. The state change may already be saved; free space, remove the incomplete last line and check status before retrying.'
       : 'Insufficient disk space; the event was not recorded and the event log was kept without a partial entry: {0}. The state change may already be saved; free space and check status before retrying.', JSON.stringify(error.prumoEventLog)))
+  if (error?.code === 'ENOSPC' && error.prumoCurrentRun)
+    die(tr('Insufficient disk space while selecting run {0} as CURRENT; the run was created but is not selected. Free space, then run init again with --run {0} --force, or pass --run {0} to each command.', error.prumoCurrentRun))
   if (error?.code === 'ENOSPC' && error.prumoAtomicFile)
     die(tr('Insufficient disk space; the original file was not replaced: {0}. Free space and retry.', JSON.stringify(error.prumoAtomicFile)))
   // Outras gravações (trava, inicialização, cópias de preparação) também param com o aviso traduzido, nunca com o erro cru.
-  if (error?.code === 'ENOSPC')
-    die(tr('Insufficient disk space while writing {0}; the command stopped before finishing. Free space, check status and retry.', JSON.stringify(error.path ?? '')))
+  if (error?.code === 'ENOSPC' && error.prumoWritePath)
+    die(tr('Insufficient disk space while writing {0}; the command stopped before finishing. Free space, check status and retry.', JSON.stringify(error.prumoWritePath)))
   throw error
 }
 try {

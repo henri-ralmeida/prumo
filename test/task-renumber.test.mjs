@@ -263,7 +263,7 @@ for (const lang of ['en', 'pt-BR']) test(`cópias de preparação da renumeraç�
 import { syncBuiltinESMExports } from 'node:module';
 const copy = fs.copyFileSync;
 fs.copyFileSync = (from, to, ...args) => {
-  if (String(to).includes('task-id-backups')) throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC', path: String(to) });
+  if (String(to).includes('task-id-backups')) throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' });
   return copy(from, to, ...args);
 };
 syncBuiltinESMExports();`)

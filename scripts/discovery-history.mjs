@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { writeAtomicState } from './atomic-state.mjs'
+import { writeAtomicState, writingPath } from './atomic-state.mjs'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const owners = state => [...Object.values(state.phaseWorkflows ?? {}), ...Object.values(state.tasks ?? {})]
@@ -37,7 +37,7 @@ export function compactDiscoveries(state, directory) {
     if (!discovery && !discoveries) continue
     const contents = JSON.stringify({ ...(discovery ? { discovery } : {}), ...(discoveries ? { discoveries } : {}) }, null, 2)
     const reference = `discoveries/${digest(contents)}.json`
-    mkdirSync(join(directory, 'discoveries'), { recursive: true })
+    writingPath(join(directory, 'discoveries'), () => mkdirSync(join(directory, 'discoveries'), { recursive: true }))
     writeAtomicState(join(directory, reference), contents)
     round.discoveryArtifact = reference
     if (discovery?.digest) round.discoveryDigest = discovery.digest

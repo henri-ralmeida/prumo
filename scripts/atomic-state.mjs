@@ -1,6 +1,15 @@
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 
+// Marca o caminho de uma gravação que falhou, para que o aviso traduzido de falta de espaço diga onde o comando parou;
+// o Node não informa o caminho em erros de escrita.
+export function writingPath(path, write) {
+  try { return write() } catch (error) {
+    error.prumoWritePath = path
+    throw error
+  }
+}
+
 // O chamador mantém o bloqueio da execução. Nunca apague o destino para contornar um bloqueio.
 export function writeAtomicState(file, contents, { validateJson = false } = {}) {
   const temporary = `${file}.${randomUUID()}.tmp`
