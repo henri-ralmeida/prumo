@@ -4320,6 +4320,11 @@ test('dashboard mostra resposta do planejador sem origem verificada como propost
     assert.match(answered, /Which folder\? → User folder/)
     assert.ok(answered.includes(`(${confirmed})`), answered)
     assert.ok(!answered.includes(proposal))
+    // Resolução registrada na discussão de outra tarefa (canal com o usuário) prevalece sobre a resposta do planejador.
+    const discussed = render({ userNowAnswerRule: 'user-verified' }, [{ questionRef: ref, byTask: 'U', answer: 'Discussed folder' }])
+    assert.match(discussed, /Which folder\? → Discussed folder/)
+    assert.ok(discussed.includes(lang === 'en' ? '(resolved by U)' : '(resolvida por U)'), discussed)
+    assert.doesNotMatch(discussed, /Planner folder/)
     // Plano gravado antes da regra (sem a marca): a resposta registrada continua exibida como antes.
     const legacy = render({})
     assert.match(legacy, /Which folder\? → Planner folder/)

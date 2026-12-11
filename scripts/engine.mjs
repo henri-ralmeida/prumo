@@ -1574,6 +1574,20 @@ function validateQuestionDeadlines(state, taskId, openQuestions) {
   }
 }
 
+// Pergunta para o usuário agora de um plano com a regra de resposta verificada: só a resposta dele a resolve, por
+// answer-question ou pela discussão; um planejamento não pode resolvê-la.
+function userAnswerOnly(state, item) {
+  return item.decideBy === 'user-now' && state.tasks[item.sourceTask].taskPlan.userNowAnswerRule === USER_VERIFIED_ANSWERS
+}
+
+// Orientação para perguntas vencidas: as do usuário vão para answer-question; as demais seguem o caminho indicado.
+function dueQuestionAdvice(state, due, message) {
+  const user = due.filter(item => userAnswerOnly(state, item)), other = due.filter(item => !userAnswerOnly(state, item))
+  return [other.length ? tr(message, other.map(item => item.ref).join(', ')) : '',
+    user.length ? tr('ask the user and record the answer to {0} with answer-question <ref> --answer "..." --confirmed-by-user, or resolve it in the discussion with the user', user.map(item => item.ref).join(', ')) : '']
+    .filter(Boolean).join('; ')
+}
+
 function validateQuestionResolutions(state, decisions, { planning = false } = {}) {
   const records = openQuestionRecords(state)
   const known = new Set(records.map(item => item.ref))
@@ -1588,8 +1602,7 @@ function validateQuestionResolutions(state, decisions, { planning = false } = {}
   // Em planos com a regra de resposta verificada, uma pergunta para o usuário agora só se resolve com a resposta
   // dele: um planejador não pode respondê-la por decisions[].resolvesQuestion de outro plano.
   if (planning) for (const ref of requested) {
-    const item = records.find(record => record.ref === ref)
-    if (item.decideBy === 'user-now' && state.tasks[item.sourceTask].taskPlan.userNowAnswerRule === USER_VERIFIED_ANSWERS)
+    if (userAnswerOnly(state, records.find(record => record.ref === ref)))
       die(tr('open question {0} is for the user now; a planning decision cannot resolve it. Ask the user and record the literal answer with answer-question {0} --answer "..." --confirmed-by-user', ref))
   }
   return requested
@@ -1630,10 +1643,15 @@ function scheduledQuestionsForTarget(state, taskId = null, phaseId = null) {
 
 function printQuestionsForTarget(state, taskId, phaseId) {
   const questions = scheduledQuestionsForTarget(state, taskId, phaseId)
-  if (!questions.length) return
-  log('[prumo] ' + tr('resolve open questions before proceeding; reference each question ID in decisions[].resolvesQuestion:'))
-  for (const item of questions)
-    log(`[prumo] ${item.ref} (from ${item.sourceTask}): ${item.question.question}`)
+  const user = questions.filter(item => userAnswerOnly(state, item)), other = questions.filter(item => !userAnswerOnly(state, item))
+  if (other.length) {
+    log('[prumo] ' + tr('resolve open questions before proceeding; reference each question ID in decisions[].resolvesQuestion:'))
+    for (const item of other) log(`[prumo] ${item.ref} (from ${item.sourceTask}): ${item.question.question}`)
+  }
+  if (user.length) {
+    log('[prumo] ' + tr('questions for the user now; a plan cannot resolve them. Ask the user and record the literal answer with answer-question <ref> --answer "..." --confirmed-by-user, or resolve them in the discussion with the user:'))
+    for (const item of user) log(`[prumo] ${item.ref} (from ${item.sourceTask}): ${item.question.question}`)
+  }
 }
 
 /* Depois que um plano é registrado, informe ao orquestrador quais perguntas abertas vão ao usuário agora e quais
@@ -1947,11 +1965,11 @@ function actionForTask(state, task, slots) {
   const due = overdueQuestions(state, task.id, task.phase)
   if (task.effective === 'ready_to_plan') {
     const command = state.plan.planningMode === 'phase' && !task.individualPlanning ? `plan-phase ${task.phase} --agent <planner>` : `plan-task ${task.id} --agent <planner>`
-    return `${command}${due.length ? `; ${tr('resolve due questions {0} in the plan decisions', due.map(item => item.ref).join(', '))}` : ''}`
+    return `${command}${due.length ? `; ${dueQuestionAdvice(state, due, 'resolve due questions {0} in the plan decisions')}` : ''}`
   }
   if (due.length) {
     const command = state.plan.planningMode === 'phase' && !task.individualPlanning ? `begin-phase-discussion ${task.phase}` : `begin-discussion ${task.id}`
-    return `${command}; ${tr('resolve due questions {0} before dispatch', due.map(item => item.ref).join(', '))}`
+    return `${command}; ${dueQuestionAdvice(state, due, 'resolve due questions {0} before dispatch')}`
   }
   const authorization = taskAuthorization(task)
   if (!authorization) return `${tr('ask user to authorize')}: authorize --scope tasks:${task.id} --confirmed-by-user`

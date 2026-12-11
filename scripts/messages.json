@@ -1044,6 +1044,8 @@
   "authorization required": "autorização necessária",
   "phase {0} is eligible for discussion; tasks: {1}": "a fase {0} está apta para discussão; tarefas: {1}",
   "resolve open questions before proceeding; reference each question ID in decisions[].resolvesQuestion:": "resolva as perguntas abertas antes de prosseguir; referencie cada ID em decisions[].resolvesQuestion:",
+  "questions for the user now; a plan cannot resolve them. Ask the user and record the literal answer with answer-question <ref> --answer \"...\" --confirmed-by-user, or resolve them in the discussion with the user:": "perguntas para o usuário agora; um plano não pode resolvê-las. Pergunte ao usuário e registre a resposta literal com answer-question <ref> --answer \"...\" --confirmed-by-user, ou resolva-as na discussão com o usuário:",
+  "ask the user and record the answer to {0} with answer-question <ref> --answer \"...\" --confirmed-by-user, or resolve it in the discussion with the user": "pergunte ao usuário e registre a resposta de {0} com answer-question <ref> --answer \"...\" --confirmed-by-user, ou resolva-a na discussão com o usuário",
   "{0} has unresolved questions due before it starts: {1}; resolve them in discussion or planning decisions": "{0} tem perguntas sem resposta que vencem antes de começar: {1}; resolva-as nas decisões da discussão ou do planejamento",
   "{0} has unresolved questions due before it starts: {1}": "{0} tem perguntas sem resposta que vencem antes de começar: {1}",
   "confirmed by the user": "confirmada pelo usuário",

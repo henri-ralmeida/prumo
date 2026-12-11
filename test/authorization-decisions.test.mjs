@@ -897,3 +897,28 @@ test('answer-question resolve a pergunta para o usuário agora que o planejament
   assert.equal(f.state().questionResolutions.at(-1).confirmedByUser, true)
   f.ok('start', 'A', '--agent', 'executor-A')
 })
+
+for (const lang of ['en', 'pt-BR']) test(`orientação para pergunta do usuário agora aponta answer-question, não decisões do plano, em ${lang}`, t => {
+  // A próxima ação e a lista mostrada na discussão não mandam o planejador resolver por resolvesQuestion uma pergunta
+  // que só o usuário pode responder.
+  const f = fixture(t, { run: `user-now-guidance-${lang}`, lang })
+  f.planTask('A', { openQuestions: [{ question: 'Which retention period applies?', blocking: false, decideBy: 'user-now' }] })
+  const ref = f.state().tasks.A.taskPlan.openQuestions[0].questionRef
+  const advice = lang === 'en'
+    ? `ask the user and record the answer to ${ref} with answer-question <ref> --answer "..." --confirmed-by-user, or resolve it in the discussion with the user`
+    : `pergunte ao usuário e registre a resposta de ${ref} com answer-question <ref> --answer "..." --confirmed-by-user, ou resolva-a na discussão com o usuário`
+  const status = f.ok('status').stdout
+  assert.ok(status.includes(advice), status)
+  assert.doesNotMatch(status, new RegExp(`resolve due questions ${ref}|resolva as perguntas vencidas ${ref}`))
+  // Contraprova legada: sem a marca, a orientação antiga continua.
+  const current = f.state(), legacy = structuredClone(current)
+  delete legacy.tasks.A.taskPlan.userNowAnswerRule; f.saveState(legacy)
+  const legacyStatus = f.ok('status').stdout
+  assert.ok(legacyStatus.includes(lang === 'en' ? `resolve due questions ${ref} before dispatch` : `resolva as perguntas vencidas ${ref} antes do despacho`), legacyStatus)
+  assert.doesNotMatch(legacyStatus, /answer-question <ref>/)
+  f.saveState(current)
+  const discussion = f.ok('begin-discussion', 'A').stdout
+  assert.match(discussion, lang === 'en' ? /questions for the user now; a plan cannot resolve them/ : /perguntas para o usuário agora; um plano não pode resolvê-las/)
+  assert.match(discussion, new RegExp(`${ref} \\(from A\\)`))
+  assert.doesNotMatch(discussion, /decisions\[\]\.resolvesQuestion/)
+})
