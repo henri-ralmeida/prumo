@@ -378,6 +378,9 @@ function migrateState(name, { check = false, quiet = false } = {}) {
   // A cópia anterior à migração é gravada por inteiro ou não é gravada; uma cópia truncada por falta de espaço em uma
   // versão anterior não é JSON válido e é refeita, para que a migração nunca dependa de um backup inutilizável.
   if (!existsSync(backup) || !readableJson(backup)) writeAtomicState(backup, readFileSync(join(dir, 'state.json'), 'utf8'))
+  // A cópia anterior é preservada como está; se ela não for JSON legível, a pessoa é avisada de que a cópia válida é a nova.
+  if (backup !== schemaBackup && !readableJson(schemaBackup))
+    log('[prumo] ' + tr('WARNING: previous migration backup {0} is not valid JSON (possibly truncated) and was kept unchanged; the state before this migration was saved to {1}', schemaBackup, backup))
   repairTerminalAttempts(state, events)
   if (!status.schemaNeeded) {
     saveState(name, state)
@@ -543,19 +546,26 @@ function readableJson(path) {
 }
 
 // Uma falha ao acrescentar o evento devolve o registro ao tamanho anterior, sem linha parcial; com falta de espaço,
-// a pessoa recebe o aviso traduzido em vez do erro cru.
+// a pessoa recebe o aviso traduzido em vez do erro cru, inclusive quando a abertura ou a restauração falham.
 function emit(name, type, task, data = {}) {
-  const line = JSON.stringify({ at: new Date().toISOString(), type, task, ...data })
-  // Sem O_APPEND: no Windows um descritor só de acréscimo não pode ser truncado de volta ao tamanho anterior.
-  const path = eventsPath(name), fd = openSync(path, constants.O_CREAT | constants.O_WRONLY)
+  const line = Buffer.from(JSON.stringify({ at: new Date().toISOString(), type, task, ...data }) + '\n')
+  const path = eventsPath(name)
+  let fd
   try {
+    // Sem O_APPEND: no Windows um descritor só de acréscimo não pode ser truncado de volta ao tamanho anterior.
+    fd = openSync(path, constants.O_CREAT | constants.O_WRONLY)
     const size = fstatSync(fd).size
-    try { writeSync(fd, line + '\n', size) } catch (error) {
-      ftruncateSync(fd, size)
-      error.prumoEventLog = path
+    try {
+      // Uma escrita pode gravar só parte dos bytes sem erro; repita até gravar a linha inteira.
+      for (let written = 0; written < line.length;) written += writeSync(fd, line, written, line.length - written, size + written)
+    } catch (error) {
+      try { ftruncateSync(fd, size) } catch { error.prumoEventLogPartial = true }
       throw error
     }
-  } finally { closeSync(fd) }
+  } catch (error) {
+    error.prumoEventLog = path
+    throw error
+  } finally { if (fd !== undefined) closeSync(fd) }
 }
 
 function eventsPath(name) {
@@ -2762,7 +2772,7 @@ const commands = {
     )
     writeFileSync(join(dir, 'events.ndjson'), '')
     saveState(name, state)
-    writeFileSync(CURRENT_FILE, name)
+    writeAtomicState(CURRENT_FILE, name)
     emit(name, 'run_init', null, { plan: plan.name, tasks: plan.tasks.length })
     log(
       `[prumo] run "${name}" initialised: ${plan.tasks.length} tasks, ` +
@@ -5084,7 +5094,7 @@ const commands = {
     }
     if (!args['confirmed-by-user']) die(tr('recover-replanning requires --confirmed-by-user; inspect --check first'))
     const backup = `state.pre-replanning-recovery-${randomUUID()}.json`
-    copyFileSync(join(runDir(name), 'state.json'), join(runDir(name), backup), constants.COPYFILE_EXCL)
+    writeAtomicState(join(runDir(name), backup), readFileSync(join(runDir(name), 'state.json'), 'utf8'))
     Object.assign(task, { stateBeforeBlock: proof.stateBeforeBlock, blockKind: proof.blockKind, blockReason: proof.blockReason })
     saveState(name, state)
     emit(name, 'task_replanning_recovered', id, { ...proof, backup, confirmedByUser: true })
@@ -5490,9 +5500,14 @@ function assertMigrationCommandAllowed(state, command) {
 }
 function atomicWriteFailure(error) {
   if (error?.code === 'ENOSPC' && error.prumoEventLog)
-    die(tr('Insufficient disk space; the event was not recorded and the event log was kept without a partial entry: {0}. The state change may already be saved; free space and check status before retrying.', JSON.stringify(error.prumoEventLog)))
+    die(tr(error.prumoEventLogPartial
+      ? 'Insufficient disk space; the event was not recorded and the event log may end with a partial entry: {0}. The state change may already be saved; free space, remove the incomplete last line and check status before retrying.'
+      : 'Insufficient disk space; the event was not recorded and the event log was kept without a partial entry: {0}. The state change may already be saved; free space and check status before retrying.', JSON.stringify(error.prumoEventLog)))
   if (error?.code === 'ENOSPC' && error.prumoAtomicFile)
     die(tr('Insufficient disk space; the original file was not replaced: {0}. Free space and retry.', JSON.stringify(error.prumoAtomicFile)))
+  // Outras gravações (trava, inicialização, cópias de preparação) também param com o aviso traduzido, nunca com o erro cru.
+  if (error?.code === 'ENOSPC')
+    die(tr('Insufficient disk space while writing {0}; the command stopped before finishing. Free space, check status and retry.', JSON.stringify(error.path ?? '')))
   throw error
 }
 try {

@@ -257,7 +257,7 @@ fs.appendFileSync = (file, data, ...args) => {
   return append(file, data, ...args);
 };
 fs.writeSync = (fd, data, ...args) => {
-  if (target(data)) { writeSync(fd, '{"partial":', ...args); throw full(); }
+  if (target(data)) { writeSync(fd, Buffer.from('{"partial":'), 0, 11, args[2]); throw full(); }
   return writeSync(fd, data, ...args);
 };
 syncBuiltinESMExports();`)
@@ -273,6 +273,114 @@ syncBuiltinESMExports();`)
   assert.equal(readFileSync(events, 'utf8'), eventsBefore)
   f.ok('note', 'T1', '--text', 'Registro seguinte')
   assert.ok(readFileSync(events, 'utf8').trim().split('\n').every(line => JSON.parse(line)))
+})
+
+// Executa o motor com um preload que simula disco cheio em uma gravação específica.
+function withPreload(f, name, code, args, lang) {
+  const preload = join(f.root, name)
+  writeFileSync(preload, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const full = (path) => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC', ...(path ? { path: String(path) } : {}) });
+${code}
+syncBuiltinESMExports();`)
+  return spawnSync(process.execPath, [engine, ...args, '--lang', lang], {
+    env: { ...f.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() },
+    cwd: f.root, encoding: 'utf8', timeout: 20000, windowsHide: true,
+  })
+}
+
+for (const lang of ['en', 'pt-BR']) test(`registro de evento com escrita parcial sem erro grava a linha inteira em ${lang}`, t => {
+  // Em Linux e macOS uma escrita pode gravar só parte dos bytes sem erro; o evento continua inteiro no histórico.
+  const f = fixture(t); f.init()
+  const events = join(dirname(f.statePath), 'events.ndjson')
+  const result = withPreload(f, 'short-write.mjs', `const writeSync = fs.writeSync; let short = true;
+fs.writeSync = (fd, data, ...args) => {
+  if (short && String(data).includes('"type":"task_note"')) {
+    // Grava só os primeiros bytes e informa isso, sem erro, como faz uma escrita parcial real.
+    short = false;
+    const bytes = Buffer.isBuffer(data) ? data.subarray(args[0], args[0] + 7) : Buffer.from(data).subarray(0, 7);
+    return writeSync(fd, bytes, 0, bytes.length, Buffer.isBuffer(data) ? args[2] : args[0]);
+  }
+  return writeSync(fd, data, ...args);
+};`, ['note', 'T1', '--text', 'Resultado registrado'], lang)
+  assert.equal(result.status, 0, result.stderr)
+  const last = JSON.parse(readFileSync(events, 'utf8').trim().split('\n').at(-1))
+  assert.equal(last.type, 'task_note')
+  assert.ok(readFileSync(events, 'utf8').trim().split('\n').every(line => JSON.parse(line)))
+})
+
+for (const lang of ['en', 'pt-BR']) test(`registro de evento sem espaço e sem conseguir truncar preserva o aviso de espaço em ${lang}`, t => {
+  // Se a restauração do tamanho anterior também falhar, a pessoa continua recebendo o aviso de espaço, agora dizendo
+  // que a última linha pode estar incompleta, em vez do erro cru da restauração.
+  const f = fixture(t); f.init()
+  const events = join(dirname(f.statePath), 'events.ndjson')
+  const result = withPreload(f, 'truncate-fails.mjs', `const writeSync = fs.writeSync;
+fs.writeSync = (fd, data, ...args) => {
+  if (String(data).includes('"type":"task_note"')) { writeSync(fd, Buffer.from('{"partial":'), 0, 11, args[2]); throw full(); }
+  return writeSync(fd, data, ...args);
+};
+fs.ftruncateSync = () => { throw Object.assign(new Error('EPERM: operation not permitted, ftruncate'), { code: 'EPERM' }); };`,
+  ['note', 'T1', '--text', 'Resultado registrado'], lang)
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, lang === 'en' ? /Insufficient disk space; the event was not recorded and the event log may end with a partial entry/ :
+    /Espaço em disco insuficiente; o evento não foi registrado e o log de eventos pode terminar com um registro parcial/)
+  assert.ok(result.stderr.includes(JSON.stringify(events)), result.stderr)
+  assert.doesNotMatch(result.stderr, /EPERM|\n\s+at |Node\.js v/)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`gravações fora do estado sem espaço param com aviso traduzido em ${lang}`, t => {
+  // Abertura do histórico, dono da trava e diretório da trava também podem esbarrar em disco cheio; em todos os casos a
+  // pessoa recebe o aviso traduzido, sem stack, e o comando seguinte funciona depois de liberar espaço.
+  const f = fixture(t); f.init()
+  const runDirectory = dirname(f.statePath), events = join(runDirectory, 'events.ndjson')
+  const cases = [
+    ['open-events.mjs', `const open = fs.openSync;
+fs.openSync = (path, flags, ...args) => {
+  if (String(path) === ${JSON.stringify(events)} && typeof flags === 'number') throw full(path);
+  return open(path, flags, ...args);
+};`, lang === 'en' ? /Insufficient disk space; the event was not recorded and the event log was kept without a partial entry/ :
+      /Espaço em disco insuficiente; o evento não foi registrado/, JSON.stringify(events)],
+    ['lock-owner.mjs', `const write = fs.writeFileSync;
+fs.writeFileSync = (path, ...args) => {
+  if (String(path).endsWith('owner.json')) throw full(path);
+  return write(path, ...args);
+};`, lang === 'en' ? /Insufficient disk space while writing .*owner\.json.*the command stopped before finishing/ :
+      /Espaço em disco insuficiente ao gravar .*owner\.json.*o comando parou antes de terminar/, 'owner.json'],
+    ['lock-dir.mjs', `const mkdir = fs.mkdirSync;
+fs.mkdirSync = (path, ...args) => {
+  if (String(path).endsWith('.lock')) throw full();
+  return mkdir(path, ...args);
+};`, lang === 'en' ? /Insufficient disk space while writing "";/ : /Espaço em disco insuficiente ao gravar "";/, '""'],
+  ]
+  for (const [name, code, message, target] of cases) {
+    const before = f.snapshot()
+    const result = withPreload(f, name, code, ['note', 'T1', '--text', 'Resultado registrado'], lang)
+    assert.equal(result.status, 1, `${name}: ${result.stderr}`)
+    assert.match(result.stderr, message)
+    assert.ok(result.stderr.includes(target), result.stderr)
+    assert.doesNotMatch(result.stderr, /\n\s+at |Node\.js v/)
+    if (name !== 'open-events.mjs') assert.deepEqual(f.snapshot(), before)
+    assert.equal(existsSync(join(runDirectory, '.lock')), false)
+  }
+  f.ok('note', 'T1', '--text', 'Registro seguinte')
+  assert.ok(readFileSync(events, 'utf8').trim().split('\n').every(line => JSON.parse(line)))
+})
+
+for (const lang of ['en', 'pt-BR']) test(`init sem espaço para selecionar a execução atual para com aviso traduzido em ${lang}`, t => {
+  // A seleção da execução atual é gravada por inteiro ou não é gravada; sem espaço, a pessoa recebe o aviso traduzido.
+  const f = fixture(t)
+  const current = join(f.graphDir, 'CURRENT')
+  const result = withPreload(f, 'current.mjs', `const write = fs.writeFileSync;
+fs.writeFileSync = (path, ...args) => {
+  if (String(path).startsWith(${JSON.stringify(current)} + '.') && String(path).endsWith('.tmp')) { write(path, 'exa'); throw full(path); }
+  return write(path, ...args);
+};`, ['init', '--plan', f.planPath, '--run', 'example'], lang)
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, lang === 'en' ? /Insufficient disk space; the original file was not replaced/ : /Espaço em disco insuficiente/)
+  assert.ok(result.stderr.includes(JSON.stringify(current)), result.stderr)
+  assert.doesNotMatch(result.stderr, /\n\s+at |Node\.js v/)
+  assert.equal(existsSync(current), false)
+  assert.deepEqual(readdirSync(f.graphDir).filter(name => name.endsWith('.tmp')), [])
 })
 
 for (const lang of ['en', 'pt-BR']) test(`start não anuncia despacho quando a gravação falha em ${lang}`, t => {

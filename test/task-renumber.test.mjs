@@ -254,6 +254,28 @@ fs.writeFileSync = (file, ...args) => {
   assert.equal(f.state().plan.source, recovered.source)
 })
 
+for (const lang of ['en', 'pt-BR']) test(`cópias de preparação da renumeração sem espaço param com aviso traduzido em ${lang}`, t => {
+  // As cópias de segurança da renumeração (estado, eventos, plano original) também podem esbarrar em disco cheio;
+  // a pessoa recebe o aviso traduzido em vez do erro cru, e o estado ativo continua o anterior.
+  const f = fixture(t), before = f.snapshot()
+  const preload = join(f.root, 'disk-full-backup.mjs')
+  writeFileSync(preload, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const copy = fs.copyFileSync;
+fs.copyFileSync = (from, to, ...args) => {
+  if (String(to).includes('task-id-backups')) throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC', path: String(to) });
+  return copy(from, to, ...args);
+};
+syncBuiltinESMExports();`)
+  const failed = f.cliWithEnv({ PRUMO_LANG: lang, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() },
+    'renumber-tasks', '--map', mapping, '--confirmed-by-user')
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, lang === 'en' ? /Insufficient disk space while writing .*task-id-backups/ : /Espaço em disco insuficiente ao gravar .*task-id-backups/)
+  assert.doesNotMatch(failed.stderr, /\n\s+at |Node\.js v/)
+  assert.deepEqual(f.snapshot(), before)
+  assert.equal(JSON.parse(f.ok('renumber-tasks', '--map', mapping, '--confirmed-by-user').stdout).applied, true)
+})
+
 test('prévia e aplicação confirmam o resultado somente depois da ativação no disco', t => {
   const f = fixture(t), before = f.snapshot()
   const preview = JSON.parse(f.ok('renumber-tasks', '--map', mapping, '--dry-run').stdout)
@@ -625,6 +647,30 @@ test('migração sem log antigo usa somente o início posterior e cria seu event
   assert.equal(events.length, 1)
   assert.equal(events[0].type, 'legacy_attempts_repaired')
 })
+
+for (const lang of ['en', 'pt-BR']) for (const previous of ['{"schemaVersion":0}', '{"partial":'])
+  test(`cópia anterior ${previous.includes('partial') ? 'truncada' : 'válida'} da migração com reparo histórico em ${lang}`, t => {
+    // A cópia anterior é mantida como está; só uma cópia ilegível (por exemplo, truncada por disco cheio) gera o aviso
+    // de que a cópia válida do estado anterior é a nova.
+    const f = fixture(t), state = f.state()
+    state.schemaVersion = 0
+    state.tasks.T3.state = 'done'
+    state.tasks.T3.attempts = [{ n: 1, startedAt: '2026-01-01T10:00:00Z' },
+      { n: 2, startedAt: '2026-01-01T11:00:00Z', endedAt: '2026-01-01T12:00:00Z' }]
+    f.save(state)
+    const schemaBackup = join(f.runDir, 'state.pre-migrate-v1.json')
+    writeFileSync(schemaBackup, previous)
+    const before = f.snapshot()
+    const result = f.cliWithEnv({ PRUMO_LANG: lang }, 'migrate')
+    assert.equal(result.status, 0, result.stderr)
+    const backup = readdirSync(f.runDir).find(path => path.includes('-legacy-'))
+    assert.equal(readFileSync(join(f.runDir, backup), 'utf8'), before[0])
+    assert.equal(readFileSync(schemaBackup, 'utf8'), previous)
+    const warning = lang === 'en'
+      ? `WARNING: previous migration backup ${schemaBackup} is not valid JSON (possibly truncated) and was kept unchanged; the state before this migration was saved to ${join(f.runDir, backup)}`
+      : `AVISO: a cópia anterior da migração ${schemaBackup} não é JSON válido (pode estar truncada) e foi mantida sem alteração; o estado anterior a esta migração foi salvo em ${join(f.runDir, backup)}`
+    assert.equal(result.stdout.includes(warning), previous.includes('partial'), result.stdout)
+  })
 
 test('migração de esquema com reparo histórico também preserva backup anterior e recibo original', t => {
   const f = fixture(t), state = f.state()
