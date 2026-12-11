@@ -577,7 +577,9 @@ function emit(name, type, task, data = {}) {
     // Uma falha ao fechar não substitui a falha já marcada da escrita; sozinha, recebe a mesma marca e o mesmo aviso.
     if (fd !== undefined) try { closeSync(fd) } catch (error) {
       if (failure) throw failure
+      // A escrita já terminou: o evento pode estar gravado, e repetir o comando sem conferir o duplicaria.
       error.prumoEventLog = path
+      error.prumoEventLogClose = true
       throw error
     }
   }
@@ -5534,6 +5536,8 @@ function atomicWriteFailure(error) {
   const full = ['ENOSPC', 'EDQUOT'].includes(error?.code)
   if (full && error.prumoInitRun)
     die(tr('Insufficient disk space; run {0} was created and selected as CURRENT, but its creation event was not recorded in {1}. Free space and continue with status; do not run init again, because the run already exists.', error.prumoInitRun, JSON.stringify(error.prumoEventLog)))
+  if (full && error.prumoEventLogClose)
+    die(tr('Insufficient disk space while closing the event log {0}; the event may already have been recorded. Free space and check status and the event log before repeating the command, so the event is not recorded twice.', JSON.stringify(error.prumoEventLog)))
   if (full && error.prumoEventLog)
     die(tr(error.prumoEventLogPartial
       ? 'Insufficient disk space; the event was not recorded and the event log may end with a partial entry: {0}. The state change may already be saved; free space, remove the incomplete last line and check status before retrying.'

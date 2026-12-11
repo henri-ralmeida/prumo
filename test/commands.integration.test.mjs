@@ -453,16 +453,25 @@ fs.writeSync = (fd, data, ...args) => {
   return writeSync(fd, data, ...args);
 };`
   const kept = lang === 'en' ? `the event log was kept without a partial entry: ${JSON.stringify(events)}` : `o log de eventos foi mantido sem registro parcial: ${JSON.stringify(events)}`
-  // Só o fechamento falha por falta de espaço: mesma marca e mesmo aviso traduzido.
+  // Só o fechamento falha por falta de espaço: a escrita já ocorreu, então o aviso diz que o evento pode estar gravado
+  // e pede conferência antes de repetir, para não duplicá-lo.
+  const beforeClose = readFileSync(events, 'utf8')
   const closeOnly = withPreload(f, 'close-only.mjs', closing('ENOSPC', false), ['note', 'T1', '--text', 'Resultado registrado'], lang)
   assert.equal(closeOnly.status, 1, closeOnly.stderr)
-  assert.ok(closeOnly.stderr.includes(JSON.stringify(events)), closeOnly.stderr)
-  assert.match(closeOnly.stderr, lang === 'en' ? /Insufficient disk space; the event was not recorded/ : /Espaço em disco insuficiente; o evento não foi registrado/)
-  assert.doesNotMatch(closeOnly.stderr, /\n\s+at |Node\.js v/)
+  assert.ok(closeOnly.stderr.includes(lang === 'en'
+    ? `Insufficient disk space while closing the event log ${JSON.stringify(events)}; the event may already have been recorded. Free space and check status and the event log before repeating the command, so the event is not recorded twice.`
+    : `Espaço em disco insuficiente ao fechar o log de eventos ${JSON.stringify(events)}; o evento pode já ter sido gravado. Libere espaço e confira o status e o log de eventos antes de repetir o comando, para que o evento não seja gravado duas vezes.`), closeOnly.stderr)
+  assert.doesNotMatch(closeOnly.stderr, /the event was not recorded|o evento não foi registrado|\n\s+at |Node\.js v/)
+  const afterClose = readFileSync(events, 'utf8')
+  assert.ok(afterClose.startsWith(beforeClose))
+  const recorded = afterClose.slice(beforeClose.length).trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(recorded.length, 1)
+  assert.equal(recorded[0].type, 'task_note')
   // A escrita falha por falta de espaço e o fechamento falha com outro erro: vale o erro marcado da escrita.
   const both = withPreload(f, 'write-and-close.mjs', closing('EIO', true), ['note', 'T1', '--text', 'Resultado registrado'], lang)
   assert.equal(both.status, 1, both.stderr)
   assert.ok(both.stderr.includes(kept), both.stderr)
+  assert.equal(readFileSync(events, 'utf8'), afterClose)
   assert.doesNotMatch(both.stderr, /EIO|\n\s+at |Node\.js v/)
   assert.ok(readFileSync(events, 'utf8').trim().split('\n').every(line => JSON.parse(line)))
 })
