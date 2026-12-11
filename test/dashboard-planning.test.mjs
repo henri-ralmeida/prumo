@@ -460,31 +460,65 @@ test('o aviso de carregamento de um painel é o mesmo enquanto ele carrega e som
   assert.deepEqual(loads(), [regions[1]])
 })
 
-test('ao diminuir a janela cada painel mantém o tamanho mínimo sem desfazer o arranjo', () => {
-  const session = new Map(), ui = dashboard('pt-BR', 1000, session), rect = { width: 1000, height: 700 }, { panes, dialog } = splitBoardHarness(ui, rect)
+test('ao diminuir a janela cada painel mantém o tamanho mínimo e, ao crescer, o arranjo escolhido volta', () => {
+  const session = new Map(), ui = dashboard('pt-BR', 1000, session), rect = { width: 1000, height: 700 }, { panes, dialog, run } = splitBoardHarness(ui, rect)
   ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c'].map(run => ({ root: 'equipe', run })) }; openSplitBoard(); addSplitPane()")
   const [a, b, c] = panes.children
   ui.run(`splitTree = { dir: 'col', sizes: [0.8, 0.2], children: [{ frame: a }, { dir: 'row', sizes: [0.86, 0.14], children: [{ frame: b }, { frame: c }] }] }
     splitAuto = false; splitLayout()`, { a, b, c })
-  const sizes = () => ui.run('JSON.stringify([splitTree.sizes, splitTree.children[1].sizes].map(list => list.map(size => Math.round(size * 1000) / 1000)))')
-  // A window that still fits every panel changes nothing.
-  Object.assign(rect, { width: 1000, height: 720 })
-  ui.resize(1000, 720)
-  assert.equal(sizes(), '[[0.8,0.2],[0.86,0.14]]')
-  // A smaller window gives the panels below 140 px the missing space, taken from their larger neighbours.
+  const round = value => Math.round(value * 1000) / 1000
+  const drawn = () => ui.run('splitView.leaves.map(leaf => [leaf.x, leaf.y, leaf.w, leaf.h])').map(box => box.map(round))
+  const original = drawn()
+  assert.deepEqual(original, [[0, 0, 1, 0.8], [0, 0.8, 0.86, 0.2], [0.86, 0.8, 0.14, 0.2]])
+  // A smaller window draws the panels below 140 px with the missing space, taken from their larger neighbours.
   Object.assign(rect, { width: 800, height: 500 })
   ui.resize(800, 500)
-  assert.equal(sizes(), '[[0.72,0.28],[0.825,0.175]]')
+  assert.deepEqual(drawn(), [[0, 0, 1, 0.72], [0, 0.72, 0.825, 0.28], [0.825, 0.72, 0.175, 0.28]])
   assert.equal(c.style.width, '17.5000%')
-  assert.equal(ui.run('splitAuto'), false, 'The arrangement stays the person’s own.')
+  assert.equal(ui.run('Math.round(splitView.dividers.find(item => item.node.dir === "row").sizes[0] * 1000)'), 825)
+  // The proportions the person chose stay saved, and a window that grows again shows them as they were.
   const saved = JSON.parse(session.get('prumo-split-layout'))
-  assert.deepEqual([saved.dir, saved.children[1].dir, saved.children[1].children.map(child => child.run)], ['col', 'row', ['b', 'c']])
-  assert.equal(Math.round(saved.children[1].sizes[1] * 1000) / 1000, 0.175)
-  // With the board closed, resizing the window leaves the board alone.
+  assert.deepEqual([saved.sizes, saved.children[1].sizes, saved.auto], [[0.8, 0.2], [0.86, 0.14], false])
+  Object.assign(rect, { width: 1000, height: 700 })
+  ui.resize(1000, 700)
+  assert.deepEqual(drawn(), original)
+  // With the board closed, resizing the window leaves it alone.
   dialog.open = false
   Object.assign(rect, { width: 300, height: 300 })
   ui.resize(300, 300)
-  assert.equal(sizes(), '[[0.72,0.28],[0.825,0.175]]')
+  assert.deepEqual(drawn(), original)
+  // Opening the board in a small window with that saved arrangement already keeps every panel usable.
+  ui.run('closeSplitPanes()')
+  Object.assign(rect, { width: 800, height: 500 })
+  ui.run('openSplitBoard()')
+  assert.deepEqual(ui.run('splitView.leaves.map(leaf => leaf.frame)').map(run), ['a', 'b', 'c'])
+  assert.deepEqual(drawn(), [[0, 0, 1, 0.72], [0, 0.72, 0.825, 0.28], [0.825, 0.72, 0.175, 0.28]])
+})
+
+test('o quadro reaberto logo depois de fechado mantém os painéis e o arraste aceita Esc mesmo com o foco num painel', () => {
+  const ui = dashboard('pt-BR'), { panes, dialog } = splitBoardHarness(ui)
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b'].map(run => ({ root: 'equipe', run })) }; openSplitBoard()")
+  // The close event of the previous opening arrives after the board was opened again.
+  const before = [...panes.children]
+  dialog.open = false
+  ui.run('openSplitBoard()')
+  assert.equal(panes.children.length, 2, 'The panels of the closed board give way to the new ones.')
+  assert.equal(panes.children.some(frame => before.includes(frame)), false)
+  const reopened = [...panes.children]
+  ui.run('closeSplitPanes()')
+  assert.deepEqual(panes.children, reopened, 'The late close event leaves the board opened again as it is.')
+
+  // Starting a drag moves the focus from the panel's page to the handle, where Esc reaches the board.
+  for (const [attr, data] of [['[data-split-move]', { splitMove: '0' }], ['[data-split-divider]', { splitDivider: '0' }]]) {
+    let focused = 0
+    ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 9, preventDefault() {},
+      target: { closest: name => name === attr ? { dataset: data, setPointerCapture() {}, focus() { focused++ } } : null } } })
+    assert.equal(focused, 1)
+    let prevented = false
+    ui.run('splitCancel(event)', { event: { preventDefault() { prevented = true } } })
+    assert.equal(prevented, true)
+    assert.equal(ui.run('splitDrag'), null)
+  }
 })
 
 test('um painel sozinho pode ser movido e ganha a demanda aberta ao lado; divisores horizontais e botões de arranjo respondem', () => {
@@ -505,7 +539,7 @@ test('um painel sozinho pode ser movido e ganha a demanda aberta ao lado; diviso
   // Dragging a divider between stacked panels moves it by the pointer's vertical distance.
   ui.run('splitPreset("col")')
   ui.run('splitPointerDown(event)', { event: { clientX: 500, clientY: 350, pointerId: 7, preventDefault() {},
-    target: { closest: name => name === '[data-split-divider]' ? { dataset: { splitDivider: '0' }, setPointerCapture() {} } : null } } })
+    target: { closest: name => name === '[data-split-divider]' ? { dataset: { splitDivider: '0' }, setPointerCapture() {}, focus() {} } : null } } })
   ui.run('splitPointerMove(event)', { event: { clientX: 500, clientY: 420 } })
   ui.run('splitPointerUp()')
   assert.equal(ui.run('Math.round(splitTree.sizes[0] * 100)'), 60)
@@ -553,14 +587,14 @@ test('o teclado troca painéis vizinhos e leva o divisor aos limites; Esc cancel
   // Esc while dragging a divider puts it back; Esc while dragging a panel drops nothing and the board stays open.
   const esc = () => { let prevented = false; ui.run('splitCancel(event)', { event: { preventDefault() { prevented = true } } }); return prevented }
   assert.equal(esc(), false, 'Without a drag Esc closes the board as usual.')
-  ui.run('splitPointerDown(event)', { event: { clientX: 860, clientY: 300, pointerId: 3, preventDefault() {}, target: { closest: name => name === '[data-split-divider]' ? { dataset: { splitDivider: String(divider) }, setPointerCapture() {} } : null } } })
+  ui.run('splitPointerDown(event)', { event: { clientX: 860, clientY: 300, pointerId: 3, preventDefault() {}, target: { closest: name => name === '[data-split-divider]' ? { dataset: { splitDivider: String(divider) }, setPointerCapture() {}, focus() {} } : null } } })
   ui.run('splitPointerMove(event)', { event: { clientX: 500, clientY: 300 } })
   assert.notEqual(left(), 0.86)
   assert.equal(esc(), true)
   assert.equal(left(), 0.86)
   assert.equal(dialog.classList.contains('split-dragging'), false)
   const before = [a, b, c].map(box)
-  ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 4, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: String(index(b)) }, setPointerCapture() {} } : null } } })
+  ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 4, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: String(index(b)) }, setPointerCapture() {}, focus() {} } : null } } })
   ui.run('splitPointerMove(event)', { event: { clientX: 990, clientY: 400 } })
   assert.equal(ui.nodes.get('#splitDrop').hidden, false)
   assert.equal(esc(), true)
@@ -569,7 +603,7 @@ test('o teclado troca painéis vizinhos e leva o divisor aos limites; Esc cancel
 
   // Dropping over the toolbar or outside the window cancels the move.
   for (const [x, y] of [[500, -10], [-10, 300], [1200, 300], [500, 760]]) {
-    ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 5, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: String(index(b)) }, setPointerCapture() {} } : null } } })
+    ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 5, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: String(index(b)) }, setPointerCapture() {}, focus() {} } : null } } })
     ui.run('splitPointerMove(event)', { event: { clientX: x, clientY: y } })
     assert.equal(ui.run('splitDrag.drop'), null, `${x},${y}`)
     ui.run('splitPointerUp()')
@@ -578,7 +612,7 @@ test('o teclado troca painéis vizinhos e leva o divisor aos limites; Esc cancel
 
   // The preview shows the share the panel really gets: a third of a row of three, not half the board.
   ui.run("splitPreset('row')")
-  ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 6, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: String(index(a)) }, setPointerCapture() {} } : null } } })
+  ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 6, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: String(index(a)) }, setPointerCapture() {}, focus() {} } : null } } })
   ui.run('splitPointerMove(event)', { event: { clientX: 995, clientY: 400 } })
   const drop = ui.nodes.get('#splitDrop')
   assert.deepEqual([drop.style.left, drop.style.width], [(200 / 3).toFixed(4) + '%', (100 / 3).toFixed(4) + '%'])
@@ -611,7 +645,7 @@ test('o teclado troca painéis vizinhos e leva o divisor aos limites; Esc cancel
   assert.equal(ui.run("splitRunLabel({ dataset: {}, contentDocument: { URL: 'http://[' } })"), '')
 
   // Closing the board in the middle of a drag leaves the panels responsive when it opens again.
-  ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 7, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: '0' }, setPointerCapture() {} } : null } } })
+  ui.run('splitPointerDown(event)', { event: { clientX: 100, clientY: 10, pointerId: 7, preventDefault() {}, target: { closest: name => name === '[data-split-move]' ? { dataset: { splitMove: '0' }, setPointerCapture() {}, focus() {} } : null } } })
   ui.run('splitPointerMove(event)', { event: { clientX: 500, clientY: 350 } })
   dialog.close = () => { dialog.open = false; ui.run('closeSplitPanes()') }
   dialog.close()
@@ -753,7 +787,7 @@ test('a tela dividida organiza os painéis lado a lado, empilhados ou em grade, 
   assert.deepEqual(box(a), [pct(0), top(0), pct(1), height(1 / 3)], 'Other keys leave the layout unchanged.')
 
   // Dragging a handle shows where the panel will land, then docks it there.
-  const pointer = (name, x, y, index) => ui.run(`${name}(event)`, { event: { clientX: x, clientY: y, pointerId: 1, preventDefault() {}, target: { closest: selector => selector === '[data-split-move]' && index !== undefined ? { dataset: { splitMove: String(index) }, setPointerCapture() {} } : null } } })
+  const pointer = (name, x, y, index) => ui.run(`${name}(event)`, { event: { clientX: x, clientY: y, pointerId: 1, preventDefault() {}, target: { closest: selector => selector === '[data-split-move]' && index !== undefined ? { dataset: { splitMove: String(index) }, setPointerCapture() {}, focus() {} } : null } } })
   pointer('splitPointerDown', 500, 10, ui.run('splitView.leaves.findIndex(leaf => leaf.frame === target)', { target: a }))
   assert.equal(dialog.classList.contains('split-dragging'), true)
   pointer('splitPointerMove', 502, 11)
@@ -785,7 +819,7 @@ test('a tela dividida organiza os painéis lado a lado, empilhados ou em grade, 
 
   // Dragging a divider follows the pointer from where the drag started.
   const dividerIndex = ui.run('splitView.dividers.findIndex(item => item.node.dir === "row")')
-  ui.run('splitPointerDown(event)', { event: { clientX: 333, clientY: 300, pointerId: 2, preventDefault() {}, target: { closest: selector => selector === '[data-split-divider]' ? { dataset: { splitDivider: String(dividerIndex) }, setPointerCapture() {} } : null } } })
+  ui.run('splitPointerDown(event)', { event: { clientX: 333, clientY: 300, pointerId: 2, preventDefault() {}, target: { closest: selector => selector === '[data-split-divider]' ? { dataset: { splitDivider: String(dividerIndex) }, setPointerCapture() {}, focus() {} } : null } } })
   ui.run('splitPointerMove(event)', { event: { clientX: 433, clientY: 300 } })
   assert.match(chrome(), /class="split-divider active"/)
   assert.equal(Number.parseFloat(b.style.width).toFixed(2), (100 / 3 + 10).toFixed(2))
@@ -813,7 +847,7 @@ test('a tela dividida organiza os painéis lado a lado, empilhados ou em grade, 
   ui.run("splitPreset('grid'); splitMove(target, 'left', target)", { target: a })
   assert.deepEqual(box(a), [pct(0), top(0), pct(1), height(1)])
   ui.run('splitPointerMove(event); splitPointerUp()', { event: { clientX: 0, clientY: 0 } })
-  dialog.close = () => ui.run('closeSplitPanes()')
+  dialog.close = () => { dialog.open = false; ui.run('closeSplitPanes()') }
   dialog.close()
   assert.equal(ui.nodes.get('#splitChrome').innerHTML, '')
   ui.run("splitPreset('row')")

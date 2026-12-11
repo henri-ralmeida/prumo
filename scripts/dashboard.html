@@ -2883,17 +2883,30 @@ const splitPct = value => (value * 100).toFixed(4) + '%'
 const splitMoveLabel = number => tr('Move panel {0}: drag it onto another panel, use the arrow keys to dock it on a side of the screen, or Shift and an arrow key to swap it with the neighbouring panel', number)
 const SPLIT_STORE = 'prumo-split-layout'
 
+// The proportions the person chose stay saved; only the drawn layout gives a panel below a usable width or height
+// the missing space, taken from its larger neighbours in proportion, so a window that grows again shows the
+// saved arrangement. A board not shown yet has no size and keeps the saved proportions.
+function splitFitSizes(sizes, span) {
+  if (!(span > 0)) return sizes
+  const min = Math.min(SPLIT_MIN_PX / span, 1 / sizes.length)
+  const need = sizes.reduce((sum, size) => sum + Math.max(0, min - size), 0)
+  if (need <= 1e-9) return sizes
+  const spare = sizes.reduce((sum, size) => sum + Math.max(0, size - min), 0)
+  return sizes.map(size => size < min ? min : size - (size - min) / spare * need)
+}
+
 function splitWalk(tree) {
-  const leaves = [], dividers = []
+  const leaves = [], dividers = [], rect = $('#splitPanes').getBoundingClientRect()
   const walk = (node, x, y, w, h) => {
     if (node.frame) { leaves.push({ frame: node.frame, x, y, w, h }); return }
+    const sizes = splitFitSizes(node.sizes, node.dir === 'row' ? w * rect.width : h * rect.height)
     let offset = 0
     node.children.forEach((child, i) => {
-      const size = node.sizes[i]
+      const size = sizes[i]
       if (node.dir === 'row') walk(child, x + offset * w, y, size * w, h)
       else walk(child, x, y + offset * h, w, size * h)
       offset += size
-      if (i < node.children.length - 1) dividers.push({ node, index: i, x: node.dir === 'row' ? x + offset * w : x, y: node.dir === 'row' ? y : y + offset * h, w, h })
+      if (i < node.children.length - 1) dividers.push({ node, index: i, sizes, x: node.dir === 'row' ? x + offset * w : x, y: node.dir === 'row' ? y : y + offset * h, w, h })
     })
   }
   if (tree) walk(tree, 0, 0, 1, 1)
@@ -2954,7 +2967,7 @@ function splitLayout() {
       `<button type="button" data-split-close="${i}" aria-label="${close}" title="${close}">${SPLIT_ICONS.close}</button></div>`
   }).join('') + dividers.map((divider, i) => {
     const vertical = divider.node.dir === 'row'
-    const value = Math.round(divider.node.sizes.slice(0, divider.index + 1).reduce((sum, size) => sum + size, 0) * 100)
+    const value = Math.round(divider.sizes.slice(0, divider.index + 1).reduce((sum, size) => sum + size, 0) * 100)
     const place = `left:${splitPct(divider.x)};top:${splitPct(divider.y)};` + (vertical ? `height:${splitPct(divider.h)}` : `width:${splitPct(divider.w)}`)
     const active = splitDrag?.node === divider.node && splitDrag.index === divider.index ? ' active' : ''
     return `<div class="split-divider${active}" role="separator" tabindex="0" data-split-divider="${i}" aria-orientation="${vertical ? 'vertical' : 'horizontal'}" ` +
@@ -3028,25 +3041,9 @@ function splitResize(divider, delta) {
   splitLayout()
 }
 
-// A smaller window keeps every panel at a usable width and height: panels that fall below it take the missing
-// space from their larger neighbours in proportion, and the rest of the arrangement stays as it was.
+// The drawn layout follows the window, so panels keep their minimum size while the saved proportions stay as chosen.
 function splitFit() {
-  if (!$('#splitBoard').open || !splitTree) return
-  const rect = $('#splitPanes').getBoundingClientRect()
-  let changed = false
-  const fit = (node, w, h) => {
-    if (node.frame) return
-    const row = node.dir === 'row', min = Math.min(SPLIT_MIN_PX / (row ? w : h), 1 / node.children.length)
-    const need = node.sizes.reduce((sum, size) => sum + Math.max(0, min - size), 0)
-    if (need > 1e-9) {
-      const spare = node.sizes.reduce((sum, size) => sum + Math.max(0, size - min), 0)
-      node.sizes = node.sizes.map(size => size < min ? min : size - (size - min) / spare * need)
-      changed = true
-    }
-    node.children.forEach((child, i) => fit(child, row ? w * node.sizes[i] : w, row ? h : h * node.sizes[i]))
-  }
-  fit(splitTree, rect.width, rect.height)
-  if (changed) splitLayout()
+  if ($('#splitBoard').open) splitLayout()
 }
 
 function splitLeafAt(x, y) { return splitView.leaves.find(item => x >= item.x && x <= item.x + item.w && y >= item.y && y <= item.y + item.h) }
@@ -3079,6 +3076,8 @@ function splitPointerDown(event) {
   if (!move && !divider) return
   event.preventDefault()
   ;(move ?? divider).setPointerCapture?.(event.pointerId)
+  // The handle takes the focus from a panel's page, so Esc reaches the board and cancels the drag.
+  ;(move ?? divider).focus()
   if (move) splitDrag = { frame: splitView.leaves[Number(move.dataset.splitMove)]?.frame, startX: event.clientX, startY: event.clientY, drop: null }
   else {
     const item = splitView.dividers[Number(divider.dataset.splitDivider)]
@@ -3255,7 +3254,8 @@ function splitShowCurrent() {
   const root = SELECTED_ROOT ?? CURRENT_ROOT, run = SELECTED_RUN ?? CURRENT_RUN
   if (!root || !run) return
   if (splitLeaves().some(leaf => { const url = splitFrameUrl(leaf.frame); return url.searchParams.get('root') === root && url.searchParams.get('run') === run })) return
-  const item = (RUN_CATALOG.runs ?? []).find(entry => entry.root === root && entry.run === run)
+  // Only a restored arrangement reaches here, and it is restored only from a list of plans that has its runs.
+  const item = RUN_CATALOG.runs.find(entry => entry.root === root && entry.run === run)
   if (item && runComplete(item)) return
   const frame = splitFrame(root, run), first = splitLeaves()[0]?.frame
   if (splitAuto) { splitInsert(frame, 'left', first); splitEvenGrid() } else splitInsert(frame, 'left', first, true)
@@ -3265,9 +3265,13 @@ function splitShowCurrent() {
 
 function openSplitBoard() {
   if (SPLIT_PANE || GUIDE_DEMO || $('#splitBoard').open) return
+  // A board closed a moment ago may not have handled its close event yet; its panels go before the new ones come.
+  if ($('#splitPanes').childElementCount) closeSplitPanes()
   if (restoreSplitLayout(RUN_CATALOG)) splitShowCurrent()
   else if (!addSplitPane(false)) return
   $('#splitBoard').showModal()
+  // The board only has a size once shown, so the minimum panel size applies from the first frame.
+  splitLayout()
   // Before the list of plans arrives, the board asks the server instead of reporting that nothing else is in progress.
   if (RUN_CATALOG === RUN_CATALOG_PENDING) {
     if ($('#splitPanes').childElementCount < SPLIT_DEFAULT) addFreshSplitPane()
@@ -3279,6 +3283,8 @@ function openSplitBoard() {
 }
 
 function closeSplitPanes() {
+  // The close event arrives after the dialog closes; a board opened again in the meantime keeps its panels.
+  if ($('#splitBoard').open) return
   $('#splitPanes').replaceChildren()
   splitTree = null
   splitDrag = null
@@ -3740,7 +3746,8 @@ function layout(tasks) {
   // evitando que um plano longo force todos os cards para uma única coluna vertical.
   // À esquerda fica o trilho das fases (PAD). À direita a margem PAD se mantém, salvo quando reduzi-la a 32px
   // (o botão da barra lateral, de 24px, com folga de 8px) acomoda mais uma coluna de 160px: assim duas colunas
-  // cabem a partir de 416px, como num painel da tela dividida, e as demais larguras seguem iguais.
+  // cabem a partir de 416px, como num painel da tela dividida. Em outras larguras (por exemplo 600, 800 e 1024px) a
+  // margem menor também abre mais uma coluna: o board mostra quantas colunas couberem.
   const columnsIn = (width) => Math.max(1, Math.floor((Math.max(1, width) + gapX) / (minNodeW + gapX)))
   const viewportCapacity = columnsIn(viewportWidth - PAD - 32)
   const rightMargin = columnsIn(viewportWidth - 2 * PAD) >= viewportCapacity ? PAD : 32
