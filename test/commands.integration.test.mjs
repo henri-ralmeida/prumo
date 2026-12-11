@@ -202,6 +202,79 @@ fs.writeFileSync = (file, ...args) => {
   assert.equal(readFileSync(backup, 'utf8'), before[0])
 })
 
+for (const lang of ['en', 'pt-BR']) test(`migração sem espaço em disco orienta a retomada e refaz a cópia truncada em ${lang}`, t => {
+  // A cópia anterior à migração é a forma de recuperar o estado; sem espaço, a migração para com o aviso traduzido e
+  // preserva estado e eventos. Uma cópia truncada deixada por uma falha antiga é refeita na próxima migração.
+  const f = fixture(t); f.init()
+  const legacy = f.state(); legacy.schemaVersion = 0
+  writeFileSync(f.statePath, JSON.stringify(legacy, null, 2))
+  const backup = join(dirname(f.statePath), 'state.pre-migrate-v1.json')
+  const preload = join(f.root, 'disk-full-migration.mjs')
+  writeFileSync(preload, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const write = fs.writeFileSync, copy = fs.copyFileSync;
+const full = () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+fs.copyFileSync = (from, to, ...args) => {
+  if (String(to) === ${JSON.stringify(backup)}) { write(to, ''); throw full(); }
+  return copy(from, to, ...args);
+};
+fs.writeFileSync = (file, ...args) => {
+  if (String(file).startsWith(${JSON.stringify(backup)} + '.') && String(file).endsWith('.tmp')) { write(file, '{"partial":'); throw full(); }
+  return write(file, ...args);
+};
+syncBuiltinESMExports();`)
+  const before = f.snapshot()
+  const failed = spawnSync(process.execPath, [engine, 'migrate', '--lang', lang], {
+    env: { ...f.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() },
+    cwd: f.root, encoding: 'utf8', timeout: 20000, windowsHide: true,
+  })
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, lang === 'en' ? /Insufficient disk space/ : /Espaço em disco insuficiente/)
+  assert.ok(failed.stderr.includes(JSON.stringify(backup)), failed.stderr)
+  assert.doesNotMatch(failed.stderr, /\n\s+at |Node\.js v/)
+  assert.deepEqual(f.snapshot(), before)
+  assert.equal(existsSync(backup), false)
+  assert.deepEqual(readdirSync(dirname(f.statePath)).filter(name => name.endsWith('.tmp')), [])
+  // Cópia truncada por uma falha de uma versão anterior: a migração seguinte a refaz com o estado anterior.
+  writeFileSync(backup, '')
+  f.ok('migrate')
+  assert.equal(readFileSync(backup, 'utf8'), before[0])
+  assert.equal(f.state().schemaVersion, 1)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`registro de evento sem espaço em disco não deixa linha parcial e orienta em ${lang}`, t => {
+  // Sem espaço, o evento não entra pela metade no histórico; a pessoa recebe o aviso traduzido e o histórico segue legível.
+  const f = fixture(t); f.init()
+  const events = join(dirname(f.statePath), 'events.ndjson')
+  const preload = join(f.root, 'disk-full-events.mjs')
+  writeFileSync(preload, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const append = fs.appendFileSync, writeSync = fs.writeSync;
+const full = () => Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+const target = data => String(data).includes('"type":"task_note"');
+fs.appendFileSync = (file, data, ...args) => {
+  if (target(data)) { append(file, '{"partial":'); throw full(); }
+  return append(file, data, ...args);
+};
+fs.writeSync = (fd, data, ...args) => {
+  if (target(data)) { writeSync(fd, '{"partial":', ...args); throw full(); }
+  return writeSync(fd, data, ...args);
+};
+syncBuiltinESMExports();`)
+  const eventsBefore = readFileSync(events, 'utf8')
+  const failed = spawnSync(process.execPath, [engine, 'note', 'T1', '--text', 'Resultado registrado', '--lang', lang], {
+    env: { ...f.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() },
+    cwd: f.root, encoding: 'utf8', timeout: 20000, windowsHide: true,
+  })
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, lang === 'en' ? /Insufficient disk space; the event was not recorded/ : /Espaço em disco insuficiente; o evento não foi registrado/)
+  assert.ok(failed.stderr.includes(JSON.stringify(events)), failed.stderr)
+  assert.doesNotMatch(failed.stderr, /\n\s+at |Node\.js v/)
+  assert.equal(readFileSync(events, 'utf8'), eventsBefore)
+  f.ok('note', 'T1', '--text', 'Registro seguinte')
+  assert.ok(readFileSync(events, 'utf8').trim().split('\n').every(line => JSON.parse(line)))
+})
+
 for (const lang of ['en', 'pt-BR']) test(`start não anuncia despacho quando a gravação falha em ${lang}`, t => {
   const f = fixture(t); f.init(); f.prepare()
   const preload = join(f.root, 'start-write-failure.mjs')

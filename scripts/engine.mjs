@@ -74,6 +74,7 @@
 import {
   mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync,
   rmSync, statSync, lstatSync, copyFileSync, realpathSync, renameSync, constants,
+  openSync, fstatSync, writeSync, ftruncateSync, closeSync,
 } from 'node:fs'
 import { randomUUID, createHash } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -374,7 +375,9 @@ function migrateState(name, { check = false, quiet = false } = {}) {
   const schemaBackup = join(dir, `state.pre-migrate-v${STATE_SCHEMA_VERSION}.json`)
   const backup = legacy.repairs.length > 0 && existsSync(schemaBackup)
     ? join(dir, `state.pre-migrate-v${STATE_SCHEMA_VERSION}-legacy-${randomUUID()}.json`) : schemaBackup
-  if (!existsSync(backup)) copyFileSync(join(dir, 'state.json'), backup)
+  // A cópia anterior à migração é gravada por inteiro ou não é gravada; uma cópia truncada por falta de espaço em uma
+  // versão anterior não é JSON válido e é refeita, para que a migração nunca dependa de um backup inutilizável.
+  if (!existsSync(backup) || !readableJson(backup)) writeAtomicState(backup, readFileSync(join(dir, 'state.json'), 'utf8'))
   repairTerminalAttempts(state, events)
   if (!status.schemaNeeded) {
     saveState(name, state)
@@ -535,9 +538,24 @@ function withLock(name, fn) {
   }
 }
 
+function readableJson(path) {
+  try { JSON.parse(readFileSync(path, 'utf8')); return true } catch { return false }
+}
+
+// Uma falha ao acrescentar o evento devolve o registro ao tamanho anterior, sem linha parcial; com falta de espaço,
+// a pessoa recebe o aviso traduzido em vez do erro cru.
 function emit(name, type, task, data = {}) {
   const line = JSON.stringify({ at: new Date().toISOString(), type, task, ...data })
-  appendFileSync(eventsPath(name), line + '\n')
+  // Sem O_APPEND: no Windows um descritor só de acréscimo não pode ser truncado de volta ao tamanho anterior.
+  const path = eventsPath(name), fd = openSync(path, constants.O_CREAT | constants.O_WRONLY)
+  try {
+    const size = fstatSync(fd).size
+    try { writeSync(fd, line + '\n', size) } catch (error) {
+      ftruncateSync(fd, size)
+      error.prumoEventLog = path
+      throw error
+    }
+  } finally { closeSync(fd) }
 }
 
 function eventsPath(name) {
@@ -5453,6 +5471,8 @@ function assertMigrationCommandAllowed(state, command) {
   die('migration is blocked by unsafe in-flight planning; only legacy attempt continuation, read-only commands, sync-plan and note are allowed')
 }
 function atomicWriteFailure(error) {
+  if (error?.code === 'ENOSPC' && error.prumoEventLog)
+    die(tr('Insufficient disk space; the event was not recorded and the event log was kept without a partial entry: {0}. The state change may already be saved; free space and check status before retrying.', JSON.stringify(error.prumoEventLog)))
   if (error?.code === 'ENOSPC' && error.prumoAtomicFile)
     die(tr('Insufficient disk space; the original file was not replaced: {0}. Free space and retry.', JSON.stringify(error.prumoAtomicFile)))
   throw error
