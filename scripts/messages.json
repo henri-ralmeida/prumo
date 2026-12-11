@@ -121,6 +121,8 @@
   "wait until an agent slot is available ({0})": "aguarde até haver vaga de agente ({0})",
   "sync-plan effect: run resume-run once before the steps below": "efeito do sync-plan: rode resume-run uma vez antes dos passos abaixo",
   "once {0} are paused as their lines above say": "quando {0} estiverem pausadas conforme as linhas acima",
+  "wait until the discussion of {0} ends and frees an agent slot ({1})": "aguarde até que a discussão de {0} termine e libere uma vaga de agente ({1})",
+  "phase {0}": "fase {0}",
   "{0}; then {1}": "{0}; depois {1}",
   "pause-replanning {0} --reason <reason>": "pause-replanning {0} --reason <motivo>",
   "the user authorizes {0} again with authorize --scope tasks:{0} --confirmed-by-user": "o usuário autoriza {0} de novo com authorize --scope tasks:{0} --confirmed-by-user",

@@ -2406,16 +2406,34 @@ function runPaused(state) {
 // Simula, com as mesmas pré-condições dos comandos, os passos que levam a tarefa à próxima discussão:
 // a própria (begin-discussion) ou a da fase. A autorização revogada por este sync exige nova autorização,
 // cujo modo ainda é desconhecido; por isso os despachos levam --confirmed-by-user, que o modo automático ignora.
-function nextDiscussionSteps(state, task, revokesAuthorization) {
+// As linhas impressas são seguidas em ordem e disputam as mesmas vagas de agentes: a simulação compartilhada
+// aplica cada passo já impresso (pausas liberam a vaga; discussões iniciadas a ocupam até terminar).
+function simulateTask(sim, task) {
+  sim.state = { ...sim.state, tasks: { ...sim.state.tasks, [task.id]: task } }
+}
+
+// Sem vaga, o passo seguinte espera; a discussão iniciada mais cedo nas linhas acima é a que a libera.
+function slotWaitStep(sim, message) {
+  const freed = sim.occupants.shift()
+  // A causa vem da mesma mensagem de recusa do motor, traduzida como ela.
+  if (!freed) return tr('wait until an agent slot is available ({0})', tr(message))
+  freed.release()
+  return tr('wait until the discussion of {0} ends and frees an agent slot ({1})', freed.label, tr(message))
+}
+
+function nextDiscussionSteps(state, task, revokesAuthorization, sim = { state, occupants: [] }) {
+  state = sim.state
+  task = state.tasks[task.id] ?? task
   const id = displayIdentifier(task.id), steps = []
   const reauthorize = needsReauthorization(task) || (revokesAuthorization && Boolean(taskAuthorization(task)))
   const confirm = reauthorize || taskAuthorization(task)?.mode === 'manual' ? ' --confirmed-by-user' : ''
   const authorize = tr('the user authorizes {0} again with authorize --scope tasks:{0} --confirmed-by-user', id)
   const individual = item => state.plan.planningMode === 'phase' && item.phase ? true : item.individualPlanning
   let current = task
+  const finish = result => { simulateTask(sim, current); return result }
   if (current.state === 'blocked' && isExternalBlock(current)) {
     const { previous, needsReplanning, target } = unblockTarget(state, current)
-    if (!['pending', 'discussing', 'planning', 'running', 'reviewing', 'failed'].includes(previous)) return { own: Boolean(current.individualPlanning), steps, accepted: false }
+    if (!['pending', 'discussing', 'planning', 'running', 'reviewing', 'failed'].includes(previous)) return finish({ own: Boolean(current.individualPlanning), steps, accepted: false })
     const dispatch = ['running', 'reviewing'].includes(target)
     if (dispatch || target === 'planning') {
       // Retomar trabalho ativo ocupa o agente original: as mesmas condições de unblock definem a espera ou a recusa.
@@ -2423,8 +2441,8 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
       const available = inputs ? null : availabilityProblem(state, current, target, target === 'planning' ? current.planner : current.agent)
       const problem = inputs ?? available
       if (problem?.waiting) steps.push(tr('wait until {0} are done or skipped', problem.waiting.map(displayIdentifier).join(', ')))
-      else if (problem?.kind === 'slot') steps.push(tr('wait until an agent slot is available ({0})', problem.message))
-      else if (problem) return { own: Boolean(current.individualPlanning), steps, accepted: false }
+      else if (problem?.kind === 'slot') steps.push(slotWaitStep(sim, problem.message))
+      else if (problem) return finish({ own: Boolean(current.individualPlanning), steps, accepted: false })
       if (dispatch && reauthorize) steps.push(authorize)
     }
     // Um bloqueio com pergunta só termina com a resposta do usuário.
@@ -2438,7 +2456,7 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
     steps.push(tr('pause-replanning {0} --reason <reason>', id))
     current = { ...current, state: 'blocked', blockKind: 'replan', stateBeforeBlock: current.state, individualPlanning: individual(current) }
   }
-  if (!current.individualPlanning) return { own: false, steps, accepted: true }
+  if (!current.individualPlanning) return finish({ own: false, steps, accepted: true })
   if (current.state === 'failed') {
     if (reauthorize && !steps.includes(authorize)) steps.push(authorize)
     // O retry confere a fonte aprovada do plano; uma divergência precisa ser resolvida pela pessoa antes.
@@ -2453,9 +2471,15 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
   const wait = waiting.length && tr('wait until {0} are done or skipped', waiting.map(displayIdentifier).join(', '))
   if (wait && !steps.includes(wait)) steps.push(wait)
   const readiness = discussionReadiness(state, current)
-  if (!current.discussionRequired || !readiness.accepted || readiness.openCurrentRound) return { own: true, steps, accepted: false }
+  if (!current.discussionRequired || !readiness.accepted || readiness.openCurrentRound) return finish({ own: true, steps, accepted: false })
+  const discussionAgent = `orchestrator:${current.id}`
+  const slot = availabilityProblem(sim.state, current, 'discussing', discussionAgent)
+  if (slot?.kind === 'slot') steps.push(slotWaitStep(sim, slot.message))
   steps.push(`begin-discussion ${id}`)
-  return { own: true, steps, accepted: true }
+  current = { ...current, state: 'discussing', discussionAttempts: [...current.discussionAttempts ?? [], { agent: discussionAgent }] }
+  const begun = current
+  sim.occupants.push({ label: id, release: () => simulateTask(sim, { ...sim.state.tasks[begun.id], state: 'pending' }) })
+  return finish({ own: true, steps, accepted: true })
 }
 
 const joinSteps = steps => steps.reduce((left, right) => tr('{0}; then {1}', left, right))
@@ -2465,6 +2489,7 @@ const joinSteps = steps => steps.reduce((left, right) => tr('{0}; then {1}', lef
 function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAuthorization = false) {
   // Com a execução pausada, o motor recusa unblock, retry e begin-* até a retomada explícita, que vale para todas as linhas.
   if (phaseIds.length && runPaused(state)) log('[prumo] ' + tr('sync-plan effect: run resume-run once before the steps below'))
+  const sim = { state, occupants: [] }
   for (const phaseId of phaseIds) {
     const phase = displayIdentifier(phaseId)
     // O motor recusa a discussão da fase enquanto uma tarefa alvo estiver em execução ou revisão; pausadas, elas
@@ -2474,15 +2499,6 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
       { ...task, state: 'blocked', blockKind: 'replan', stateBeforeBlock: task.state, individualPlanning: true }])) } }
     const remaining = phaseDiscussionTargets(paused, phaseId, { targetsFallback: true })
     const blockers = phasePlanningBlockers(paused, phaseId)
-    // begin-phase-discussion também recusa com todas as vagas de agentes ocupadas; isso só espera uma vaga.
-    const occ = occupancy(paused), full = occ.busy.length >= occ.cap
-    // A linha da fase vem depois das linhas das tarefas: a pausa de cada tarefa ativa já está na linha dela e não se repete.
-    const phaseLine = remaining.length && (active.length || blockers.length || full) &&
-      ('[prumo] ' + tr('sync-plan effect: phase {0} needs a new discussion; next: {1}', phase, joinSteps([
-        ...(active.length ? [tr('once {0} are paused as their lines above say', active.map(task => displayIdentifier(task.id)).join(', '))] : []),
-        ...(blockers.length ? [tr('wait until the dependencies of phase {0} in {1} are done or skipped', phase, blockers.map(displayIdentifier).join(', '))] : []),
-        ...(full ? [tr('wait until an agent slot is available ({0})', `${occ.busy.length} agents busy (cap ${occ.cap})`)] : []),
-        `begin-phase-discussion ${phase}`])))
     for (const task of Object.values(state.tasks).filter(item => item.phase === phaseId)) {
       const id = displayIdentifier(task.id)
       if (['done', 'skipped'].includes(task.state))
@@ -2493,7 +2509,7 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
       else if (hasCurrentTaskPlan(state, task))
         log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its current task plan remains valid', id, task.state))
       else {
-        const { own, steps, accepted } = nextDiscussionSteps(state, task, revokesAuthorization)
+        const { own, steps, accepted } = nextDiscussionSteps(state, task, revokesAuthorization, sim)
         if (own && accepted)
           log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; it plans on its own, not in phase {2}; next: {3}', id, task.state, phase, joinSteps(steps)))
         else if (own)
@@ -2508,7 +2524,26 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
           log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; needs a new discussion of phase {2} before planning', id, task.state, phase))
       }
     }
-    if (phaseLine) log(phaseLine)
+    if (!remaining.length) continue
+    // A linha da fase vem depois das linhas das tarefas: a pausa de cada tarefa ativa já está na linha dela e não se repete.
+    // begin-phase-discussion também recusa com todas as vagas ocupadas, inclusive pelas discussões iniciadas acima.
+    const occ = occupancy(sim.state)
+    const slot = occ.busy.length >= occ.cap ? slotWaitStep(sim, `${occ.busy.length} agents busy (cap ${occ.cap})`) : null
+    if (active.length || blockers.length || slot)
+      log('[prumo] ' + tr('sync-plan effect: phase {0} needs a new discussion; next: {1}', phase, joinSteps([
+        ...(active.length ? [tr('once {0} are paused as their lines above say', active.map(task => displayIdentifier(task.id)).join(', '))] : []),
+        ...(blockers.length ? [tr('wait until the dependencies of phase {0} in {1} are done or skipped', phase, blockers.map(displayIdentifier).join(', '))] : []),
+        ...(slot ? [slot] : []),
+        `begin-phase-discussion ${phase}`])))
+    // A rodada da fase ocupa uma vaga por alvo enquanto houver vagas, como em begin-phase-discussion.
+    const free = Math.max(0, occupancy(sim.state).cap - occupancy(sim.state).busy.length)
+    const workers = Object.fromEntries(remaining.slice(0, free).map(task => [task.id, { agent: `orchestrator:${task.id}` }]))
+    const workflow = sim.state.phaseWorkflows?.[phaseId] ?? { id: phaseId }
+    sim.state = { ...sim.state, phaseWorkflows: { ...sim.state.phaseWorkflows, [phaseId]: { ...workflow, state: 'discussing',
+      discussionAttempts: [...workflow.discussionAttempts ?? [], { workers }] } } }
+    if (Object.keys(workers).length) sim.occupants.push({ label: tr('phase {0}', phase), release: () => {
+      sim.state = { ...sim.state, phaseWorkflows: { ...sim.state.phaseWorkflows, [phaseId]: workflow } }
+    } })
   }
 }
 
