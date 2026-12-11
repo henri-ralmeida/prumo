@@ -2391,7 +2391,16 @@ function unblockTarget(state, task, handoff = false) {
 function discussionReadiness(state, task) {
   const stalePlanning = task.state === 'planning' && task.planningAttempts?.at(-1)?.context !== planningContext(state, task)
   const pausedExecution = task.planningRequired && task.state === 'blocked' && ['running', 'reviewing'].includes(task.stateBeforeBlock)
-  return { stalePlanning, pausedExecution, accepted: ['pending', 'discussing'].includes(task.state) || stalePlanning || pausedExecution }
+  const open = task.discussionAttempts?.at(-1)
+  const openRound = task.state === 'discussing' && open && !open.endedAt
+  const staleDiscussion = Boolean(openRound && (open.context !== planningContext(state, task) ||
+    open.attempt !== task.attempts.length + (task.planningReturn ? 0 : 1)))
+  return { stalePlanning, pausedExecution, staleDiscussion, openCurrentRound: Boolean(openRound && !staleDiscussion),
+    accepted: ['pending', 'discussing'].includes(task.state) || stalePlanning || pausedExecution }
+}
+
+function runPaused(state) {
+  return Boolean(state.runPause && !state.runPause.endedAt)
 }
 
 // Simula, com as mesmas pré-condições dos comandos, os passos que levam a tarefa à próxima discussão:
@@ -2403,13 +2412,22 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
   const confirm = reauthorize || taskAuthorization(task)?.mode === 'manual' ? ' --confirmed-by-user' : ''
   const authorize = tr('the user authorizes {0} again with authorize --scope tasks:{0} --confirmed-by-user', id)
   const individual = item => state.plan.planningMode === 'phase' && item.phase ? true : item.individualPlanning
+  // Com a execução pausada, o motor recusa unblock, retry e begin-* até a retomada explícita.
+  if (runPaused(state)) steps.push('resume-run')
   let current = task
   if (current.state === 'blocked' && isExternalBlock(current)) {
     const { previous, needsReplanning, target } = unblockTarget(state, current)
     if (!['pending', 'discussing', 'planning', 'running', 'reviewing', 'failed'].includes(previous)) return { own: Boolean(current.individualPlanning), steps, accepted: false }
     const dispatch = ['running', 'reviewing'].includes(target)
-    if (dispatch && reauthorize) steps.push(authorize)
-    steps.push(`unblock ${id}${dispatch ? confirm : ''}`)
+    if (dispatch) {
+      // Retomar a execução exige as mesmas entradas do início; um recibo diferente é decisão do usuário.
+      const inputs = executionInputsProblem(state, current)
+      if (inputs?.waiting) steps.push(tr('wait until {0} are done or skipped', inputs.waiting.map(displayIdentifier).join(', ')))
+      else if (inputs) return { own: Boolean(current.individualPlanning), steps, accepted: false }
+      if (reauthorize) steps.push(authorize)
+    }
+    // Um bloqueio com pergunta só termina com a resposta do usuário.
+    steps.push(current.blockQuestion ? tr('unblock {0} --answer <answer from the user>', id) + (dispatch ? confirm : '') : `unblock ${id}${dispatch ? confirm : ''}`)
     const restored = current.phaseDeferred ? current.phaseDeferred.individualPlanning : current.individualPlanning
     current = needsReplanning
       ? { ...current, blockKind: 'replan', stateBeforeBlock: previous, individualPlanning: individual(current) }
@@ -2422,6 +2440,9 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
   if (!current.individualPlanning) return { own: false, steps, accepted: true }
   if (current.state === 'failed') {
     if (reauthorize && !steps.includes(authorize)) steps.push(authorize)
+    // O retry confere a fonte aprovada do plano; uma divergência precisa ser resolvida pela pessoa antes.
+    const source = retrySourceProblem(state, current.id)
+    if (source) steps.push(tr('resolve before retry: {0}', source))
     steps.push(retryCapReached(current)
       ? tr('{0} only if the user decides on another attempt beyond the cap of {1}', `retry ${id} --force${confirm}`, current.maxAttempts ?? MAX_ATTEMPTS_SOFT)
       : `retry ${id}${confirm}`)
@@ -2429,7 +2450,8 @@ function nextDiscussionSteps(state, task, revokesAuthorization) {
   }
   const waiting = openDependencies(state, current)
   if (waiting.length) steps.push(tr('wait until {0} are done or skipped', waiting.map(displayIdentifier).join(', ')))
-  if (!discussionReadiness(state, current).accepted) return { own: true, steps, accepted: false }
+  const readiness = discussionReadiness(state, current)
+  if (!current.discussionRequired || !readiness.accepted || readiness.openCurrentRound) return { own: true, steps, accepted: false }
   steps.push(`begin-discussion ${id}`)
   return { own: true, steps, accepted: true }
 }
@@ -2448,8 +2470,9 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
       { ...task, state: 'blocked', blockKind: 'replan', stateBeforeBlock: task.state, individualPlanning: true }])) } }
     const remaining = phaseDiscussionTargets(paused, phaseId, { targetsFallback: true })
     const blockers = phasePlanningBlockers(paused, phaseId)
-    if (remaining.length && (active.length || blockers.length))
+    if (remaining.length && (active.length || blockers.length || runPaused(state)))
       log('[prumo] ' + tr('sync-plan effect: phase {0} needs a new discussion; next: {1}', phase, joinSteps([
+        ...(runPaused(state) ? ['resume-run'] : []),
         ...active.map(task => tr('pause-replanning {0} --reason <reason>', displayIdentifier(task.id))),
         ...(blockers.length ? [tr('wait until the dependencies of phase {0} in {1} are done or skipped', phase, blockers.map(displayIdentifier).join(', '))] : []),
         `begin-phase-discussion ${phase}`])))
@@ -2717,15 +2740,20 @@ function explicitRedoDecision(stage, task) {
     confirmedByUser: true, reason: args.reason.trim(), at: new Date().toISOString() }
 }
 
+function retrySourceProblem(state, id) {
+  if (!state.plan.source || !existsSync(state.plan.source)) return null
+  const { plan } = readPlan(state.plan.source, state)
+  if (!plan.tasks.some(candidate => candidate.id === id)) return `approved plan no longer contains ${id} — inspect it before retry`
+  const drift = contractDrift(state, { plan })
+  const changed = drift.tasks.find(item => item.task === id)?.fields ?? []
+  if (changed.length) return `${id} contract differs from the approved plan (${changed.join(', ')}) — run sync-plan and inspect the persisted contract before retry`
+  if (drift.planFields.length) return `${id} global plan decisions differ from the approved plan (${drift.planFields.join(', ')}) — run sync-plan and inspect the persisted plan before retry`
+  return null
+}
+
 function assertApprovedRetrySource(state, id) {
-  if (state.plan.source && existsSync(state.plan.source)) {
-    const { plan } = readPlan(state.plan.source, state)
-    if (!plan.tasks.some(candidate => candidate.id === id)) die(`approved plan no longer contains ${id} — inspect it before retry`)
-    const drift = contractDrift(state, { plan })
-    const changed = drift.tasks.find(item => item.task === id)?.fields ?? []
-    if (changed.length) die(`${id} contract differs from the approved plan (${changed.join(', ')}) — run sync-plan and inspect the persisted contract before retry`)
-    if (drift.planFields.length) die(`${id} global plan decisions differ from the approved plan (${drift.planFields.join(', ')}) — run sync-plan and inspect the persisted plan before retry`)
-  }
+  const problem = retrySourceProblem(state, id)
+  if (problem) die(problem)
 }
 
 function currentPhasePlanning(state, phase, round = phase?.planningAttempts?.at(-1)) {
@@ -2747,15 +2775,22 @@ function assertCurrentTaskScope(state, task) {
   die(task.id + ' execution scope needs current planning — keep work blocked, run plan-task and finish-planning, then unblock explicitly')
 }
 
-function assertCurrentExecutionInputs(state, task) {
-  if (!task.attempts?.length) return
+// Entradas que a retomada de uma execução exige: dependências concluídas e o mesmo recibo de entradas do início.
+function executionInputsProblem(state, task) {
+  if (!task.attempts?.length) return null
   const blockedBy = (task.deps ?? []).filter(id => !['done', 'skipped'].includes(state.tasks[id]?.state))
-  if (blockedBy.length) die(task.id + ' still waiting on: ' + blockedBy.join(', '))
-  if (!task.taskPlan?.phaseId && !currentPlanningSkip(state, task)) return
+  if (blockedBy.length) return { waiting: blockedBy, message: task.id + ' still waiting on: ' + blockedBy.join(', ') }
+  if (!task.taskPlan?.phaseId && !currentPlanningSkip(state, task)) return null
   let receipt
-  try { receipt = executionInputReceipt(state, task) } catch (error) { die(error.message) }
+  try { receipt = executionInputReceipt(state, task) } catch (error) { return { message: error.message } }
   if (task.attempts.at(-1).inputDigest !== receipt.digest)
-    die(task.id + ' dependency input receipt changed after execution started')
+    return { message: task.id + ' dependency input receipt changed after execution started' }
+  return null
+}
+
+function assertCurrentExecutionInputs(state, task) {
+  const problem = executionInputsProblem(state, task)
+  if (problem) die(problem.message)
 }
 
 /** Visão derivada: estado efetivo por tarefa (ready é calculado, nunca armazenado). */
@@ -4209,10 +4244,8 @@ const commands = {
     if (!accepted && !(adoptLegacy && t.state === 'failed'))
       die(id + ' must be ready for discussion or require fresh planning')
     const open = t.discussionAttempts?.at(-1)
-    const staleDiscussion = t.state === 'discussing' && open && !open.endedAt &&
-      (open.context !== planningContext(state, t) ||
-        open.attempt !== t.attempts.length + (t.planningReturn ? 0 : 1))
-    if (t.state === 'discussing' && open && !open.endedAt && !staleDiscussion)
+    const { staleDiscussion, openCurrentRound } = discussionReadiness(state, t)
+    if (openCurrentRound)
       die(id + ' already has an open discussion round')
     const superseded = []
     if (staleDiscussion) {
@@ -5702,8 +5735,8 @@ function runCommand() {
       die('Proposed contract requires exact user acceptance before execution or review')
   }
   if (BLOCKED_ACTIONS.has(cmd) && args.scope !== 'phase') assertExternalBlockAction(loadState(runName()), args._[0])
-  const paused = !['init', 'runs'].includes(cmd) ? loadState(runName()).runPause : null
-  if (paused && !paused.endedAt && /^(?:begin-|plan-|finish-|skip-|redo-|discard-plan$|defer$|start$|review$|retry$|unblock$|activity-start$|audit-start$|qa-start$|validate$|done$|progress$|review-progress$)/.test(cmd)) die('Run is paused; resume-run explicitly. External harness processes are not interrupted.')
+  const paused = !['init', 'runs'].includes(cmd) && runPaused(loadState(runName()))
+  if (paused && /^(?:begin-|plan-|finish-|skip-|redo-|discard-plan$|defer$|start$|review$|retry$|unblock$|activity-start$|audit-start$|qa-start$|validate$|done$|progress$|review-progress$)/.test(cmd)) die('Run is paused; resume-run explicitly. External harness processes are not interrupted.')
   return commands[cmd]()
 }
 try {

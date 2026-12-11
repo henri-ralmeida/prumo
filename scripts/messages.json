@@ -116,6 +116,8 @@
   "sync-plan effect: phase {0} needs a new discussion; next: {1}": "efeito do sync-plan: a fase {0} precisa de nova discussão; próximos passos: {1}",
   "sync-plan effect: {0} keeps state {1}; it plans on its own, not in phase {2}; next: {3}": "efeito do sync-plan: {0} mantém o estado {1}; ela planeja individualmente, fora da fase {2}; próximos passos: {3}",
   "sync-plan effect: {0} keeps state {1}; it plans on its own, not in phase {2}; begin-discussion {0} is not accepted in this state": "efeito do sync-plan: {0} mantém o estado {1}; ela planeja individualmente, fora da fase {2}; begin-discussion {0} não é aceito neste estado",
+  "resolve before retry: {0}": "resolva antes do retry: {0}",
+  "unblock {0} --answer <answer from the user>": "unblock {0} --answer <resposta do usuário>",
   "{0}; then {1}": "{0}; depois {1}",
   "pause-replanning {0} --reason <reason>": "pause-replanning {0} --reason <motivo>",
   "the user authorizes {0} again with authorize --scope tasks:{0} --confirmed-by-user": "o usuário autoriza {0} de novo com authorize --scope tasks:{0} --confirmed-by-user",

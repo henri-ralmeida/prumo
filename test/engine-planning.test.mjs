@@ -2822,6 +2822,79 @@ for (const lang of ['en', 'pt-BR']) test(`removing a task while the description 
   assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['A'])
 })
 
+// Planned phase with A failed after a block, so A plans on its own and the description change revokes its authorization.
+function failedIndividualFixture(t, lang, tasks = []) {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Failed after a block' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }, ...tasks], { lang })
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('start', 'A', '--agent', 'executor')
+  f.ok('block', 'A', '--reason', 'Waiting for the external base')
+  f.ok('unblock', 'A', '--confirmed-by-user')
+  f.ok('fail', 'A', '--reason', 'The external base changed')
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  return f
+}
+
+for (const lang of ['en', 'pt-BR']) test(`deferred tasks are told to unblock and then follow their own or the phase discussion (${lang})`, t => {
+  const f = failedIndividualFixture(t, lang)
+  const text = effectText(lang)
+  // Deferring keeps the task out of execution; unblock restores its state and whether it plans on its own.
+  f.ok('defer', 'A', '--reason', 'Not needed in this release')
+  f.ok('defer', 'B', '--reason', 'Not needed in this release')
+  const line = effectLine(text.own('A', 'blocked', 'F1'), text, ['unblock A', text.authorize('A'), 'retry A --confirmed-by-user', 'begin-discussion A'])
+  const phaseLine = lang === 'en' ? 'B keeps state blocked; once unblocked, needs a new discussion of phase F1 before planning'
+    : 'B mantém o estado blocked; depois do desbloqueio, precisa de nova discussão da fase F1 antes do planejamento'
+  for (const output of invalidationOutputs(f)) {
+    assert.ok(output.includes(line), output)
+    assert.ok(output.includes(phaseLine), output)
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.ok('unblock', 'A')
+  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+  f.ok('retry', 'A', '--confirmed-by-user')
+  f.ok('begin-discussion', 'A')
+  f.ok('unblock', 'B')
+  f.ok('begin-phase-discussion', 'F1')
+  assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['B'])
+})
+
+for (const lang of ['en', 'pt-BR']) test(`a block with a question is told to unblock with the user's answer (${lang})`, t => {
+  const f = failedIndividualFixture(t, lang)
+  const text = effectText(lang)
+  f.ok('block', 'A', '--reason', 'Needs a decision', '--question', 'Which external base should the task use?')
+  const unblock = lang === 'en' ? 'unblock A --answer <answer from the user>' : 'unblock A --answer <resposta do usuário>'
+  const line = effectLine(text.own('A', 'blocked', 'F1'), text, [unblock, text.authorize('A'), 'retry A --confirmed-by-user', 'begin-discussion A'])
+  for (const output of invalidationOutputs(f)) assert.ok(output.includes(line), output)
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.rejects(/--answer/, 'unblock', 'A')
+  f.ok('unblock', 'A', '--answer', 'The new external base')
+  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+  f.ok('retry', 'A', '--confirmed-by-user')
+  f.ok('begin-discussion', 'A')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`a paused run is told to resume before the guided commands (${lang})`, t => {
+  const f = failedIndividualFixture(t, lang)
+  const text = effectText(lang)
+  f.ok('pause-run', '--reason', 'Waiting for the release window')
+  const line = effectLine(text.own('A', 'failed', 'F1'), text, ['resume-run', text.authorize('A'), 'retry A --confirmed-by-user', 'begin-discussion A'])
+  const phaseLine = effectLine(text.phase('F1'), text, ['resume-run', 'begin-phase-discussion F1'])
+  for (const output of invalidationOutputs(f)) {
+    assert.ok(output.includes(line), output)
+    assert.ok(output.includes(phaseLine), output)
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.rejects(/Run is paused/, 'begin-phase-discussion', 'F1')
+  f.ok('resume-run')
+  f.ok('authorize', '--scope', 'tasks:A', '--confirmed-by-user')
+  f.ok('retry', 'A', '--confirmed-by-user')
+  f.ok('begin-discussion', 'A')
+  f.ok('begin-phase-discussion', 'F1')
+})
+
 test('adding a task to a planned phase keeps current task plans and sends only the new task to the phase discussion', t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Planned' }, { id: 'B', phase: 'F1', title: 'Planned too' }])
   f.ok('begin-phase-discussion', 'F1')
