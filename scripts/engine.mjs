@@ -1881,7 +1881,7 @@ function assertTaskExecutionAuthorized(state, task) {
 }
 
 function assertReauthorizedAfterContractChange(task) {
-  if (!taskAuthorization(task) && task.authorizationHistory?.length)
+  if (needsReauthorization(task))
     die(tr('{0} has no execution authorization; ask the user to accept a scope with authorize --confirmed-by-user', task.id))
 }
 
@@ -2363,22 +2363,98 @@ function invalidatedSyncWorkflows(name, before, after) {
   return result
 }
 
+// Pré-condições compartilhadas pelos comandos e pela orientação do sync-plan, para que a orientação não diverja do motor.
+function retryCapReached(task) {
+  return task.attempts.length >= (task.maxAttempts ?? MAX_ATTEMPTS_SOFT)
+}
+
+function openDependencies(state, task) {
+  return task.deps.filter(dep => !['done', 'skipped'].includes(state.tasks[dep]?.state))
+}
+
+function needsReauthorization(task) {
+  return !taskAuthorization(task) && Boolean(task.authorizationHistory?.length)
+}
+
+function unblockPrevious(task) {
+  return task.stateBeforeBlock ?? (task.attempts.length === 0 ? 'pending' : null)
+}
+
+// Estado que unblock restaura: uma execução sem escopo atual continua pausada para replanejar.
+function unblockTarget(state, task, handoff = false) {
+  const previous = unblockPrevious(task)
+  const needsReplanning = isExternalBlock(task) && task.planningRequired && ['running', 'reviewing'].includes(previous) && !hasCurrentTaskScope(state, task)
+  const target = needsReplanning ? 'blocked' : handoff ? 'reviewing' : previous === 'discussing' ? 'pending' : previous
+  return { previous, needsReplanning, target }
+}
+
+function discussionReadiness(state, task) {
+  const stalePlanning = task.state === 'planning' && task.planningAttempts?.at(-1)?.context !== planningContext(state, task)
+  const pausedExecution = task.planningRequired && task.state === 'blocked' && ['running', 'reviewing'].includes(task.stateBeforeBlock)
+  return { stalePlanning, pausedExecution, accepted: ['pending', 'discussing'].includes(task.state) || stalePlanning || pausedExecution }
+}
+
+// Simula, com as mesmas pré-condições dos comandos, os passos que levam a tarefa à próxima discussão:
+// a própria (begin-discussion) ou a da fase. A autorização revogada por este sync exige nova autorização,
+// cujo modo ainda é desconhecido; por isso os despachos levam --confirmed-by-user, que o modo automático ignora.
+function nextDiscussionSteps(state, task, revokesAuthorization) {
+  const id = displayIdentifier(task.id), steps = []
+  const reauthorize = needsReauthorization(task) || (revokesAuthorization && Boolean(taskAuthorization(task)))
+  const confirm = reauthorize || taskAuthorization(task)?.mode === 'manual' ? ' --confirmed-by-user' : ''
+  const authorize = tr('the user authorizes {0} again with authorize --scope tasks:{0} --confirmed-by-user', id)
+  const individual = item => state.plan.planningMode === 'phase' && item.phase ? true : item.individualPlanning
+  let current = task
+  if (current.state === 'blocked' && isExternalBlock(current)) {
+    const { previous, needsReplanning, target } = unblockTarget(state, current)
+    if (!['pending', 'discussing', 'planning', 'running', 'reviewing', 'failed'].includes(previous)) return { own: Boolean(current.individualPlanning), steps, accepted: false }
+    const dispatch = ['running', 'reviewing'].includes(target)
+    if (dispatch && reauthorize) steps.push(authorize)
+    steps.push(`unblock ${id}${dispatch ? confirm : ''}`)
+    const restored = current.phaseDeferred ? current.phaseDeferred.individualPlanning : current.individualPlanning
+    current = needsReplanning
+      ? { ...current, blockKind: 'replan', stateBeforeBlock: previous, individualPlanning: individual(current) }
+      : { ...current, state: target, blockKind: undefined, stateBeforeBlock: undefined, individualPlanning: restored }
+  }
+  if (['running', 'reviewing'].includes(current.state)) {
+    steps.push(tr('pause-replanning {0} --reason <reason>', id))
+    current = { ...current, state: 'blocked', blockKind: 'replan', stateBeforeBlock: current.state, individualPlanning: individual(current) }
+  }
+  if (!current.individualPlanning) return { own: false, steps, accepted: true }
+  if (current.state === 'failed') {
+    if (reauthorize && !steps.includes(authorize)) steps.push(authorize)
+    steps.push(retryCapReached(current)
+      ? tr('{0} only if the user decides on another attempt beyond the cap of {1}', `retry ${id} --force${confirm}`, current.maxAttempts ?? MAX_ATTEMPTS_SOFT)
+      : `retry ${id}${confirm}`)
+    current = { ...current, state: 'pending' }
+  }
+  const waiting = openDependencies(state, current)
+  if (waiting.length) steps.push(tr('wait until {0} are done or skipped', waiting.map(displayIdentifier).join(', ')))
+  if (!discussionReadiness(state, current).accepted) return { own: true, steps, accepted: false }
+  steps.push(`begin-discussion ${id}`)
+  return { own: true, steps, accepted: true }
+}
+
+const joinSteps = steps => steps.reduce((left, right) => tr('{0}; then {1}', left, right))
+
 // Invalidar a discussão concluída de uma fase não reabre trabalho concluído nem muda estados persistidos;
 // a pessoa precisa ver, por tarefa, o que fica intacto e o que volta a exigir discussão antes de confirmar.
 function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAuthorization = false) {
   for (const phaseId of phaseIds) {
-    // O motor recusa a discussão da fase enquanto uma tarefa alvo estiver em execução ou revisão.
+    const phase = displayIdentifier(phaseId)
+    // O motor recusa a discussão da fase enquanto uma tarefa alvo estiver em execução ou revisão; pausadas, elas
+    // passam ao planejamento individual. Os alvos restantes e a ordem das fases vêm das mesmas regras de begin-phase-discussion.
     const active = phaseTargets(state, phaseId).filter(task => ['running', 'reviewing'].includes(task.state))
-    // Pausadas, as tarefas ativas passam ao planejamento individual; sem outros alvos, a fase não tem o que discutir.
-    const remaining = phaseMembers(state, phaseId).filter(task => !active.includes(task) && usesCurrentPlanning(state, task) &&
-      !['done', 'skipped'].includes(task.state) && !isExternalBlock(task) && !task.individualPlanning)
-    if (active.length && remaining.length)
-      log('[prumo] ' + tr('sync-plan effect: begin-phase-discussion {0} is accepted only after pause-replanning {1}',
-        displayIdentifier(phaseId), active.map(task => displayIdentifier(task.id)).join(', ')))
+    const paused = { ...state, tasks: { ...state.tasks, ...Object.fromEntries(active.map(task => [task.id,
+      { ...task, state: 'blocked', blockKind: 'replan', stateBeforeBlock: task.state, individualPlanning: true }])) } }
+    const remaining = phaseDiscussionTargets(paused, phaseId, { targetsFallback: true })
+    const blockers = phasePlanningBlockers(paused, phaseId)
+    if (remaining.length && (active.length || blockers.length))
+      log('[prumo] ' + tr('sync-plan effect: phase {0} needs a new discussion; next: {1}', phase, joinSteps([
+        ...active.map(task => tr('pause-replanning {0} --reason <reason>', displayIdentifier(task.id))),
+        ...(blockers.length ? [tr('wait until the dependencies of phase {0} in {1} are done or skipped', phase, blockers.map(displayIdentifier).join(', '))] : []),
+        `begin-phase-discussion ${phase}`])))
     for (const task of Object.values(state.tasks).filter(item => item.phase === phaseId)) {
-      const id = displayIdentifier(task.id), phase = displayIdentifier(phaseId)
-      // O motor recusa begin-discussion enquanto alguma dependência não estiver concluída ou pulada.
-      const waiting = task.deps.filter(dep => !['done', 'skipped'].includes(state.tasks[dep]?.state)).map(displayIdentifier).join(', ')
+      const id = displayIdentifier(task.id)
       if (['done', 'skipped'].includes(task.state))
         log('[prumo] ' + tr('sync-plan effect: {0} stays {1}; completed work is not reopened', id, task.state))
       // Uma tarefa no ciclo de vida legado não tem plano de tarefa e não entra na rodada da fase.
@@ -2386,44 +2462,21 @@ function printPhaseInvalidationEffects(state, phaseIds, added = [], revokesAutho
         log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its legacy lifecycle does not depend on the phase discussion', id, task.state))
       else if (hasCurrentTaskPlan(state, task))
         log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; its current task plan remains valid', id, task.state))
-      // Uma execução ativa sem plano atual só volta a planejar depois de pausada; pause-replanning a leva ao planejamento individual.
-      else if (['running', 'reviewing'].includes(task.state))
-        log('[prumo] ' + (waiting
-          ? tr('sync-plan effect: {0} keeps state {1}; its plan is no longer current: run pause-replanning {0} --reason <reason>; once its dependencies ({3}) are done or skipped, run begin-discussion {0}; it then plans on its own, not in phase {2}', id, task.state, phase, waiting)
-          : tr('sync-plan effect: {0} keeps state {1}; its plan is no longer current: run pause-replanning {0} --reason <reason>, then begin-discussion {0}; it then plans on its own, not in phase {2}', id, task.state, phase)))
-      // Uma tarefa com planejamento individual não volta para a rodada da fase: ela retoma pela própria discussão,
-      // que o motor só aceita depois do unblock quando há bloqueio externo.
-      else if (task.individualPlanning && isExternalBlock(task))
-        log('[prumo] ' + (waiting
-          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked and its dependencies ({3}) are done or skipped, resume with begin-discussion {0}', id, task.state, phase, waiting)
-          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once unblocked, resume with begin-discussion {0}', id, task.state, phase)))
-      // O motor recusa begin-discussion numa tarefa que falhou; retry a devolve a pending, exigindo novo planejamento.
-      // Se este sync revoga a autorização dela, o retry só é aceito depois que a pessoa autorizar de novo; como o modo da
-      // nova autorização ainda não é conhecido, o retry leva --confirmed-by-user, que o modo manual exige e o automático ignora.
-      else if (task.individualPlanning && task.state === 'failed' &&
-          ((!taskAuthorization(task) && task.authorizationHistory?.length) || (revokesAuthorization && taskAuthorization(task))))
-        log('[prumo] ' + (waiting
-          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once the user authorizes it again, run {3}; once its dependencies ({4}) are done or skipped, run begin-discussion {0}', id, task.state, phase, `retry ${id} --confirmed-by-user`, waiting)
-          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once the user authorizes it again, run {3}, then begin-discussion {0}', id, task.state, phase, `retry ${id} --confirmed-by-user`)))
-      // Com a autorização mantida, o retry só exige --confirmed-by-user quando ela é manual.
-      else if (task.individualPlanning && task.state === 'failed') {
-        const retry = `retry ${id}${taskAuthorization(task)?.mode === 'manual' ? ' --confirmed-by-user' : ''}`
-        log('[prumo] ' + (waiting
-          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; run {3}; once its dependencies ({4}) are done or skipped, run begin-discussion {0}', id, task.state, phase, retry, waiting)
-          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; run {3}, then begin-discussion {0}', id, task.state, phase, retry)))
+      else {
+        const { own, steps, accepted } = nextDiscussionSteps(state, task, revokesAuthorization)
+        if (own && accepted)
+          log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; it plans on its own, not in phase {2}; next: {3}', id, task.state, phase, joinSteps(steps)))
+        else if (own)
+          log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; it plans on its own, not in phase {2}; begin-discussion {0} is not accepted in this state', id, task.state, phase))
+        // Desbloqueada, a tarefa volta à rodada da fase.
+        else if (steps.length)
+          log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; once unblocked, needs a new discussion of phase {2} before planning', id, task.state, phase))
+        // Uma tarefa incluída por este sync ainda não tinha estado anterior a preservar.
+        else if (added.includes(task.id))
+          log('[prumo] ' + tr('sync-plan effect: {0} is added in state {1}; needs a discussion of phase {2} before planning', id, task.state, phase))
+        else
+          log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; needs a new discussion of phase {2} before planning', id, task.state, phase))
       }
-      else if (task.individualPlanning)
-        log('[prumo] ' + (waiting
-          ? tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; once its dependencies ({3}) are done or skipped, resume with begin-discussion {0}', id, task.state, phase, waiting)
-          : tr('sync-plan effect: {0} keeps state {1}; plans on its own, not in phase {2}; resume with begin-discussion {0}', id, task.state, phase)))
-      // Enquanto o bloqueio externo durar, a tarefa fica fora da rodada da fase.
-      else if (isExternalBlock(task))
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; once unblocked, needs a new discussion of phase {2} before planning', id, task.state, phase))
-      // Uma tarefa incluída por este sync ainda não tinha estado anterior a preservar.
-      else if (added.includes(task.id))
-        log('[prumo] ' + tr('sync-plan effect: {0} is added in state {1}; needs a discussion of phase {2} before planning', id, task.state, phase))
-      else
-        log('[prumo] ' + tr('sync-plan effect: {0} keeps state {1}; needs a new discussion of phase {2} before planning', id, task.state, phase))
     }
   }
 }
@@ -2440,11 +2493,12 @@ function completedDescriptionInvalidations(before, after, invalidated) {
     const round = phase.planningAttempts?.at(-1)
     if (round?.endedAt && round.result === 'planned' &&
         round.context === phaseContext(before, id, (round.contextTargets ?? round.targets).map(task => before.tasks[task])) &&
-        round.context !== phaseContext(after, id, (round.contextTargets ?? round.targets).map(task => after.tasks[task])))
+        round.context !== phaseContext(after, id, (round.contextTargets ?? round.targets).map(task => after.tasks[task]).filter(Boolean)))
       result.push({ scope: 'phase', id, workflow: 'planning', tasks: round.targets })
   }
   for (const [id, task] of Object.entries(before.tasks)) {
-    if (task.taskPlan && hasCurrentTaskPlan(before, task) && !hasCurrentTaskPlan(after, after.tasks[id]))
+    // Uma tarefa removida neste sync não tem plano a invalidar; o histórico de remoção a preserva.
+    if (task.taskPlan && after.tasks[id] && hasCurrentTaskPlan(before, task) && !hasCurrentTaskPlan(after, after.tasks[id]))
       result.push({ scope: 'task', id, task: id, workflow: 'planning' })
   }
   return result
@@ -4136,7 +4190,7 @@ const commands = {
     if (state.plan.planningMode === 'phase' && !state.tasks[id]?.individualPlanning) die('this run uses phase planning; use begin-phase-discussion')
     const t = getTask(state, id)
     printQuestionsForTarget(state, id, t.phase)
-    const blockedBy = t.deps.filter(dep => !['done', 'skipped'].includes(state.tasks[dep]?.state))
+    const blockedBy = openDependencies(state, t)
     if (blockedBy.length) die(id + ' still waiting on: ' + blockedBy.join(', '))
     const adoptLegacy = !t.discussionRequired && args['adopt-legacy'] === true
     if (!t.discussionRequired && !adoptLegacy)
@@ -4151,10 +4205,8 @@ const commands = {
       if ((openDiscussion && !openDiscussion.endedAt) || (openPlanning && !openPlanning.endedAt))
         die(id + ' cannot adopt legacy discussion with an open discussion or planning round')
     }
-    const stalePlanning = t.state === 'planning' && t.planningAttempts?.at(-1)?.context !== planningContext(state, t)
-    const pausedExecution = t.planningRequired && t.state === 'blocked' && ['running', 'reviewing'].includes(t.stateBeforeBlock)
-    if (!['pending', 'discussing'].includes(t.state) && !stalePlanning && !pausedExecution &&
-        !(adoptLegacy && t.state === 'failed'))
+    const { stalePlanning, pausedExecution, accepted } = discussionReadiness(state, t)
+    if (!accepted && !(adoptLegacy && t.state === 'failed'))
       die(id + ' must be ready for discussion or require fresh planning')
     const open = t.discussionAttempts?.at(-1)
     const staleDiscussion = t.state === 'discussing' && open && !open.endedAt &&
@@ -4997,7 +5049,7 @@ const commands = {
     const retryConfirmation = manualDispatchConfirmation(t, 'manual authorization for {0} requires --confirmed-by-user before retry')
     assertApprovedRetrySource(state, id)
     const cap = t.maxAttempts ?? MAX_ATTEMPTS_SOFT
-    if (t.attempts.length >= cap && !args.force) {
+    if (retryCapReached(t) && !args.force) {
       // O limite contém loops de falha; achados reais da revisão podem justificar seguir, mas a decisão é do usuário.
       const command = `engine.mjs retry ${id} --force --run ${name}${retryConfirmation ? ' --confirmed-by-user' : ''}`
       die([tr('{0} already has {1} attempts (cap {2}) — escalate instead, or --force', id, t.attempts.length, cap),
@@ -5212,15 +5264,14 @@ const commands = {
     if (t.blockQuestion && answer === undefined) die(tr('unblock needs --answer to resolve the current block question'))
     if (!t.blockQuestion && answer !== undefined) die(tr('unblock --answer requires a current block question'))
     // Tarefas legadas não iniciadas podem voltar a pending; nunca adivinhe a fase de uma tentativa existente.
-    const previous = t.stateBeforeBlock ?? (t.attempts.length === 0 ? 'pending' : null)
+    const previous = unblockPrevious(t)
     if (!['pending', 'discussing', 'planning', 'running', 'reviewing', 'failed'].includes(previous))
       die('cannot restore stateBeforeBlock; inspect the recorded history before repairing this task')
     const handoff = args.reviewer !== undefined
     if (handoff && !['running', 'reviewing'].includes(previous))
       die('direct review requires a paused active attempt; pending/failed tasks cannot bypass start/retry')
-    const needsReplanning = isExternalBlock(t) && t.planningRequired && ['running', 'reviewing'].includes(previous) && !hasCurrentTaskScope(state, t)
+    const { needsReplanning, target } = unblockTarget(state, t, handoff)
     if (needsReplanning && handoff) die('approved scope needs current planning before review')
-    const target = needsReplanning ? 'blocked' : handoff ? 'reviewing' : previous === 'discussing' ? 'pending' : previous
     if (['running', 'reviewing'].includes(target)) assertReauthorizedAfterContractChange(t)
     const dispatchConfirmation = ['running', 'reviewing'].includes(target) ?
       manualDispatchConfirmation(t, 'manual authorization for {0} requires --confirmed-by-user to resume execution') : null
