@@ -11,13 +11,16 @@ test('somente uma resposta literal da discussão identifica origem no usuário',
   assert.equal(questionAnswerOrigin(q, { discussionAttempts: [{}, { discovery: {} }] }), 'unverified')
   const discovery = { questions: [{ ...q, channel: 'chat-fallback' }] }
   assert.equal(questionAnswerOrigin(q, { discovery }), 'user-discussion')
-  assert.equal(questionAnswerOrigin(q, {}, discovery), 'user-discussion')
+  assert.equal(questionAnswerOrigin(q, {}, { discovery }), 'user-discussion')
+  // Rodada anterior da fase (já encerrada) continua valendo no modo por fase.
+  assert.equal(questionAnswerOrigin(q, {}, { discussionAttempts: [{ discovery }, {}] }), 'user-discussion')
+  assert.equal(questionAnswerOrigin(q, {}, { discussionAttempts: [{}] }), 'unverified')
   assert.equal(questionAnswerOrigin(q, { discussionAttempts: [{ discovery }] }), 'user-discussion')
   for (const mismatch of [{ question: 'Outra' }, { answer: 'JSON' }, { channel: undefined }])
     assert.equal(questionAnswerOrigin(q, { discovery: { questions: [{ ...discovery.questions[0], ...mismatch }] } }), 'unverified')
   // Uma decisão já registrada na discussão vale como resposta do usuário quando repetida literalmente.
   const decided = { questions: [], decisions: [{ question: 'Qual formato?', answer: 'CSV' }] }
-  assert.equal(questionAnswerOrigin(q, {}, decided), 'user-discussion')
+  assert.equal(questionAnswerOrigin(q, {}, { discovery: decided }), 'user-discussion')
   assert.equal(questionAnswerOrigin(q, { discussionAttempts: [{ discovery: decided }] }), 'user-discussion')
   for (const mismatch of [{ question: 'Outra' }, { answer: 'JSON' }])
     assert.equal(questionAnswerOrigin(q, { discovery: { decisions: [{ ...decided.decisions[0], ...mismatch }] } }), 'unverified')

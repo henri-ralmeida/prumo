@@ -1682,7 +1682,7 @@ function printPlannedQuestionSummary(tasks, state) {
       const item = { ref: question.questionRef, task: task.id, question }
       if (question.proposedAnswer) proposals.push(item)
       if (question.answer) log('[prumo] ' + tr('Answer origin for {0}: {1}; only an exact recorded user discussion is identified as user input',
-        item.ref, tr(questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery, state.questionResolutions))))
+        item.ref, tr(questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase], state.questionResolutions))))
       if (decideBy === 'user-now') (question.answer && !awaitsUserAnswer(state, task, question) ? answered : now).push(item)
       else if (decideBy && typeof decideBy === 'object') (question.answer ? answered : later).push({ ...item, decideBy })
       else if (question.decideBy === 'executor' && !question.answer && !question.proposedAnswer) unanswered.push(item)
@@ -1698,6 +1698,10 @@ function printPlannedQuestionSummary(tasks, state) {
   if (now.length) {
     log('[prumo] ' + tr('open questions for the user now:'))
     for (const item of now) log(`[prumo]   ${item.ref} (${item.task}): ${item.question.question}`)
+    // Num plano com a regra de resposta verificada, só a resposta do usuário as resolve: diga como registrá-la.
+    const user = now.filter(item => userAnswerOnly(state, { decideBy: 'user-now', sourceTask: item.task }))
+    if (user.length) log('[prumo] ' + tr('ask the user and record the answer to {0} with answer-question <ref> --answer "..." --confirmed-by-user',
+      user.map(item => item.ref).join(', ')))
   }
   if (later.length) {
     log('[prumo] ' + tr('open questions with a later deadline; do not ask them now, they reappear at their target:'))

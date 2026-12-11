@@ -7,6 +7,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertTaskPlan } from '../scripts/validation.mjs'
 import { initializeLegacyPlanFixture } from './fixtures/legacy-plan-init.mjs'
+import { hydrateDiscoveries } from '../scripts/discovery-history.mjs'
+import { pendingUserAnswers } from '../scripts/execution-readiness.mjs'
 
 const engine = resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/engine.mjs')
 const validation = [{ kind: 'functional', run: 'node check.cjs', expect: 'behavior passes' }]
@@ -944,4 +946,42 @@ for (const lang of ['en', 'pt-BR']) test(`próxima ação de pergunta do usuári
   const status = f.ok('status').stdout
   assert.doesNotMatch(suggestion(status, 'C'), /answer-question/)
   assert.ok(suggestion(status, 'B').includes(f.state().tasks.B.taskPlan.openQuestions[0].questionRef), status)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`decisão de rodada anterior da fase continua valendo após nova rodada em ${lang}`, t => {
+  // No modo por fase, a decisão tomada com o usuário numa rodada anterior da discussão da fase continua valendo depois
+  // de uma nova rodada, igual ao modo por tarefa: o status, o start e o painel tratam a pergunta como resolvida.
+  const phases = [{ id: 'F1', title: 'Source' }]
+  const f = fixture(t, { run: `phase-previous-round-${lang}`, lang, phases, tasks: [{ id: 'A', title: 'Source', phase: 'F1' }, { id: 'B', title: 'Target', phase: 'F1' }] })
+  f.ok('begin-phase-discussion', 'F1')
+  finishPhaseDiscussion(f, 'F1', [{ question: 'Which retention period applies?', answer: '30 days' }])
+  f.ok('begin-phase-discussion', 'F1')
+  finishPhaseDiscussion(f, 'F1')
+  assert.equal(f.state().phaseWorkflows.F1.discussionAttempts.length, 2)
+  planPhase(f, 'F1', {
+    A: [{ question: 'Which retention period applies?', answer: '30 days', blocking: false, decideBy: 'user-now' }],
+    B: [{ question: 'Which retention period applies?', answer: '60 days', blocking: false, decideBy: 'user-now' }],
+  })
+  const runDirectory = join(f.root, '.specs', 'graph', `phase-previous-round-${lang}`)
+  // O painel recebe do servidor só a pergunta cuja resposta não repete a decisão da rodada anterior.
+  assert.deepEqual(pendingUserAnswers(hydrateDiscoveries(f.state(), runDirectory)), { B: [0] })
+  const status = f.ok('status').stdout
+  const line = id => status.split('\n').find(item => item.startsWith(`  ${id}  `) && item.includes('→')) ?? ''
+  assert.doesNotMatch(line('A'), /answer-question/)
+  assert.ok(line('B').includes(f.state().tasks.B.taskPlan.openQuestions[0].questionRef), status)
+  f.ok('start', 'A', '--agent', 'executor-A')
+  f.rejects(new RegExp(f.state().tasks.B.taskPlan.openQuestions[0].questionRef), 'start', 'B', '--agent', 'executor-B')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`resumo do plano cita answer-question para pergunta do usuário agora em ${lang}`, t => {
+  const f = fixture(t, { run: `planned-summary-${lang}`, lang })
+  f.discuss('A')
+  f.ok('plan-task', 'A', '--agent', 'planner-A')
+  const path = join(f.root, 'A-summary-plan.json')
+  writeFileSync(path, JSON.stringify(f.basePlan('A', { openQuestions: [{ question: 'Which retention period applies?', blocking: false, decideBy: 'user-now' }] })))
+  const output = f.ok('finish-planning', 'A', '--plan', path).stdout
+  const ref = f.state().tasks.A.taskPlan.openQuestions[0].questionRef
+  assert.ok(output.includes(lang === 'en'
+    ? `ask the user and record the answer to ${ref} with answer-question <ref> --answer "..." --confirmed-by-user`
+    : `pergunte ao usuário e registre a resposta de ${ref} com answer-question <ref> --answer "..." --confirmed-by-user`), output)
 })

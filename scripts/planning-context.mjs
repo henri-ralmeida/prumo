@@ -6,9 +6,11 @@ export const USER_VERIFIED_ANSWERS = 'user-verified'
 // A resposta é identificada como do usuário quando repete literalmente uma pergunta respondida ou uma decisão
 // registrada na discussão, ou uma resposta confirmada pelo usuário com answer-question; assim uma decisão já tomada
 // com o usuário não precisa ser pedida de novo quando um plano novo a repete.
-export function questionAnswerOrigin(question, task, phaseDiscovery, resolutions = []) {
+// No modo por fase, decisões de rodadas anteriores da fase continuam valendo, como as rodadas anteriores da tarefa.
+export function questionAnswerOrigin(question, task, phaseWorkflow, resolutions = []) {
   if (!question.answer) return 'proposal'
-  const discoveries = [phaseDiscovery, task.discovery, ...(task.discussionAttempts ?? []).map(round => round.discovery)]
+  const discoveries = [phaseWorkflow?.discovery, ...(phaseWorkflow?.discussionAttempts ?? []).map(round => round.discovery),
+    task.discovery, ...(task.discussionAttempts ?? []).map(round => round.discovery)]
   const repeats = item => item.question === question.question && item.answer === question.answer
   if (resolutions.some(item => item.confirmedByUser && repeats(item))) return 'user-answer'
   return discoveries.some(discovery => discovery?.questions?.some(item => repeats(item) && item.channel) ||

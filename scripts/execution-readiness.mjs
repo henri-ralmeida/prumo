@@ -73,7 +73,7 @@ export function pendingUserAnswers(state) {
 
 export function awaitsUserAnswer(state, task, question) {
   return task.taskPlan.userNowAnswerRule === USER_VERIFIED_ANSWERS && Boolean(question.answer) &&
-    questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase]?.discovery, state.questionResolutions) === 'unverified'
+    questionAnswerOrigin(question, task, state.phaseWorkflows?.[task.phase], state.questionResolutions) === 'unverified'
 }
 
 export function questionResolutionMap(state) {
