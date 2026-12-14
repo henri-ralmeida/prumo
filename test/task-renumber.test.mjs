@@ -1012,3 +1012,18 @@ for (const lang of ['en', 'pt-BR']) test(`sync-plan com --plan para outro arquiv
   assert.doesNotMatch(later.stdout + later.stderr, warning)
   assert.ok(!(later.stdout + later.stderr).includes(JSON.stringify(renumbered)), later.stdout)
 })
+
+// Fases mudam de posição por reorder-phases; renumber-tasks só troca identificadores de tarefa.
+for (const lang of ['en', 'pt-BR']) test(`renumber-tasks com par de fases aponta reorder-phases em ${lang}`, t => {
+  const f = fixture(t), before = f.snapshot()
+  const result = f.cliWithEnv({ PRUMO_LANG: lang }, 'renumber-tasks', '--map', 'F1=F2', '--dry-run')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const output = result.stdout + result.stderr
+  assert.match(output, lang === 'en' ? /reorder-phases --order <phases> --dry-run/ : /reorder-phases --order <fases> --dry-run/)
+  assert.match(output, /T1=T2/)
+  if (lang === 'pt-BR') assert.doesNotMatch(output, /use reorder-phases/)
+  assert.deepEqual(f.snapshot(), before)
+  const tasks = f.cliWithEnv({ PRUMO_LANG: lang }, 'renumber-tasks', '--map', 'T9', '--dry-run')
+  assert.equal(tasks.status, 1)
+  assert.doesNotMatch(tasks.stdout + tasks.stderr, /reorder-phases/)
+})

@@ -2143,6 +2143,7 @@
   "The event history does not accept linked paths": "O histórico não aceita caminhos ligados",
   "Provide --map T1=T2,T2=T1": "Informe --map T1=T2,T2=T1",
   "The mapping must contain comma-separated T1=T2 pairs": "O mapa deve conter pares T1=T2 separados por vírgulas",
+  "renumber-tasks changes task identifiers only (T1=T2 pairs); to change the phase order, preview reorder-phases --order <phases> --dry-run": "renumber-tasks altera somente identificadores de tarefa (pares T1=T2); para mudar a ordem das fases, confira a prévia com reorder-phases --order <fases> --dry-run",
   "Repeated source identifier: {0}": "Origem repetida: {0}",
   "The mapping does not change identifiers": "O mapa não altera identificadores",
   "Missing task: {0}": "Tarefa ausente: {0}",

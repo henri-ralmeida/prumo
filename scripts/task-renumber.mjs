@@ -99,6 +99,8 @@ export function parseTaskMapping(value) {
   const mapping = {}
   for (const item of value.split(',')) {
     const match = /^(T[1-9]\d*[a-z]?)=(T[1-9]\d*[a-z]?)$/.exec(item.trim())
+    // A ordem das fases muda por reorder-phases; renumber-tasks altera apenas identificadores de tarefa.
+    requireRenumber(!/^F[1-9]\d*=F[1-9]\d*$/.test(item.trim()), 'renumber-tasks changes task identifiers only (T1=T2 pairs); to change the phase order, preview reorder-phases --order <phases> --dry-run')
     requireRenumber(match, 'The mapping must contain comma-separated T1=T2 pairs')
     requireRenumber(!Object.hasOwn(mapping, match[1]), 'Repeated source identifier: {0}', match[1])
     mapping[match[1]] = match[2]
