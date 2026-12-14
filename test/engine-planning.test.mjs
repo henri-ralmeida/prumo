@@ -2965,6 +2965,76 @@ for (const lang of ['en', 'pt-BR']) test(`guidance across phases waits for an ag
   assert.deepEqual(f.state().phaseWorkflows.F2.discussionAttempts.at(-1).targets, ['D'])
 })
 
+const effectLines = output => output.split(/\r?\n/).filter(line => /sync-plan effect|efeito do sync-plan/.test(line))
+const lineSteps = line => line.replace(/^.*?(?:next|próximos passos): /, '').split(/; (?:then|depois) /)
+
+for (const lang of ['en', 'pt-BR']) test(`resuming blocked planning waits for a free agent slot before unblock (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Blocked while planning on its own' }, { id: 'B', phase: 'F1', title: 'Running in the only slot' }], { lang })
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.writeArtifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('start', 'A', '--agent', 'executor-a')
+  f.ok('pause-replanning', 'A', '--reason', 'The contract needs a revised plan')
+  f.ok('begin-discussion', 'A')
+  const round = f.state().tasks.A.discussionAttempts.at(-1)
+  const context = JSON.parse(readFileSync(f.discovery('F1'), 'utf8'))
+  Object.assign(context, { roundId: round.roundId, nonce: round.nonce, executionBoundary: { deferredToExecutor: ['A'], prematureTaskWork: [] } })
+  context.questions[0].roundId = round.roundId
+  if (round.confirmsContract) context.questions[0].confirmsContract = round.confirmsContract
+  else delete context.questions[0].confirmsContract
+  const contextPath = join(f.root, 'discovery-A.json')
+  writeFileSync(contextPath, JSON.stringify(context))
+  f.ok('finish-discussion', 'A', '--context', contextPath)
+  f.ok('plan-task', 'A', '--agent', 'planner-a')
+  f.ok('block', 'A', '--reason', 'Waiting for the external base')
+  f.ok('set-agent-limit', '--max', '1', '--actor', 'user', '--confirmed-by-user')
+  f.ok('start', 'B', '--agent', 'executor-b')
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // Unblock resumes planning with the original planner, which the engine accepts only when an agent slot is free.
+  const wait = lang === 'en' ? 'wait until an agent slot is available (1 agents busy (cap 1))'
+    : 'aguarde até haver vaga de agente (1 agentes ocupados (limite 1))'
+  for (const output of invalidationOutputs(f)) {
+    const steps = lineSteps(effectLines(output).find(item => /: A /.test(item)) ?? '')
+    assert.ok(steps.indexOf(wait) > -1 && steps.indexOf(wait) < steps.indexOf('unblock A'), effectLines(output).join('\n'))
+  }
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.rejects(/1 (?:agents busy \(cap|agentes ocupados \(limite) 1\)/, 'unblock', 'A')
+  f.ok('pause-replanning', 'B', '--reason', 'The contract changed')
+  f.ok('unblock', 'A')
+  assert.equal(f.state().tasks.A.state, 'planning')
+})
+
+for (const lang of ['en', 'pt-BR']) test(`a later phase waits for an earlier phase discussion to free its agent slot (${lang})`, t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Planned with F1' },
+    { id: 'C', phase: 'F2', title: 'Running in F2' }, { id: 'D', phase: 'F2', title: 'Planned with F2' }], { lang })
+  const text = effectText(lang)
+  for (const phase of ['F1', 'F2']) {
+    f.ok('begin-phase-discussion', phase)
+    f.ok('finish-phase-discussion', phase, '--context', f.discovery(phase))
+    f.ok('plan-phase', phase, '--agent', 'planner', '--plan-dir', f.plans)
+    f.writeArtifacts(phase); f.ok('finish-phase-planning', phase, '--plan-dir', f.plans)
+  }
+  f.ok('set-agent-limit', '--max', '2', '--actor', 'user', '--confirmed-by-user')
+  f.ok('start', 'C', '--agent', 'executor-c')
+  f.plan.description = 'An external base is now part of the contract'
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  // The new F1 discussion and the discussion of C take both slots, so F2 waits for the F1 discussion to end.
+  const wait = lang === 'en' ? 'wait until the discussion of phase F1 ends and frees an agent slot (2 agents busy (cap 2))'
+    : 'aguarde até que a discussão de fase F1 termine e libere uma vaga de agente (2 agentes ocupados (limite 2))'
+  const line = effectLine(text.phase('F2'), text, [text.paused('C'), wait, 'begin-phase-discussion F2'])
+  for (const output of invalidationOutputs(f)) assert.ok(output.includes(line), effectLines(output).join('\n'))
+  f.ok('sync-plan', '--plan', f.planPath, '--confirm-invalidation')
+  f.ok('begin-phase-discussion', 'F1')
+  f.ok('pause-replanning', 'C', '--reason', 'The contract changed')
+  f.ok('begin-discussion', 'C')
+  f.rejects(/2 (?:agents busy \(cap|agentes ocupados \(limite) 2\)/, 'begin-phase-discussion', 'F2')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('begin-phase-discussion', 'F2')
+  assert.deepEqual(f.state().phaseWorkflows.F2.discussionAttempts.at(-1).targets, ['D'])
+})
+
 for (const lang of ['en', 'pt-BR']) test(`a task blocked while planning on its own waits for its dependencies before unblock (${lang})`, t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Planned on its own' }, { id: 'B', phase: 'F1', title: 'Planned with the phase' }], { lang })
   const text = effectText(lang)

@@ -2436,13 +2436,12 @@ function nextDiscussionSteps(state, task, revokesAuthorization, sim = { state, o
     if (!['pending', 'discussing', 'planning', 'running', 'reviewing', 'failed'].includes(previous)) return finish({ own: Boolean(current.individualPlanning), steps, accepted: false })
     const dispatch = ['running', 'reviewing'].includes(target)
     if (dispatch || target === 'planning') {
-      // Retomar trabalho ativo ocupa o agente original: as mesmas condições de unblock definem a espera ou a recusa.
-      const inputs = dispatch ? executionInputsProblem(state, current) : null
-      const available = inputs ? null : availabilityProblem(state, current, target, target === 'planning' ? current.planner : current.agent)
-      const problem = inputs ?? available
+      // Retomar trabalho ativo ocupa o agente original: as mesmas condições de unblock definem a espera. O agente
+      // e o escopo de escrita já foram exigidos no início, e as entradas de uma execução com escopo atual só mudam
+      // junto com esse escopo, que então volta a exigir planejamento; resta esperar dependências ou uma vaga.
+      const problem = availabilityProblem(state, current, target, target === 'planning' ? current.planner : current.agent)
       if (problem?.waiting) steps.push(tr('wait until {0} are done or skipped', problem.waiting.map(displayIdentifier).join(', ')))
       else if (problem?.kind === 'slot') steps.push(slotWaitStep(sim, problem.message))
-      else if (problem) return finish({ own: Boolean(current.individualPlanning), steps, accepted: false })
       if (dispatch && reauthorize) steps.push(authorize)
     }
     // Um bloqueio com pergunta só termina com a resposta do usuário.
@@ -2818,22 +2817,15 @@ function assertCurrentTaskScope(state, task) {
   die(task.id + ' execution scope needs current planning — keep work blocked, run plan-task and finish-planning, then unblock explicitly')
 }
 
-// Entradas que a retomada de uma execução exige: dependências concluídas e o mesmo recibo de entradas do início.
-function executionInputsProblem(state, task) {
-  if (!task.attempts?.length) return null
-  const blockedBy = (task.deps ?? []).filter(id => !['done', 'skipped'].includes(state.tasks[id]?.state))
-  if (blockedBy.length) return { waiting: blockedBy, message: task.id + ' still waiting on: ' + blockedBy.join(', ') }
-  if (!task.taskPlan?.phaseId && !currentPlanningSkip(state, task)) return null
-  let receipt
-  try { receipt = executionInputReceipt(state, task) } catch (error) { return { message: error.message } }
-  if (task.attempts.at(-1).inputDigest !== receipt.digest)
-    return { message: task.id + ' dependency input receipt changed after execution started' }
-  return null
-}
-
 function assertCurrentExecutionInputs(state, task) {
-  const problem = executionInputsProblem(state, task)
-  if (problem) die(problem.message)
+  if (!task.attempts?.length) return
+  const blockedBy = (task.deps ?? []).filter(id => !['done', 'skipped'].includes(state.tasks[id]?.state))
+  if (blockedBy.length) die(task.id + ' still waiting on: ' + blockedBy.join(', '))
+  if (!task.taskPlan?.phaseId && !currentPlanningSkip(state, task)) return
+  let receipt
+  try { receipt = executionInputReceipt(state, task) } catch (error) { die(error.message) }
+  if (task.attempts.at(-1).inputDigest !== receipt.digest)
+    die(task.id + ' dependency input receipt changed after execution started')
 }
 
 /** Visão derivada: estado efetivo por tarefa (ready é calculado, nunca armazenado). */
