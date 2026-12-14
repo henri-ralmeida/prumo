@@ -293,8 +293,8 @@ for (const lang of ['en', 'pt-BR']) test(`rodada de fase avisa dependentes de ta
   f.ok('block', 'T1', '--reason', 'Aguardar publicação externa')
   const discussion = f.ok('begin-phase-discussion', 'F1')
   const warning = lang === 'en'
-    ? /T2, T3 depend on T1, blocked in this phase; they stay in this round\. To plan them later, run: defer T2 --reason <reason>; defer T3 --reason <reason>/
-    : /T2, T3 dependem de T1, bloqueada nesta fase; elas continuam nesta rodada\. Para planejá-las depois, execute: defer T2 --reason <motivo>; defer T3 --reason <motivo>/
+    ? /T2 and T3 depend on T1, blocked in this phase; they stay in this round\. To plan them later, run: defer T2 --reason <reason>; defer T3 --reason <reason>/
+    : /T2 e T3 dependem de T1, bloqueada nesta fase; elas continuam nesta rodada\. Para planejá-las depois, execute: defer T2 --reason <motivo>; defer T3 --reason <motivo>/
   assert.match(discussion, warning)
   assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['T2', 'T3', 'T4'])
   f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
@@ -347,4 +347,12 @@ test('mudança na descrição do plano e --contract sem mudança pendente contin
   const snapshot = g.state(), log = g.events()
   g.rejects(/has no pending contract change limited to its dependencies/, 'skip-planning', 'T1', '--reason', 'Sem discussão', '--contract', 'abc', '--confirmed-by-user')
   assert.deepEqual(g.state(), snapshot); assert.equal(g.events(), log)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`aviso de dependentes concorda com uma tarefa e com várias bloqueadas em ${lang}`, t => {
+  const f = fixture(t, { phase: true, lang, tasks: [{ id: 'T1' }, { id: 'T2' }, { id: 'T3', deps: ['T1', 'T2'] }, { id: 'T4' }] })
+  f.ok('block', 'T1', '--reason', 'Aguardar publicação externa'); f.ok('block', 'T2', '--reason', 'Aguardar publicação externa')
+  assert.match(f.ok('begin-phase-discussion', 'F1'), lang === 'en'
+    ? /WARNING: T3 depends on T1 and T2, all blocked in this phase; it stays in this round\. To plan it later, run: defer T3 --reason <reason>/
+    : /AVISO: T3 depende de T1 e T2, bloqueadas nesta fase; ela continua nesta rodada\. Para planejá-la depois, execute: defer T3 --reason <motivo>/)
 })

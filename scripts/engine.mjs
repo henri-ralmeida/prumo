@@ -1473,9 +1473,15 @@ function logExcludedTasks(state, phaseId) {
   const blocked = new Set(tasks.map(task => task.id))
   const dependents = phaseMembers(state, phaseId).filter(task => !['done', 'skipped'].includes(task.state) &&
     !isExternalBlock(task) && !task.individualPlanning && (task.deps ?? []).some(id => blocked.has(id)))
-  if (dependents.length) log('[prumo] ' + tr('WARNING: {0} depend on {1}, blocked in this phase; they stay in this round. To plan them later, run: {2}',
-    dependents.map(task => task.id).join(', '),
-    [...new Set(dependents.flatMap(task => task.deps.filter(id => blocked.has(id))))].join(', '),
+  if (!dependents.length) return
+  const list = items => items.length > 1 ? items.slice(0, -1).join(', ') + tr(' and ') + items.at(-1) : items[0]
+  const blockers = [...new Set(dependents.flatMap(task => task.deps.filter(id => blocked.has(id))))]
+  const template = dependents.length > 1
+    ? blockers.length > 1 ? 'WARNING: {0} depend on {1}, all blocked in this phase; they stay in this round. To plan them later, run: {2}'
+      : 'WARNING: {0} depend on {1}, blocked in this phase; they stay in this round. To plan them later, run: {2}'
+    : blockers.length > 1 ? 'WARNING: {0} depends on {1}, all blocked in this phase; it stays in this round. To plan it later, run: {2}'
+      : 'WARNING: {0} depends on {1}, blocked in this phase; it stays in this round. To plan it later, run: {2}'
+  log('[prumo] ' + tr(template, list(dependents.map(task => task.id)), list(blockers),
     dependents.map(task => `defer ${task.id} --reason ${tr('<reason>')}`).join('; ')))
 }
 
