@@ -56,13 +56,13 @@ Keep these three things distinct, using the existing plan format:
 - **Executable proof:** `run` performs the corresponding check against the current delivery.
   A build proves compilation; writing a behavioral promise beside it does not prove that promise.
 
-Quando um critério afirmar um comportamento do código, marque o item correspondente de
-`validation` ou `verification` com `codeClaim: true` e informe `codeReference` com `file`
-e `line` (número inteiro positivo), por exemplo
+When a criterion asserts a behavior of the code, mark the corresponding `validation` or
+`verification` item with `codeClaim: true` and provide `codeReference` with `file` and
+`line` (a positive integer), for example
 `{"codeClaim": true, "codeReference": {"file": "src/handler.cs", "line": 42}}`.
-O Prumo avisa quando uma marcação não tem arquivo ou linha; itens sem marcação não são
-identificados automaticamente. A referência indica onde conferir a afirmação e não comprova
-sozinha que o comportamento descrito é verdadeiro.
+Prumo warns when `codeClaim` is not a boolean or a marked item lacks the file or line;
+unmarked items are not identified automatically. The reference shows where to check the
+claim and does not by itself prove that the described behavior is true.
 
 When an approved change replaces a criterion, replace the obsolete criterion rather than
 keeping contradictory requirements active. Do not create `echo` steps to store context,

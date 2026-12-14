@@ -855,7 +855,13 @@ function warnPlanTouchPaths(plan, cwd) {
   }
 }
 
+// O planejador descobre aqui como marcar um critério que afirma comportamento do código.
+const CODE_CLAIM_VERIFICATION_MODEL = 'verification item: {"criterion": "<observable result>", "check": <validation step>}; when the criterion asserts code behavior, add "codeClaim": true and "codeReference": {"file": "<path>", "line": <n>}'
+
 function warnCodeClaim(task, criterion, label) {
+  // Somente o booleano true marca uma afirmação de código; outro valor seria ignorado sem que o plano soubesse.
+  if (criterion?.codeClaim !== undefined && typeof criterion.codeClaim !== 'boolean')
+    log('[prumo] ' + tr('WARNING: task {0} {1} has codeClaim {2}; use codeClaim: true (a boolean) to mark a code claim', task.id, label, JSON.stringify(criterion.codeClaim)))
   if (criterion?.codeClaim !== true) return
   const reference = criterion.codeReference, missing = []
   if (typeof reference?.file !== 'string' || !reference.file.trim() || reference.file.includes('\0')) missing.push('codeReference.file')
@@ -4124,6 +4130,7 @@ const commands = {
     logPhasePlanningInputs(phaseId, round)
     logPhaseWorkers(phaseId, round)
     log('[prumo] planner guard: read-only research may determine how to execute; task results and acceptance evidence belong to the executor')
+    log('[prumo] ' + tr(CODE_CLAIM_VERIFICATION_MODEL))
     log('[prumo] If the planner cannot write, return complete task-plan-<task>.json JSON on stdout. The orchestrator saves that exact artifact, then runs finish-phase-planning --plan-dir. Empty output is not a plan; all artifact gates still apply.')
   },
 
@@ -4517,6 +4524,7 @@ const commands = {
     log(`[prumo] ${id} in planning (planner ${agent}, round ${t.planningAttempts.length})`)
     logSupersededRounds(id, superseded)
     log('[prumo] planner guard: read-only research may determine how to execute; task results and acceptance evidence belong to the executor')
+    log('[prumo] ' + tr(CODE_CLAIM_VERIFICATION_MODEL))
   },
 
   'skip-planning'() {

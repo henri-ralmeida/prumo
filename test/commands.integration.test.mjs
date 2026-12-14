@@ -616,6 +616,22 @@ for (const lang of ['en', 'pt-BR']) test(`contrato avisa apenas afirmações de 
   assert.deepEqual(f.state().tasks.T1.validation[1].codeReference, { file: 'src/handler.cs', line: 212 })
 })
 
+// Uma marcação que não é booleana não identifica a afirmação de código; o aviso evita que ela passe despercebida.
+for (const lang of ['en', 'pt-BR']) test(`contrato avisa codeClaim não booleano e o planejador conhece os campos em ${lang}`, t => {
+  const f = fixture(t), check = f.plan.tasks[0].validation[0]
+  f.plan.tasks[0].validation = [{ ...check, codeClaim: 'true', codeReference: { file: 'src/handler.cs', line: 212 } }, { ...check, codeClaim: false }]
+  writeFileSync(f.planPath, JSON.stringify(f.plan))
+  const result = f.command('init', '--plan', f.planPath, '--run', 'example', '--lang', lang)
+  assert.equal(result.status, 0, result.output)
+  assert.match(result.output, lang === 'en' ? /T1 validation #1 has codeClaim "true"; use codeClaim: true/ : /T1 validation #1 tem codeClaim "true"; use codeClaim: true/)
+  assert.doesNotMatch(result.output, /validation #2/)
+  f.ok('authorize', '--scope', 'run', '--confirmed-by-user')
+  f.ok('skip-discussion', 'T1', '--reason', 'Contrato já confirmado', '--confirmed-by-user')
+  const planning = f.ok('plan-task', 'T1', '--agent', 'planner', '--lang', lang)
+  assert.match(planning.output, /"codeClaim": true/)
+  assert.match(planning.output, /"codeReference": \{"file": "<path>", "line": <n>\}/)
+})
+
 for (const lang of ['en', 'pt-BR']) test(`status destaca tarefas e ajuda encontra notas e validações em ${lang}`, t => {
   const f = fixture(t)
   f.plan.tasks[0].summary = 'Verificar o comportamento aprovado para a entrega. ' + '😀'.repeat(170)
