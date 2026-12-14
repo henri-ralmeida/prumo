@@ -2646,7 +2646,11 @@ function phaseAssignments(targets, specification, role) {
   else entries = values.map(value => {
     const separator = value.indexOf('=')
     const id = value.slice(0, separator), agent = value.slice(separator + 1).trim()
-    if (separator < 1 || !agent || !targets.some(task => task.id === id)) die('phase agent assignments must use a target task=agent')
+    if (separator < 1 || !agent) die('phase agent assignments must use a target task=agent')
+    // Uma tarefa adiada ou bloqueada depois da discussão não recebe agente: ela volta ao planejamento após o unblock.
+    if (!targets.some(task => task.id === id))
+      die(tr('phase agent assignment {0} does not name a target of this round; round targets: {1}. A task deferred or blocked after the discussion stays out of the round until unblock',
+        value, targets.map(task => task.id).join(', ')))
     return [id, agent]
   })
   if (new Set(entries.map(([id]) => id)).size !== targets.length || entries.length !== targets.length) {

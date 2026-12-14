@@ -356,3 +356,18 @@ for (const lang of ['en', 'pt-BR']) test(`aviso de dependentes concorda com uma 
     ? /WARNING: T3 depends on T1 and T2, all blocked in this phase; it stays in this round\. To plan it later, run: defer T3 --reason <reason>/
     : /AVISO: T3 depende de T1 e T2, bloqueadas nesta fase; ela continua nesta rodada\. Para planejá-la depois, execute: defer T3 --reason <motivo>/)
 })
+
+for (const lang of ['en', 'pt-BR']) test(`plan-phase explica agente atribuído a tarefa fora da rodada e fase sem alvos em ${lang}`, t => {
+  const f = fixture(t, { phase: true, lang, tasks: [{ id: 'T1' }, { id: 'T2' }, { id: 'T3' }] })
+  f.ok('begin-phase-discussion', 'F1'); f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('defer', 'T3', '--reason', 'Interface externa ainda não publicada')
+  const before = f.state(), events = f.events()
+  f.rejects(lang === 'en'
+    ? /phase agent assignment T3=planner-c does not name a target of this round; round targets: T1, T2\. A task deferred or blocked after the discussion stays out of the round until unblock/
+    : /a atribuição de agente da fase T3=planner-c não indica um alvo desta rodada; alvos da rodada: T1, T2\. Uma tarefa adiada ou bloqueada depois da discussão fica fora da rodada até o unblock/,
+    'plan-phase', 'F1', '--agent', 'T1=planner-a', '--agent', 'T2=planner-b', '--agent', 'T3=planner-c', '--plan-dir', f.plans)
+  assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.artifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.rejects(lang === 'en' ? /F1 has no task requiring a phase plan/ : /F1 não tem tarefa que exija plano de fase/, 'plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+})
