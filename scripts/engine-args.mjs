@@ -24,7 +24,7 @@ const definitions = {
   'skip-discussion': [1, 'reason', 'confirmed-by-user'],
   'finish-discussion': [1, 'context', 'accept-premature-work'],
   'plan-task': [1, 'agent context', 'accept-premature-work'],
-  'skip-planning': [1, 'reason', 'confirmed-by-user'],
+  'skip-planning': [1, 'reason contract', 'confirmed-by-user'],
   'skip-stages': [1, 'stages reason', 'confirmed-by-user'],
   'skip-execution': [1, 'reason', 'confirmed-by-user'],
   'skip-review': [1, 'reason', 'confirmed-by-user'],

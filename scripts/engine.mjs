@@ -2702,6 +2702,67 @@ function currentTaskDiscussionDecision(state, task) {
   return skipped ? { kind: 'skipped', id: skipped.decisionId, digest: skipped.digest } : null
 }
 
+// Uma mudança de contrato restrita às dependências não altera o que a tarefa entrega; com o aceite explícito do usuário
+// para o contrato exato, o plano anterior continua válido. Qualquer outro campo alterado exige a discussão normal.
+function dependencyOnlyContractChange(state, task) {
+  const phase = state.phaseWorkflows?.[task.phase]
+  const phaseConfirmation = phase?.contractConfirmationRequired
+  const pending = phaseConfirmation && (!phaseConfirmation.tasks || phaseConfirmation.tasks.includes(task.id))
+  if (!task.contractConfirmationRequired && !pending) return null
+  const skip = task.planningSkips?.at(-1)
+  const previous = skip?.decision === 'skipped' && skip.confirmedByUser === true &&
+    (!task.taskPlan?.completedAt || skip.at >= task.taskPlan.completedAt)
+    ? { at: skip.at, reusedPlanningSkip: skip.decisionId }
+    : typeof task.taskPlan?.completedAt === 'string' && task.taskPlan.completedAt ? { at: task.taskPlan.completedAt, reusedPlanDigest: task.taskPlan.digest } : null
+  if (!previous) return null
+  const since = item => item.at > previous.at
+  const history = task.contractHistory ?? []
+  const changes = history.filter(since)
+  // O histórico guarda no máximo 20 alterações; sem o registro completo desde o plano, a mudança não é presumida.
+  if (!changes.length || changes.length === history.length && history.length >= 20) return null
+  if (changes.some(item => !item.fields?.length || item.fields.some(field => field !== 'deps'))) return null
+  const dependencies = new Set()
+  const visit = id => { if (dependencies.has(id)) return; dependencies.add(id); for (const dep of state.tasks[id]?.deps ?? []) visit(dep) }
+  task.deps.forEach(visit)
+  if ([...dependencies].some(id => !state.tasks[id] || (state.tasks[id].contractHistory ?? []).some(since))) return null
+  return { ...previous, digest: phasePlanningContext(state, task), phase: pending ? phase : null }
+}
+
+function acceptDependencyOnlyContract(name, state, task, change) {
+  const id = task.id
+  if (args.contract === undefined)
+    die(tr('{0} changed only its dependencies; show the user show-contract {0} --diff and, after the user accepts this exact contract, run skip-planning {0} --reason <reason> --contract {1} --confirmed-by-user to keep the previous plan and resume the paused attempt', id, change.digest))
+  if (args.contract !== change.digest)
+    die(tr('{0} contract acceptance {1} does not match the current contract {2}; show show-contract {0} --diff and ask the user again', id, args.contract, change.digest))
+  // A tentativa pausada começou com as dependências anteriores; o aceite registra qual tentativa pode retomar com as novas.
+  const acceptance = { digest: change.digest, fields: ['deps'], confirmedByUser: true,
+    attempt: task.attempts.length, attemptInputDigest: task.attempts.at(-1)?.inputDigest ?? null }
+  const decision = { ...explicitSkipDecision('skip-planning'), task: id,
+    scope: phasePlanningContext(state, task), context: planningContext(state, task),
+    contextSnapshot: taskContextSnapshot(state, task), contractAcceptance: acceptance,
+    ...(change.reusedPlanningSkip ? { reusedPlanningSkip: change.reusedPlanningSkip } : { reusedPlanDigest: change.reusedPlanDigest }) }
+  task.planningSkips ??= []
+  task.planningSkips.push(decision)
+  if (task.contractConfirmationRequired) {
+    task.contractConfirmations ??= []
+    task.contractConfirmations.push({ decisionId: decision.decisionId, at: decision.at, contracts: [{ task: id, digest: change.digest }], result: 'accepted-dependencies' })
+    task.contractConfirmationRequired = null
+  }
+  if (change.phase) {
+    const confirmation = change.phase.contractConfirmationRequired
+    change.phase.contractConfirmationHistory ??= []
+    change.phase.contractConfirmationHistory.push({ confirmation: structuredClone(confirmation), at: decision.at, task: id,
+      decisionId: decision.decisionId, contracts: [{ task: id, digest: change.digest }], result: 'accepted-dependencies' })
+    const tasks = (confirmation.tasks ?? phaseMembers(state, change.phase.id).map(item => item.id)).filter(item => item !== id)
+    change.phase.contractConfirmationRequired = tasks.length ? { ...confirmation, tasks } : null
+  }
+  if (state.plan.planningMode === 'phase') task.individualPlanning = true
+  saveState(name, state)
+  emit(name, 'task_planning_skipped', id, { decisionId: decision.decisionId, reason: decision.reason, confirmedByUser: true,
+    contractAcceptance: acceptance })
+  log('[prumo] ' + tr('{0} contract with changed dependencies accepted by the user; the previous plan is kept and the paused attempt stays blocked; next: unblock {0}', id))
+}
+
 function assertIndividualSkipAllowed(state, task) {
   if (state.plan.planningMode !== 'phase') return
   const phase = state.phaseWorkflows?.[task.phase]
@@ -2832,7 +2893,9 @@ function assertCurrentExecutionInputs(state, task) {
   if (!task.taskPlan?.phaseId && !currentPlanningSkip(state, task)) return
   let receipt
   try { receipt = executionInputReceipt(state, task) } catch (error) { die(error.message) }
-  if (task.attempts.at(-1).inputDigest !== receipt.digest)
+  const accepted = currentPlanningSkip(state, task)?.contractAcceptance
+  const acceptedDependencies = accepted?.attempt === task.attempts.length && accepted.attemptInputDigest === task.attempts.at(-1).inputDigest
+  if (task.attempts.at(-1).inputDigest !== receipt.digest && !acceptedDependencies)
     die(task.id + ' dependency input receipt changed after execution started')
 }
 
@@ -3842,6 +3905,10 @@ const commands = {
       if (action?.startsWith(`start ${t.id} `))
         log('[prumo] ' + tr('run before dispatch: node "{0}" {1} --run "{2}"', fileURLToPath(import.meta.url), action, state.run))
     }
+    // Uma pausa interna com plano atual só aguarda o unblock; sem esta linha a tarefa some da lista de próximas ações.
+    for (const task of Object.values(state.tasks))
+      if (task.state === 'blocked' && !isExternalBlock(task) && task.planningRequired && hasCurrentTaskScope(state, task))
+        log(`[prumo] ${task.id}: ${blockedTaskNotice(state, task)}`)
     log(
       `\n[prumo] ${occ.executors.length}/${occ.maxExec} executors, ${occ.reviewers.length} in review ` +
         `(cap ${occ.cap}) — dispatch at most ${slots} now`,
@@ -4532,25 +4599,36 @@ const commands = {
     const id = args._[0] ?? die('skip-planning <task> --reason <text> --confirmed-by-user')
     const state = loadState(name)
     const task = getTask(state, id)
+    // Como em skip-discussion, a pausa interna para replanejamento mantém a tentativa original para o unblock retomar.
+    const pausedExecution = task.planningRequired && task.state === 'blocked' &&
+      ['running', 'reviewing'].includes(task.stateBeforeBlock) && !task.blockQuestion
+    const dependencyChange = pausedExecution && usesCurrentPlanning(state, task) ? dependencyOnlyContractChange(state, task) : null
+    if (dependencyChange) return acceptDependencyOnlyContract(name, state, task, dependencyChange)
     assertIndividualSkipAllowed(state, task)
-    if (!['pending', 'failed'].includes(task.state)) die(tr('{0} must be pending or failed to skip planning', id))
+    if (!['pending', 'failed'].includes(task.state) && !pausedExecution)
+      die(tr('{0} must be pending, failed, or internally paused for replanning without an external question to skip planning', id))
     if (!usesCurrentPlanning(state, task)) die(`${id} is a legacy task without current planning gates`)
     if (task.contractConfirmationRequired || individualPhaseConfirmation(state, task))
       die(tr('{0} requires a fresh answered contract confirmation; finish the discussion before skipping planning', id))
     if (task.discussionRequired && !currentTaskDiscussionDecision(state, task))
       die(tr('{0} needs a completed discussion or an explicit user-confirmed discussion skip', id))
+    if (args.contract !== undefined) die(tr('{0} has no pending contract change limited to its dependencies; skip-planning --contract does not apply', id))
     const decision = { ...explicitSkipDecision('skip-planning'), task: id,
       scope: phasePlanningContext(state, task), context: planningContext(state, task),
       contextSnapshot: taskContextSnapshot(state, task) }
     task.planningSkips ??= []
     task.planningSkips.push(decision)
     if (state.plan.planningMode === 'phase') task.individualPlanning = true
-    delete task.retryPlan
-    task.state = 'pending'
+    if (!pausedExecution) {
+      delete task.retryPlan
+      task.state = 'pending'
+    }
     saveState(name, state)
     emit(name, 'task_planning_skipped', id, { decisionId: decision.decisionId,
       reason: decision.reason, confirmedByUser: true })
-    log('[prumo] ' + tr('{0} planning skipped by explicit user choice; ready to execute when dependencies allow', id))
+    log('[prumo] ' + (pausedExecution
+      ? tr('{0} planning skipped by explicit user choice; the paused attempt stays blocked; next: unblock {0}', id)
+      : tr('{0} planning skipped by explicit user choice; ready to execute when dependencies allow', id)))
   },
 
   'skip-execution'() { return commands['skip-stages']() },

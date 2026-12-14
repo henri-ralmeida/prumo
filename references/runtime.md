@@ -578,6 +578,13 @@ task, moving it to the individual workflow. They require an explicit user choice
 keep their phase discussion and planning requirements. Finish or block assigned phase work before
 changing that task's route. Pending contract confirmations still apply.
 
+A task paused with `pause-replanning` keeps its active attempt when either skip is recorded: it stays
+blocked and `unblock` resumes the same attempt. When the only pending contract change of that paused task
+is its dependencies, the user can accept that exact contract instead of a new discussion: after
+`show-contract <task> --diff`, `skip-planning <task> --reason <text> --contract <digest> --confirmed-by-user`
+keeps the previous plan, records the acceptance in history and lets the original attempt resume with the
+new dependencies. A digest from an earlier contract, or any change beyond dependencies, is refused.
+
 Use `defer <task> --reason <text>` when a pending task depends on external work but the other phase
 plans can proceed. It excludes that task from the current wave, preserving the round history and the
 other plans. After `unblock`, the task returns to its recorded planning route: phase planning remains
@@ -1032,7 +1039,7 @@ Resolve `scripts/engine.mjs` from the installed skill. Add `--run <name>` to sel
 | `skip-discussion <task> --reason <text> --confirmed-by-user` | Records the explicit choice to skip the task discussion |
 | `finish-discussion <task> --context <discovery.json>` | Validates the current round's answers and releases planning |
 | `plan-task <task> --agent <name> [--context <file>] [--accept-premature-work]` | Records the planner after the discussion closed |
-| `skip-planning <task> --reason <text> --confirmed-by-user` | Records the explicit choice to skip task planning |
+| `skip-planning <task> --reason <text> [--contract <digest>] --confirmed-by-user` | Records the explicit choice to skip task planning; `--contract` accepts a dependency-only contract change of a paused task |
 | `defer <task> --reason <text>` | Excludes an externally waiting task from the current planning wave until explicit unblock |
 | `discard-plan <task> --reason <text> --confirmed-by-user` | Preserves the discarded plan in history and requires new planning only for that task |
 | `finish-planning <task> --plan <artifact.json>` | Checks and records the task plan; releases execution unless a preserved pause remains |

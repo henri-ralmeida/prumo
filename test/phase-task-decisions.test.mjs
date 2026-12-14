@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixture, check } from './fixtures/approved-graph.mjs'
+import { phasePlanningContext } from '../scripts/validation.mjs'
 
 for (const lang of ['en', 'pt-BR']) test(`pulo individual preserva a discussão das outras tarefas da fase em ${lang}`, t => {
   const f = fixture(t, { phase: true, lang, tasks: [{ id: 'T1' }, { id: 'T2' }] })
@@ -148,3 +149,86 @@ test('adiamento preserva a rota individual aprovada sem iniciar execução autom
   f.ok('authorize', '--scope', 'tasks:T1', '--confirmed-by-user')
   f.ok('start', 'T1', '--agent', 'executor')
 })
+
+// Uma pausa interna para replanejamento mantém a tentativa ativa; dispensar o planejamento não pode descartá-la.
+test('skip-planning aceita a pausa interna para replanejamento e o unblock retoma a tentativa original', t => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }, { id: 'T2' }] })
+  f.skipTaskPlan('T1'); f.ok('start', 'T1', '--agent', 'executor')
+  f.ok('pause-replanning', 'T1', '--reason', 'Revisar o plano da entrega')
+  f.ok('skip-discussion', 'T1', '--reason', 'Contrato inalterado', '--confirmed-by-user')
+  f.ok('skip-planning', 'T1', '--reason', 'Plano registrado continua suficiente', '--confirmed-by-user')
+  const paused = f.state().tasks.T1
+  assert.equal(paused.state, 'blocked'); assert.equal(paused.stateBeforeBlock, 'running'); assert.equal(paused.planningSkips.length, 2)
+  assert.match(f.ok('ready'), /T1: .*next: unblock T1/)
+  f.ok('unblock', 'T1')
+  const resumed = f.state().tasks.T1
+  assert.equal(resumed.state, 'running'); assert.equal(resumed.attempts.length, 1)
+})
+
+test('skip-planning continua recusando a tarefa bloqueada por pergunta externa', t => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }] })
+  f.skipTaskPlan('T1'); f.ok('start', 'T1', '--agent', 'executor')
+  f.ok('block', 'T1', '--reason', 'Aguardar decisão do usuário', '--question', 'Qual prazo vale para a entrega?')
+  const before = f.state(), events = f.events()
+  f.rejects(/T1 is blocked: .*Use unblock/,
+    'skip-planning', 'T1', '--reason', 'Plano suficiente', '--confirmed-by-user')
+  assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
+})
+
+// Quando o contrato muda somente nas dependências, o aceite explícito do usuário para o contrato exato reaproveita o plano anterior.
+const pausedWithChangedDeps = (t, change = () => {}) => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }, { id: 'T2' }] })
+  f.ok('skip-stages', 'T1', '--stages', 'discussion,planning,execution,review', '--reason', 'Entregue fora do Prumo', '--confirmed-by-user')
+  f.skipTaskPlan('T2'); f.ok('start', 'T2', '--agent', 'executor')
+  f.ok('pause-replanning', 'T2', '--reason', 'A tarefa passa a depender de T1')
+  const previous = f.state()
+  f.plan.tasks[1].deps = ['T1']; change(f.plan.tasks[1]); f.writePlan()
+  f.ok('sync-plan', '--plan', f.source, '--confirm-invalidation')
+  return { f, oldDigest: phasePlanningContext(previous, previous.tasks.T2), digest: phasePlanningContext(f.state(), f.state().tasks.T2) }
+}
+
+for (const lang of ['en', 'pt-BR']) test(`mudança só de dependências exige o aceite do contrato exato em ${lang}`, t => {
+  const { f, digest } = pausedWithChangedDeps(t)
+  const before = f.state(), events = f.events()
+  const refused = f.cli('skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--confirmed-by-user', '--lang', lang)
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr)
+  assert.match(refused.stdout + refused.stderr, new RegExp(`show-contract T2 --diff.*skip-planning T2 --reason <(reason|motivo)> --contract ${digest} --confirmed-by-user`))
+  assert.match(refused.stdout + refused.stderr, lang === 'en' ? /changed only its dependencies/ : /mudou somente nas dependências/)
+  assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
+})
+
+test('aceite do contrato com dependências alteradas reaproveita o plano anterior e retoma a tentativa', t => {
+  const { f, digest } = pausedWithChangedDeps(t)
+  const previousSkip = f.state().tasks.T2.planningSkips.at(-1)
+  f.ok('skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--contract', digest, '--confirmed-by-user')
+  const task = f.state().tasks.T2, decision = task.planningSkips.at(-1)
+  assert.equal(task.state, 'blocked'); assert.equal(task.stateBeforeBlock, 'running')
+  assert.deepEqual(decision.contractAcceptance, { digest, fields: ['deps'], confirmedByUser: true, attempt: 1, attemptInputDigest: task.attempts[0].inputDigest })
+  assert.equal(decision.reusedPlanningSkip, previousSkip.decisionId)
+  assert.equal(f.state().phaseWorkflows.F1.contractConfirmationRequired, null)
+  assert.equal(f.state().phaseWorkflows.F1.contractConfirmationHistory.at(-1).result, 'accepted-dependencies')
+  assert.match(f.events(), /"contractAcceptance"/)
+  f.ok('authorize', '--scope', 'tasks:T2', '--confirmed-by-user')
+  f.ok('unblock', 'T2')
+  const resumed = f.state().tasks.T2
+  assert.equal(resumed.state, 'running'); assert.equal(resumed.attempts.length, 1)
+  f.ok('review', 'T2', '--agent', 'reviewer')
+  f.ok('validate', 'T2', '--ok', '--evidence', 'Comportamento aprovado conferido', '--cwd', f.project)
+  f.ok('done', 'T2')
+  assert.equal(f.state().tasks.T2.state, 'done')
+})
+
+test('aceite de contrato antigo é recusado sem gravar', t => {
+  const { f, oldDigest } = pausedWithChangedDeps(t)
+  const before = f.state(), events = f.events()
+  f.rejects(/does not match the current contract/, 'skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--contract', oldDigest, '--confirmed-by-user')
+  assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
+})
+
+test('mudança além das dependências continua exigindo discussão', t => {
+  const { f, digest } = pausedWithChangedDeps(t, task => { task.title = 'Entrega revisada' })
+  const before = f.state(), events = f.events()
+  f.rejects(/requires the pending contract confirmation before an individual skip/, 'skip-planning', 'T2', '--reason', 'Mudou mais que dependências', '--contract', digest, '--confirmed-by-user')
+  assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
+})
+

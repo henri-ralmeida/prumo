@@ -12,7 +12,7 @@ test('recusas de pulo individual em run por fase seguem o idioma da execucao', t
   f.ok('skip-discussion', 'T1', '--reason', 'Fluxo definido', '--confirmed-by-user')
   f.ok('skip-planning', 'T1', '--reason', 'Fluxo definido', '--confirmed-by-user')
   f.ok('authorize', '--scope', 'tasks:T1', '--confirmed-by-user'); f.ok('start', 'T1', '--agent', 'executor')
-  f.rejects(/T1 deve estar pendente ou reprovada para pular o planejamento/, 'skip-planning', 'T1', '--reason', 'Outra vez', '--confirmed-by-user')
+  f.rejects(/T1 deve estar pendente, reprovada ou pausada internamente para replanejamento, sem pergunta externa, para pular o planejamento/, 'skip-planning', 'T1', '--reason', 'Outra vez', '--confirmed-by-user')
   f.rejects(/T1 deve estar pendente, reprovada ou em pausa interna para replanejamento/, 'skip-discussion', 'T1', '--reason', 'Outra vez', '--confirmed-by-user')
 })
 
