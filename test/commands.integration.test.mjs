@@ -956,6 +956,12 @@ test('fluxo completo registra progresso, verificação independente, evidência 
   assert.match(f.ok('show-check', 'T1', '--check', '1', '--attempt', '1').output, /Comportamento verificado/)
   f.ok('done', 'T1'); assert.equal(f.state().tasks.T1.state, 'done')
   assert.match(f.ok('runs').output, /1\/1 done/)
+  // A coluna de estado do status descreve a situação da tarefa; "No Prumo" é rótulo do painel, não um estado.
+  const ptStatus = spawnSync(process.execPath, [engine, 'status', '--run', 'example'], { env: { ...f.env, PRUMO_LANG: 'pt-BR' }, cwd: f.root, encoding: 'utf8', timeout: 20000, windowsHide: true })
+  assert.equal(ptStatus.status, 0, ptStatus.stderr)
+  assert.match(ptStatus.stdout, /\| T1 \| - \| Concluída \|/)
+  assert.doesNotMatch(ptStatus.stdout, /No Prumo/)
+  assert.match(f.ok('status').output, /\| T1 \| - \| done \|/)
 })
 test('falha, nova tentativa e pausa conservam a identidade do plano', t => {
   const f = fixture(t); f.init(); f.prepare(); const planned = f.state().tasks.T1.taskPlan

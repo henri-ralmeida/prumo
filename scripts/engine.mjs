@@ -113,6 +113,8 @@ import { cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrec
 import { newCommandRecord, recordCommand } from './command-metrics.mjs'
 import { questionAnswerOrigin, USER_VERIFIED_ANSWERS, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
 import { TASK_STAGES, stageSkipScope, stageSkipAttempt, stageSkipReviewRound, currentStageSkips, currentStageSkip } from './stage-skips.mjs'
+// O painel mostra "No Prumo" para tarefas concluídas; no terminal, a coluna de estado descreve a tarefa como concluída.
+const taskStateLabel = state => state === 'done' && tr('done') !== 'done' ? tr('Done') : tr(state)
 
 // A ajuda geral também funciona fora de um workspace; consultar opções não grava métricas nem estado.
 const [, , cmd, ...rest] = process.argv
@@ -1206,7 +1208,7 @@ function printSyncPlanAudit(changes, diagnostics) {
     const unit = finding.count === 1 ? 'functional check' : 'functional checks'
     const indexLabel = finding.indices.length === 1 ? 'new index' : 'new indices'
     const indices = finding.indices.join(', ')
-    log(`[prumo] sync-plan warning: ${displayIdentifier(finding.task)} is ${tr(finding.effective)}, but validation now has ${finding.count} ${unit} (${indexLabel} ${indices}); is this planning?`)
+    log(`[prumo] sync-plan warning: ${displayIdentifier(finding.task)} is ${taskStateLabel(finding.effective)}, but validation now has ${finding.count} ${unit} (${indexLabel} ${indices}); is this planning?`)
   }
   for (const finding of diagnostics.activeDependencyChanges) {
     log('[prumo] ' + tr('sync-plan warning: running task {0} gained unfinished dependencies {1}; it still occupies its execution resources. Use block {0} --reason <reason> before dispatching dependencies that need those resources; no task was automatically paused',
@@ -3716,7 +3718,7 @@ const commands = {
       const summary = typeof task.summary === 'string' ? task.summary.replace(/\s+/gu, ' ').trim() : ''
       const characters = Array.from(summary)
       const short = (characters.length > 160 ? characters.slice(0, 160).join('') + '…' : summary).replace(/\|/g, '\\|')
-      console.log(`  | ${displayIdentifier(task.id)} | ${displayIdentifier(task.phase ?? '-')} | ${tr(task.effective)} | ${short || '-'}`)
+      console.log(`  | ${displayIdentifier(task.id)} | ${displayIdentifier(task.phase ?? '-')} | ${taskStateLabel(task.effective)} | ${short || '-'}`)
     }
     log(tr('Use show-contract <task> --full for notes, graph for validation records, and show-check <task> for stored checks'))
     if (state.runPause && !state.runPause.endedAt) log('[prumo] RUN PAUSED: ' + JSON.stringify(state.runPause))
@@ -3774,7 +3776,7 @@ const commands = {
       if (t.currentStageSkips.length) log('[prumo] ' + tr('Stages dispensed by user: {0}',
         [...new Set(t.currentStageSkips.flatMap(choice => choice.stages))].map(stage => tr(stage + ' stage')).join(', ')))
       if (t.completionDecision?.by === 'user') log('[prumo] ' + tr('{0} completed by user decision; dispensed stages are not validation evidence', t.id))
-      console.log(`  ${t.id.padEnd(width)}${t.previousTaskId ? ` (${t.previousTaskId} → ${t.id})` : ''}  ${tr(t.effective).padEnd(8)}${agent}${attempts}${wait}${manual}${plan}${auth}${reviewLabel}${rejected}${timing}${block ? `  [${block}]` : ''}${action ? `  → ${action}` : ''}`)
+      console.log(`  ${t.id.padEnd(width)}${t.previousTaskId ? ` (${t.previousTaskId} → ${t.id})` : ''}  ${taskStateLabel(t.effective).padEnd(8)}${agent}${attempts}${wait}${manual}${plan}${auth}${reviewLabel}${rejected}${timing}${block ? `  [${block}]` : ''}${action ? `  → ${action}` : ''}`)
     }
     for (const phase of state.plan.phases) {
       console.log(`\n${phase.id} — ${phase.title}`)
