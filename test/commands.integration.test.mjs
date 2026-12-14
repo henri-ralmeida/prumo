@@ -774,6 +774,30 @@ test('argumentos excedentes não executam nenhum comando nem alteram a seleção
   })
 })
 
+for (const lang of ['en', 'pt-BR']) test(`init e sync-plan explicam que o plano vai em --plan, não como posicional, em ${lang}`, t => {
+  const f = fixture(t); f.init()
+  const before = f.snapshot()
+  const call = (...args) => {
+    const r = spawnSync(process.execPath, [engine, ...args], { env: { ...f.env, PRUMO_LANG: lang }, cwd: f.root, encoding: 'utf8', timeout: 20000, windowsHide: true })
+    return { ...r, output: r.stdout + r.stderr }
+  }
+  const sync = call('sync-plan', f.planPath, '--run', 'example')
+  assert.equal(sync.status, 1, sync.output)
+  assert.match(sync.output, /--plan <plan\.json>/)
+  assert.match(sync.output, /\.specs\/graph\/plans\//)
+  assert.match(sync.output, lang === 'en' ? /positional argument/ : /argumento posicional/)
+  assert.doesNotMatch(sync.output, /accepts at most/)
+  const init = call('init', f.planPath, '--run', 'other')
+  assert.equal(init.status, 1, init.output)
+  assert.match(init.output, /--plan <plan\.json>/)
+  assert.match(init.output, lang === 'en' ? /positional argument/ : /argumento posicional/)
+  assert.doesNotMatch(init.output, /accepts at most/)
+  assert.deepEqual(f.snapshot(), before)
+  const dry = call('sync-plan', '--plan', f.planPath, '--dry-run', '--run', 'example')
+  assert.equal(dry.status, 0, dry.output)
+  assert.deepEqual(f.snapshot(), before)
+})
+
 test('comandos de tarefa e fase recusam identificadores inexistentes sem gravar', async t => {
   const task = fixture(t), phase = fixture(t)
   phase.plan.planningMode = 'phase'

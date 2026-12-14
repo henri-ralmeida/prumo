@@ -171,6 +171,9 @@ export function parseEngineArgs(command, tokens) {
     else if (repeatedAgent && Object.hasOwn(args, key)) args[key] = [...(Array.isArray(args[key]) ? args[key] : [args[key]]), next]
     else args[key] = next
   }
+  // O plano aprovado chega somente por --plan; um caminho solto seria ambíguo com seleção de tarefa ou fase.
+  if (args._.length > positionals && command === 'init') throw new Error('init does not accept the plan path as a positional argument; use init --plan <plan.json>.')
+  if (args._.length > positionals && command === 'sync-plan') throw new Error('sync-plan does not accept the plan path as a positional argument; use sync-plan --plan <plan.json>. Without --plan, it rereads the source recorded in the run (init or the last sync-plan) or the copy in .specs/graph/plans/.')
   if (args._.length > positionals) throw new Error(`${command} accepts at most ${positionals} positional argument(s)`)
   if (args.ok && args.failed) throw new Error('Choose only one of --ok or --failed')
   return args
