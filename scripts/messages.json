@@ -463,6 +463,7 @@
   "agent \"{0}\" is already on {1} — one agent per task": "o agente \"{0}\" já está em {1} — um agente por tarefa",
   "agent \"{0}\" is already on {1} — one agent per task (or --force)": "o agente \"{0}\" já está em {1} — um agente por tarefa (ou --force)",
   "init needs --plan <plan.json>": "init requer --plan <plan.json>",
+  "{0} accepts at most {1} positional argument(s)": "{0} aceita no máximo {1} argumento(s) posicional(is)",
   "init does not accept the plan path as a positional argument; use init --plan <plan.json>.": "init não aceita o caminho do plano como argumento posicional; use init --plan <plan.json>.",
   "sync-plan does not accept the plan path as a positional argument; use sync-plan --plan <plan.json>. Without --plan, it rereads the source recorded in the run (init or the last sync-plan) or the copy in .specs/graph/plans/.": "sync-plan não aceita o caminho do plano como argumento posicional; use sync-plan --plan <plan.json>. Sem --plan, ele relê a fonte registrada na execução (init ou o último sync-plan) ou a cópia em .specs/graph/plans/.",
   "init needs --run <name>": "init requer --run <name>",

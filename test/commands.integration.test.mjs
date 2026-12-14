@@ -809,6 +809,14 @@ for (const lang of ['en', 'pt-BR']) test(`init e sync-plan explicam que o plano 
   assert.match(init.output, lang === 'en' ? /positional argument/ : /argumento posicional/)
   assert.doesNotMatch(init.output, /accepts at most/)
   assert.deepEqual(f.snapshot(), before)
+  // Com --plan informado, o posicional excedente não é o caminho do plano: vale a recusa genérica.
+  for (const command of ['sync-plan', 'init']) {
+    const extra = call(command, 'T1', '--plan', f.planPath, '--run', 'example')
+    assert.equal(extra.status, 1, extra.output)
+    assert.match(extra.output, lang === 'en' ? /accepts at most 0 positional argument/ : /aceita no máximo 0 argumento\(s\) posiciona/)
+    assert.doesNotMatch(extra.output, /--plan <plan\.json>/)
+  }
+  assert.deepEqual(f.snapshot(), before)
   const dry = call('sync-plan', '--plan', f.planPath, '--dry-run', '--run', 'example')
   assert.equal(dry.status, 0, dry.output)
   assert.deepEqual(f.snapshot(), before)
