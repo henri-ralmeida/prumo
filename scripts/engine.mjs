@@ -1469,6 +1469,14 @@ function phasePlanningBlockers(state, phaseId) {
 function logExcludedTasks(state, phaseId) {
   const tasks = phaseMembers(state, phaseId).filter(isExternalBlock)
   if (tasks.length) log('[prumo] ' + tr('Outside this round (blocked): {0}', tasks.map(task => `${task.id} — ${task.blockReason || tr('external input pending')}`).join('; ')))
+  // Dependentes de uma tarefa bloqueada continuam na rodada; adiá-los é uma escolha do usuário, nunca automática.
+  const blocked = new Set(tasks.map(task => task.id))
+  const dependents = phaseMembers(state, phaseId).filter(task => !['done', 'skipped'].includes(task.state) &&
+    !isExternalBlock(task) && !task.individualPlanning && (task.deps ?? []).some(id => blocked.has(id)))
+  if (dependents.length) log('[prumo] ' + tr('WARNING: {0} depend on {1}, blocked in this phase; they stay in this round. To plan them later, run: {2}',
+    dependents.map(task => task.id).join(', '),
+    [...new Set(dependents.flatMap(task => task.deps.filter(id => blocked.has(id))))].join(', '),
+    dependents.map(task => `defer ${task.id} --reason ${tr('<reason>')}`).join('; ')))
 }
 
 function excludeBlockedPhaseTask(state, task, decision = null) {
@@ -2635,8 +2643,12 @@ function phaseAssignments(targets, specification, role) {
     if (separator < 1 || !agent || !targets.some(task => task.id === id)) die('phase agent assignments must use a target task=agent')
     return [id, agent]
   })
-  if (new Set(entries.map(([id]) => id)).size !== targets.length || entries.length !== targets.length)
-    die('phase agent assignments must cover every target exactly once')
+  if (new Set(entries.map(([id]) => id)).size !== targets.length || entries.length !== targets.length) {
+    const covered = new Set(entries.map(([id]) => id))
+    const missing = targets.filter(task => !covered.has(task.id)).map(task => task.id)
+    die(tr('phase agent assignments must cover every target exactly once; round targets: {0}; not covered: {1}. If a task should not be planned now, run defer <task> --reason <reason> and repeat the command',
+      targets.map(task => task.id).join(', '), missing.join(', ') || '—'))
+  }
   if (new Set(entries.map(([, agent]) => agent)).size !== entries.length) die('phase agents must have distinct names')
   return Object.fromEntries(entries)
 }
@@ -4149,7 +4161,10 @@ const commands = {
     printQuestionsForTarget(state, null, phaseId)
     const discussion = currentPhaseDiscussionDecision(state, phase)
     if (!discussion) die(`${phaseId} needs a completed current phase discussion or an explicit user-confirmed discussion skip`)
-    const targets = discussion.targets.map(id => getTask(state, id)).filter(task => !hasCurrentTaskPlan(state, task))
+    // Uma tarefa adiada ou bloqueada depois da discussão aguarda entrada externa: fica fora desta rodada, mas o
+    // contexto discutido continua o mesmo (contextTargets), como acontece quando o bloqueio chega durante o planejamento.
+    const targets = discussion.targets.map(id => getTask(state, id))
+      .filter(task => !hasCurrentTaskPlan(state, task) && !isExternalBlock(task) && !task.individualPlanning)
     if (!targets.length) die(`${phaseId} has no task requiring a phase plan`)
     assertPhaseTargetsPaused(targets)
     const context = phaseContext(state, phaseId, discussion.targets.map(id => getTask(state, id)))

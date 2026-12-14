@@ -232,3 +232,72 @@ test('mudança além das dependências continua exigindo discussão', t => {
   assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
 })
 
+// Uma tarefa adiada depois da discussão aguarda trabalho externo; ela não entra no planejamento da fase até o unblock.
+test('tarefa adiada após a discussão fica fora do plan-phase e só ela pede novo ciclo após o unblock', t => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }, { id: 'T2' }, { id: 'T3' }] })
+  f.ok('begin-phase-discussion', 'F1'); f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('defer', 'T3', '--reason', 'Interface externa ainda não publicada')
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  const round = f.state().phaseWorkflows.F1.planningAttempts.at(-1)
+  assert.deepEqual(round.targets, ['T1', 'T2'])
+  assert.deepEqual(round.contextTargets, ['T1', 'T2', 'T3'])
+  f.artifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+  f.ok('start', 'T1', '--agent', 'executor')
+  f.ok('unblock', 'T3')
+  const planned = f.state().tasks
+  assert.ok(planned.T1.taskPlan && planned.T2.taskPlan); assert.equal(planned.T3.taskPlan, undefined)
+  const ready = f.ok('ready')
+  assert.match(ready, /T3 .*ready_to_plan.*→ plan-phase F1/)
+  assert.match(ready, /T2 .*→ start T2/)
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  assert.deepEqual(f.state().phaseWorkflows.F1.planningAttempts.at(-1).targets, ['T3'])
+  assert.deepEqual(f.state().tasks.T2.taskPlan, planned.T2.taskPlan)
+})
+
+test('tarefa adiada antes da discussão continua fora da rodada como hoje', t => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }, { id: 'T2' }, { id: 'T3' }] })
+  f.ok('defer', 'T3', '--reason', 'Interface externa ainda não publicada')
+  f.ok('begin-phase-discussion', 'F1')
+  assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['T1', 'T2'])
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  assert.deepEqual(f.state().phaseWorkflows.F1.planningAttempts.at(-1).targets, ['T1', 'T2'])
+  f.artifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+})
+
+test('tarefa adiada durante o planejamento sai da rodada aberta como hoje', t => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }, { id: 'T2' }, { id: 'T3' }] })
+  f.ok('begin-phase-discussion', 'F1'); f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+  f.ok('defer', 'T3', '--reason', 'Interface externa ainda não publicada')
+  assert.deepEqual(f.state().phaseWorkflows.F1.planningAttempts.at(-1).targets, ['T1', 'T2'])
+  f.artifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
+})
+
+for (const lang of ['en', 'pt-BR']) test(`atribuição incompleta de planejadores lista os alvos e sugere defer em ${lang}`, t => {
+  const f = fixture(t, { phase: true, lang, tasks: [{ id: 'T1' }, { id: 'T2' }, { id: 'T3' }] })
+  f.ok('begin-phase-discussion', 'F1'); f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  const before = f.state(), events = f.events()
+  const output = f.rejects(lang === 'en'
+    ? /phase agent assignments must cover every target exactly once; round targets: T1, T2, T3; not covered: T3\. If a task should not be planned now, run defer <task> --reason <reason>/
+    : /as atribuições de agentes da fase devem cobrir cada alvo exatamente uma vez; alvos da rodada: T1, T2, T3; sem atribuição: T3\. Se uma tarefa não deve ser planejada agora, execute defer <tarefa> --reason <motivo>/,
+    'plan-phase', 'F1', '--agent', 'T1=planner-a', '--agent', 'T2=planner-b', '--plan-dir', f.plans)
+  if (lang === 'pt-BR') assert.doesNotMatch(output, /phase agent assignments/)
+  assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
+  f.rejects(lang === 'en' ? /this run uses phase planning; use begin-phase-discussion/ : /esta execução usa planejamento por fase; use begin-phase-discussion/, 'begin-discussion', 'T1')
+})
+
+// Tarefas que dependem de outra da mesma fase bloqueada externamente continuam na rodada; o aviso só oferece o defer.
+for (const lang of ['en', 'pt-BR']) test(`rodada de fase avisa dependentes de tarefa bloqueada sem mudar os alvos em ${lang}`, t => {
+  const f = fixture(t, { phase: true, lang, tasks: [{ id: 'T1' }, { id: 'T2', deps: ['T1'] }, { id: 'T3', deps: ['T1'] }, { id: 'T4' }] })
+  f.ok('block', 'T1', '--reason', 'Aguardar publicação externa')
+  const discussion = f.ok('begin-phase-discussion', 'F1')
+  const warning = lang === 'en'
+    ? /T2, T3 depend on T1, blocked in this phase; they stay in this round\. To plan them later, run: defer T2 --reason <reason>; defer T3 --reason <reason>/
+    : /T2, T3 dependem de T1, bloqueada nesta fase; elas continuam nesta rodada\. Para planejá-las depois, execute: defer T2 --reason <motivo>; defer T3 --reason <motivo>/
+  assert.match(discussion, warning)
+  assert.deepEqual(f.state().phaseWorkflows.F1.discussionAttempts.at(-1).targets, ['T2', 'T3', 'T4'])
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  assert.match(f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans), warning)
+  assert.deepEqual(f.state().phaseWorkflows.F1.planningAttempts.at(-1).targets, ['T2', 'T3', 'T4'])
+})
