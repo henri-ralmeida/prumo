@@ -176,8 +176,8 @@ test('skip-planning continua recusando a tarefa bloqueada por pergunta externa',
 })
 
 // Quando o contrato muda somente nas dependências, o aceite explícito do usuário para o contrato exato reaproveita o plano anterior.
-const pausedWithChangedDeps = (t, change = () => {}) => {
-  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }, { id: 'T2' }] })
+const pausedWithChangedDeps = (t, change = () => {}, lang = 'en') => {
+  const f = fixture(t, { phase: true, lang, tasks: [{ id: 'T1' }, { id: 'T2' }] })
   f.ok('skip-stages', 'T1', '--stages', 'discussion,planning,execution,review', '--reason', 'Entregue fora do Prumo', '--confirmed-by-user')
   f.skipTaskPlan('T2'); f.ok('start', 'T2', '--agent', 'executor')
   f.ok('pause-replanning', 'T2', '--reason', 'A tarefa passa a depender de T1')
@@ -203,7 +203,9 @@ test('aceite do contrato com dependências alteradas reaproveita o plano anterio
   f.ok('skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--contract', digest, '--confirmed-by-user')
   const task = f.state().tasks.T2, decision = task.planningSkips.at(-1)
   assert.equal(task.state, 'blocked'); assert.equal(task.stateBeforeBlock, 'running')
-  assert.deepEqual(decision.contractAcceptance, { digest, fields: ['deps'], confirmedByUser: true, attempt: 1, attemptInputDigest: task.attempts[0].inputDigest })
+  const { inputDigest, ...acceptance } = decision.contractAcceptance
+  assert.match(inputDigest, /^[0-9a-f]{64}$/); assert.notEqual(inputDigest, task.attempts[0].inputDigest)
+  assert.deepEqual(acceptance, { digest, fields: ['deps'], confirmedByUser: true, attempt: 1, attemptInputDigest: task.attempts[0].inputDigest })
   assert.equal(decision.reusedPlanningSkip, previousSkip.decisionId)
   assert.equal(f.state().phaseWorkflows.F1.contractConfirmationRequired, null)
   assert.equal(f.state().phaseWorkflows.F1.contractConfirmationHistory.at(-1).result, 'accepted-dependencies')
@@ -370,4 +372,42 @@ for (const lang of ['en', 'pt-BR']) test(`plan-phase explica agente atribuído a
   f.ok('plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
   f.artifacts('F1'); f.ok('finish-phase-planning', 'F1', '--plan-dir', f.plans)
   f.rejects(lang === 'en' ? /F1 has no task requiring a phase plan/ : /F1 não tem tarefa que exija plano de fase/, 'plan-phase', 'F1', '--agent', 'planner', '--plan-dir', f.plans)
+})
+
+// O ready e a confirmação do aceite apontam o comando exato e a autorização revogada pelo sync-plan antes do unblock.
+for (const lang of ['en', 'pt-BR']) test(`ready indica o aceite das dependências e a nova autorização antes do unblock em ${lang}`, t => {
+  const { f, digest } = pausedWithChangedDeps(t, () => {}, lang)
+  const before = f.ok('ready')
+  assert.match(before, new RegExp(`skip-planning T2 --reason <(reason|motivo)> --contract ${digest} --confirmed-by-user`))
+  assert.match(before, /begin-discussion T2/)
+  const accepted = f.ok('skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--contract', digest, '--confirmed-by-user')
+  const next = lang === 'en' ? /next: authorize --scope tasks:T2 --confirmed-by-user, then unblock T2/ : /próximo(?: passo)?: authorize --scope tasks:T2 --confirmed-by-user e depois unblock T2/
+  assert.match(accepted, next)
+  assert.match(f.ok('ready'), next)
+  f.ok('authorize', '--scope', 'tasks:T2', '--confirmed-by-user')
+  assert.match(f.ok('ready'), lang === 'en' ? /T2: .*next: unblock T2/ : /T2: .*próximo(?: passo)?: unblock T2/)
+})
+
+// O aceite vale só para o recibo de entradas apresentado; uma mudança posterior nas dependências volta a ser detectada.
+test('mudança no recibo de entradas depois do aceite das dependências volta a recusar a retomada', t => {
+  const { f, digest } = pausedWithChangedDeps(t)
+  f.ok('skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--contract', digest, '--confirmed-by-user')
+  f.ok('authorize', '--scope', 'tasks:T2', '--confirmed-by-user')
+  const changed = f.state()
+  changed.tasks.T1.completionDecision.reason = 'Entrega externa substituída depois do aceite'
+  f.importState(changed)
+  f.rejects(/T2 dependency input receipt changed after execution started/, 'unblock', 'T2')
+})
+
+test('aceite de dependências ainda pendentes é recusado até que elas terminem', t => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1' }, { id: 'T2' }] })
+  f.skipTaskPlan('T2'); f.ok('start', 'T2', '--agent', 'executor')
+  f.ok('pause-replanning', 'T2', '--reason', 'A tarefa passa a depender de T1')
+  f.plan.tasks[1].deps = ['T1']; f.writePlan()
+  f.ok('sync-plan', '--plan', f.source, '--confirm-invalidation')
+  const digest = phasePlanningContext(f.state(), f.state().tasks.T2)
+  const before = f.state(), events = f.events()
+  f.rejects(/T2 must wait for its new dependencies before the user accepts the changed contract: T2 still waiting on: T1/,
+    'skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--contract', digest, '--confirmed-by-user')
+  assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
 })

@@ -1038,6 +1038,8 @@ function printPendingContractConfirmations(state) {
     if (task.contractConfirmationRequired || individualPhaseConfirmation(state, task)) {
       log('[prumo] ' + tr('contract confirmation required for task {0}', displayIdentifier(task.id)))
       log('[prumo] ' + tr('skipping discussion is unavailable: inspect show-contract {0} --diff, then use begin-discussion {0} and record the explicit user acceptance with confirmsContract', displayIdentifier(task.id)))
+      const dependencyChange = pausedDependencyOnlyChange(state, task)
+      if (dependencyChange) log('[prumo] ' + tr('{0} changed only its dependencies: after the user accepts this exact contract, skip-planning {0} --reason <reason> --contract {1} --confirmed-by-user keeps the previous plan; the discussion above remains an alternative', displayIdentifier(task.id), dependencyChange.digest))
     }
   }
 }
@@ -2060,7 +2062,9 @@ function blockedTaskNotice(state, task) {
     task.stateBeforeBlock ?? 'pending', task.id, task.blockQuestion ? ' --answer <answer>' : '',
     task.planningRequired && !current ? tr('; current planning is also required before resuming the attempt') : '')
   return current
-    ? tr('replanning pause; current plan recorded; return state {0}; next: unblock {1}', task.stateBeforeBlock, task.id)
+    ? needsReauthorization(task)
+      ? tr('replanning pause; current plan recorded; return state {0}; next: authorize --scope tasks:{1} --confirmed-by-user, then unblock {1}', task.stateBeforeBlock, task.id)
+      : tr('replanning pause; current plan recorded; return state {0}; next: unblock {1}', task.stateBeforeBlock, task.id)
     : tr('replanning pause; return state {0}; next: begin-discussion {1}, plan-task {1}, finish-planning {1}, then unblock {1}', task.stateBeforeBlock, task.id)
 }
 
@@ -2750,6 +2754,17 @@ function dependencyOnlyContractChange(state, task) {
   return { ...previous, digest: phasePlanningContext(state, task), phase: pending ? phase : null }
 }
 
+function pausedDependencyOnlyChange(state, task) {
+  const paused = task.planningRequired && task.state === 'blocked' &&
+    ['running', 'reviewing'].includes(task.stateBeforeBlock) && !task.blockQuestion
+  return paused && usesCurrentPlanning(state, task) ? dependencyOnlyContractChange(state, task) : null
+}
+
+// Uma mudança de contrato revoga a autorização da tarefa; a retomada indica a nova autorização antes do unblock.
+function resumeAfterReplanningNotice(task, authorized, reauthorize) {
+  return tr(needsReauthorization(task) ? reauthorize : authorized, task.id)
+}
+
 function acceptDependencyOnlyContract(name, state, task, change) {
   const id = task.id
   if (args.contract === undefined)
@@ -2757,8 +2772,12 @@ function acceptDependencyOnlyContract(name, state, task, change) {
   if (args.contract !== change.digest)
     die(tr('{0} contract acceptance {1} does not match the current contract {2}; show show-contract {0} --diff and ask the user again', id, args.contract, change.digest))
   // A tentativa pausada começou com as dependências anteriores; o aceite registra qual tentativa pode retomar com as novas.
+  let receipt
+  try { receipt = executionInputReceipt(state, task) } catch (error) {
+    die(tr('{0} must wait for its new dependencies before the user accepts the changed contract: {1}', id, tr(error.message)))
+  }
   const acceptance = { digest: change.digest, fields: ['deps'], confirmedByUser: true,
-    attempt: task.attempts.length, attemptInputDigest: task.attempts.at(-1)?.inputDigest ?? null }
+    attempt: task.attempts.length, attemptInputDigest: task.attempts.at(-1)?.inputDigest ?? null, inputDigest: receipt.digest }
   const decision = { ...explicitSkipDecision('skip-planning'), task: id,
     scope: phasePlanningContext(state, task), context: planningContext(state, task),
     contextSnapshot: taskContextSnapshot(state, task), contractAcceptance: acceptance,
@@ -2782,7 +2801,9 @@ function acceptDependencyOnlyContract(name, state, task, change) {
   saveState(name, state)
   emit(name, 'task_planning_skipped', id, { decisionId: decision.decisionId, reason: decision.reason, confirmedByUser: true,
     contractAcceptance: acceptance })
-  log('[prumo] ' + tr('{0} contract with changed dependencies accepted by the user; the previous plan is kept and the paused attempt stays blocked; next: unblock {0}', id))
+  log('[prumo] ' + resumeAfterReplanningNotice(task,
+    '{0} contract with changed dependencies accepted by the user; the previous plan is kept and the paused attempt stays blocked; next: unblock {0}',
+    '{0} contract with changed dependencies accepted by the user; the previous plan is kept and the paused attempt stays blocked; next: authorize --scope tasks:{0} --confirmed-by-user, then unblock {0}'))
 }
 
 function assertIndividualSkipAllowed(state, task) {
@@ -2916,7 +2937,9 @@ function assertCurrentExecutionInputs(state, task) {
   let receipt
   try { receipt = executionInputReceipt(state, task) } catch (error) { die(error.message) }
   const accepted = currentPlanningSkip(state, task)?.contractAcceptance
-  const acceptedDependencies = accepted?.attempt === task.attempts.length && accepted.attemptInputDigest === task.attempts.at(-1).inputDigest
+  // O aceite cobre apenas o recibo de entradas apresentado ao usuário; qualquer mudança posterior volta a ser recusada.
+  const acceptedDependencies = accepted?.attempt === task.attempts.length && accepted.attemptInputDigest === task.attempts.at(-1).inputDigest &&
+    accepted.inputDigest === receipt.digest
   if (task.attempts.at(-1).inputDigest !== receipt.digest && !acceptedDependencies)
     die(task.id + ' dependency input receipt changed after execution started')
 }
@@ -4627,7 +4650,7 @@ const commands = {
     // Como em skip-discussion, a pausa interna para replanejamento mantém a tentativa original para o unblock retomar.
     const pausedExecution = task.planningRequired && task.state === 'blocked' &&
       ['running', 'reviewing'].includes(task.stateBeforeBlock) && !task.blockQuestion
-    const dependencyChange = pausedExecution && usesCurrentPlanning(state, task) ? dependencyOnlyContractChange(state, task) : null
+    const dependencyChange = pausedDependencyOnlyChange(state, task)
     if (dependencyChange) return acceptDependencyOnlyContract(name, state, task, dependencyChange)
     assertIndividualSkipAllowed(state, task)
     if (!['pending', 'failed'].includes(task.state) && !pausedExecution)
