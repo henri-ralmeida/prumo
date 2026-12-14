@@ -3029,8 +3029,11 @@ function splitPaintDrop() {
 }
 
 // Each divider only trades space between its two neighbours, and no panel shrinks below a usable width or height.
+// Moving a divider starts from the drawn layout, so in a window smaller than the saved arrangement the divider
+// moves where the person sees it and the other panels stay put; the drawn layout becomes the chosen one.
 function splitResize(divider, delta) {
   const { node, index } = divider, rect = $('#splitPanes').getBoundingClientRect()
+  if (divider.sizes) node.sizes = divider.sizes.slice()
   const span = (node.dir === 'row' ? divider.w * rect.width : divider.h * rect.height) || 1
   const pair = node.sizes[index] + node.sizes[index + 1]
   const min = Math.min(SPLIT_MIN_PX / span, pair / 2)
@@ -3081,7 +3084,7 @@ function splitPointerDown(event) {
   if (move) splitDrag = { frame: splitView.leaves[Number(move.dataset.splitMove)]?.frame, startX: event.clientX, startY: event.clientY, drop: null }
   else {
     const item = splitView.dividers[Number(divider.dataset.splitDivider)]
-    splitDrag = { node: item.node, index: item.index, span: item, startX: event.clientX, startY: event.clientY, sizes: [...item.node.sizes] }
+    splitDrag = { node: item.node, index: item.index, span: item, startX: event.clientX, startY: event.clientY, sizes: [...item.node.sizes], drawn: [...item.sizes] }
   }
   $('#splitBoard').classList.add('split-dragging')
 }
@@ -3092,7 +3095,7 @@ function splitPointerMove(event) {
     const { node, index, span } = splitDrag, rect = $('#splitPanes').getBoundingClientRect()
     node.sizes = [...splitDrag.sizes]
     const delta = node.dir === 'row' ? (event.clientX - splitDrag.startX) / (span.w * rect.width) : (event.clientY - splitDrag.startY) / (span.h * rect.height)
-    splitResize({ node, index, w: span.w, h: span.h }, delta)
+    splitResize({ node, index, w: span.w, h: span.h, sizes: splitDrag.drawn }, delta)
     return
   }
   if (Math.hypot(event.clientX - splitDrag.startX, event.clientY - splitDrag.startY) < 6) return

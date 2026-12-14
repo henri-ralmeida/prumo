@@ -356,6 +356,28 @@ test('painéis adicionados em sequência formam uma grade regular e os números 
   assert.equal(ui.run('splitAuto'), false)
 })
 
+test('numa janela menor que o arranjo salvo, o divisor se move onde aparece e não mexe nos outros painéis', () => {
+  const ui = dashboard('pt-BR'), rect = { width: 600, height: 700 }
+  splitBoardHarness(ui, rect)
+  ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c'].map(run => ({ root: 'equipe', run })) }; openSplitBoard()")
+  ui.run('splitPreset("row"); addSplitPane(); addSplitPane(); splitPreset("row")')
+  // A saved arrangement from a wide window: at 600px the two narrow panels are drawn at their minimum width.
+  ui.run('splitTree.sizes = [0.8, 0.1, 0.1]; splitLayout()')
+  const widths = () => ui.run('splitView.leaves.map(leaf => leaf.w)')
+  const [first, middle, last] = widths(), min = 140 / 600
+  assert.ok(Math.abs(middle - min) < 1e-9 && Math.abs(last - min) < 1e-9)
+  // Moving the first divider to the left moves exactly that divider; the last panel keeps its drawn width.
+  ui.run('splitResize(splitView.dividers[0], -0.05)')
+  const after = widths()
+  assert.ok(Math.abs(after[0] - (first - 0.05)) < 1e-9, 'The divider moves by the amount dragged from where it is drawn.')
+  assert.ok(Math.abs(after[1] - (middle + 0.05)) < 1e-9)
+  assert.ok(Math.abs(after[2] - last) < 1e-9, 'The panel that is not next to the divider stays put.')
+  // A pointer drag measures from the layout drawn when it started, not from the saved proportions.
+  ui.run('splitTree.sizes = [0.8, 0.1, 0.1]; splitLayout()')
+  ui.run('splitResize({ node: splitTree, index: 0, w: 1, h: 1, sizes: splitView.dividers[0].sizes }, -0.05)')
+  assert.ok(Math.abs(widths()[0] - (first - 0.05)) < 1e-9)
+})
+
 test('um painel novo divide o maior painel pelo lado mais longo, também com o quadro ainda sem tamanho', () => {
   const session = new Map(), ui = dashboard('pt-BR', 1000, session), rect = { width: 400, height: 900 }, { panes, dialog, run } = splitBoardHarness(ui, rect)
   ui.run("CURRENT_ROOT = 'equipe'; CURRENT_RUN = 'a'; RUN_CATALOG = { runs: ['a', 'b', 'c', 'd'].map(run => ({ root: 'equipe', run })) }; openSplitBoard()")
