@@ -180,6 +180,16 @@ function csharpFormattingText(text) {
     })
   })
 }
+// Um touch declarado só comprova entrega no projeto aprovado quando algum arquivo dentro dele mudou desde o início da
+// tentativa. Tentativas antigas sem baseline mantêm os touches declarados, pois não há como medir a mudança.
+export function changedTouches(task, cwd) {
+  const baseline = task.attempts?.at(-1)?.deliveryBaseline
+  if (!baseline) return task.touches ?? []
+  const current = captureDelivery(task, cwd)
+  const changed = [...new Set([...Object.keys(current.files), ...Object.keys(baseline.files ?? {})])]
+    .filter(path => current.files[path]?.digest !== baseline.files?.[path]?.digest)
+  return (task.touches ?? []).filter(touch => changed.some(path => insideTouches(path, [touch])))
+}
 export function assertReviewedDelivery(task, delivery) {
   const attempt = task.attempts?.at(-1)
   const reviewed = attempt?.reviewDelivery?.fingerprint ?? attempt?.reviewProgress?.deliveryFingerprint

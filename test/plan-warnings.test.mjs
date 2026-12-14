@@ -169,3 +169,41 @@ test('sem projeto conhecido, o caminho relativo e o cwd do passo partem do diret
   const output = runIn(f.home, 'init', '--plan', f.source, '--force')
   assert.deepEqual(warned(output, unresolved), [2])
 })
+
+// Touches declarados só comprovam entrega no projeto aprovado quando algum arquivo deles mudou desde o início da tentativa;
+// sem mudança medida, a validação em outro repositório exige a inspeção do revisor independente.
+function crossRepositoryValidation(t, touchesFields, deliver) {
+  const f = fixture(t, { git: true, tasks: [{ id: 'T1', ...touchesFields }] })
+  const other = secondRepository(f)
+  writeFileSync(join(other, 'check.cjs'), "require('node:assert/strict').equal(1, 1)\n")
+  f.skipTaskPlan(); f.ok('start', 'T1', '--agent', 'executor')
+  writeFileSync(join(other, 'entrega.txt'), 'entrega no outro repositorio\n')
+  if (deliver) { mkdirSync(join(f.project, 'src'), { recursive: true }); writeFileSync(join(f.project, 'src', 'x.txt'), 'entrega aprovada\n') }
+  f.ok('review', 'T1', '--agent', 'reviewer')
+  return { f, other }
+}
+
+for (const [label, fields] of [['touches', { touches: ['src/x.txt'] }], ['writeScope files', { writeScope: 'files', touches: ['src/x.txt'] }]])
+  test(`touches sem mudança medida não aprovam validação em outro repositório sem evidência do revisor (${label})`, t => {
+    const { f, other } = crossRepositoryValidation(t, fields, false)
+    const output = f.rejects(/Task T1 has empty scope paths and validation in another Git repository/,
+      'validate', 'T1', '--ok', '--evidence', 'Revisor conferiu o comportamento', '--cwd', other)
+    assert.match(output, /independent reviewer --scope-evidence/)
+    assert.equal(f.state().tasks.T1.validations.length, 0)
+    f.ok('validate', 'T1', '--ok', '--evidence', 'Revisor conferiu o comportamento', '--cwd', other,
+      '--scope-evidence', 'Revisor inspecionou entrega.txt no outro repositorio; autoria do executor')
+    const receipt = f.state().tasks.T1.validations.at(-1)
+    assert.equal(receipt.ok, true); assert.equal(receipt.validationProjectEvidence.agent, 'reviewer')
+    assert.deepEqual(receipt.changedTouches, [])
+    f.ok('done', 'T1')
+  })
+
+test('touches alterados no projeto aprovado com testes em outro repositório continuam só com aviso', t => {
+  const { f, other } = crossRepositoryValidation(t, { touches: ['src/x.txt'] }, true)
+  const output = f.ok('validate', 'T1', '--ok', '--evidence', 'Revisor conferiu o comportamento', '--cwd', other)
+  assert.match(output, mismatch)
+  const receipt = f.state().tasks.T1.validations.at(-1)
+  assert.equal(receipt.ok, true); assert.deepEqual(receipt.changedTouches, ['src/x.txt'])
+  assert.equal(receipt.validationProjectEvidence, undefined)
+  f.ok('done', 'T1')
+})

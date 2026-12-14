@@ -105,7 +105,7 @@ import { replanningRecovery } from './replanning-recovery.mjs'
 import { taskIdentifierProblem, phaseIdentifierProblem } from './task-identifiers.mjs'
 import { parseTaskMapping, parsePhaseOrder, renumberTasks, renumberBlockers, RenumberError, eventLogPath, renumberEventHistory } from './task-renumber.mjs'
 import { terminalAttemptRepairs, repairTerminalAttempts, attemptsForContext } from './legacy-attempts.mjs'
-import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidenceContract, assertReviewedDelivery, readingLimitMessage } from './delivery-evidence.mjs'
+import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidenceContract, assertReviewedDelivery, readingLimitMessage, changedTouches } from './delivery-evidence.mjs'
 import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reportedUsageTotals, pauseRun, resumeRun, shellCommand, taskBrief, agentRoles, repeatedPlanQuestions, recordedPlanIdentity } from './run-metadata.mjs'
 import { scoreCvss4 } from './cvss4.mjs'
 import { refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
@@ -5031,9 +5031,10 @@ const commands = {
             .map(cwd => validationProjectMismatch(t, state.plan.cwd, cwd)).filter(Boolean)
           if (validationProjectMismatches.length) {
             const evidence = { agent: by === 'review' ? t.reviewer : null, evidence: args['scope-evidence'] }
+            // Fora da política explícita, só os touches que mudaram no projeto aprovado contam como entrega medida.
             const paths = state.plan.scopePolicy === 'explicit' || externalTouchPaths(t).length
               ? verifyTaskScope(t, t.attempts.at(-1)?.scopeBaseline, evidence, t.attempts.at(-1)?.concurrentScopes).paths ?? []
-              : t.touches ?? []
+              : changedTouches(t, state.plan.cwd)
             validationProjectEvidence(t, validationProjectMismatches, paths, evidence)
           }
         } catch (error) { die(error.message) }
@@ -5080,8 +5081,10 @@ const commands = {
         assertValidation(snapshot, { ...result, evidence: args.evidence })
         if (snapshot.explicitScopeRequired) result.scopeCheck = verifyTaskScope(snapshot, snapshot.attempts.at(-1)?.scopeBaseline,
           snapshot.state === 'reviewing' && snapshot.reviewer ? { evidence: args['scope-evidence'], agent: snapshot.reviewer } : undefined, snapshot.attempts.at(-1)?.concurrentScopes)
+        if (result.validationProjectMismatches.length && !snapshot.explicitScopeRequired)
+          result.changedTouches = changedTouches(snapshot, snapshot.evidenceState.plan.cwd)
         result.validationProjectEvidence = validationProjectEvidence(snapshot, result.validationProjectMismatches,
-          result.scopeCheck?.paths ?? snapshot.touches ?? [],
+          result.scopeCheck?.paths ?? result.changedTouches ?? snapshot.touches ?? [],
           { agent: snapshot.state === 'reviewing' ? snapshot.reviewer : null, evidence: args['scope-evidence'] })
       } catch (e) { error = e.message }
     }
@@ -5178,7 +5181,7 @@ const commands = {
     const slotsBeforeDone = executionSlots(state)
     const mismatches = last.validationProjectMismatches ?? [...new Set(last.checks.map(check => check.cwd))]
       .map(cwd => validationProjectMismatch(t, state.plan.cwd, cwd)).filter(Boolean)
-    try { validationProjectEvidence(t, mismatches, last.scopeCheck?.paths ?? t.touches ?? [], last.validationProjectEvidence) }
+    try { validationProjectEvidence(t, mismatches, last.scopeCheck?.paths ?? last.changedTouches ?? t.touches ?? [], last.validationProjectEvidence) }
     catch (error) { die(error.message) }
     for (const mismatch of mismatches) printValidationProjectWarning(mismatch)
     t.state = 'done'
