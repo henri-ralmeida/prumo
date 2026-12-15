@@ -4534,11 +4534,12 @@ test('page never scrolls sideways: hidden sidebar leaves the layout, main rows a
 test('agentes recolhem para cima, as fases ocupam o espaço e a escolha vale para a sessão', () => {
   // Recolher os agentes dá mais altura às fases; a seta segue o padrão da lateral, acessível por teclado e com rótulo traduzido.
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
-  assert.match(css, /:is\(#sidebarToggle, #hubToggle\) \{ display: grid; place-items: center; box-sizing: border-box; height: 28px;/, 'alvo de clique de 28px')
+  assert.match(css, /:is\(#sidebarToggle, #hubToggle\) \{ display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px;/, 'as duas setas são o mesmo botão de 32px')
   assert.match(css, /:is\(#sidebarToggle, #hubToggle\):focus-visible \{ outline: 2px solid var\(--accent\);/)
   assert.match(css, /:is\(#sidebarToggle, #hubToggle\):is\(:hover, :focus-visible\) \{ color: var\(--text\); background: var\(--card-hi\); \}/)
-  assert.match(css, /#sidebarToggle \{ position: absolute; z-index: 12; right: 360px; top: 6px; width: 28px;/)
-  assert.match(css, /#hub\.collapsed :is\(\.role, svg#hubPaths, \.compact-hub-connections\) \{ display: none; \}/, 'cards recolhidos saem do foco do teclado')
+  assert.match(css, /#hubToggle \{ position: absolute; z-index: 1; left: var\(--hub-center, 50%\); top: calc\(var\(--hub-base\) - 16px\); margin-left: -16px; pointer-events: auto; \}/, 'a seta dos agentes não redefine borda nem tamanho')
+  assert.match(css, /#sidebarToggle \{ position: absolute; z-index: 12; right: 368px; top: 6px; \}/)
+  assert.match(css, /#hub\.collapsed :is\(\.role, svg#hubPaths, \.compact-hub-connections\) \{ opacity: 0; translate: 0 -14px; visibility: hidden; pointer-events: none;/, 'cards recolhidos deslizam para cima e saem do foco do teclado ao terminar')
   const session = new Map()
   const state = graphState(6)
   const ui = dashboard('pt-BR', 1000, session)
@@ -4569,7 +4570,7 @@ test('agentes recolhem para cima, as fases ocupam o espaço e a escolha vale par
 })
 
 test('lateral aberta em meia tela preserva a largura do grafo e espaço para seu controle', () => {
-  const phone = html.slice(html.indexOf('main.sidebar-collapsed #sidebarToggle { right: 0; }'))
+  const phone = html.slice(html.indexOf('main.sidebar-collapsed #sidebarToggle { right: 8px; }'))
   const block = phone.slice(phone.indexOf('@media (max-width: 900px) {'), phone.indexOf('\n  }', phone.indexOf('@media (max-width: 900px) {')))
   assert.match(block, /main, main\.sidebar-collapsed \{ grid-template-columns: minmax\(0, 1fr\); \}/)
   assert.match(block, /main > aside \{ position: absolute;[^}]*width: min\(340px, calc\(100vw - 48px\)\)/)

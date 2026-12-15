@@ -185,6 +185,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
     --control-height: 36px; --control-radius: 8px;
     /* Uma curva de transição para os movimentos da página: início rápido e término suave. */
     --ease: cubic-bezier(.2, .8, .2, 1);
+    --ease-smooth: cubic-bezier(.65, 0, .35, 1);
   }
   * { box-sizing: border-box; margin: 0; }
   html { overflow-x: hidden; }
@@ -254,6 +255,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .section-content.collapsed { grid-template-rows: 0fr; opacity: 0; }
   .summary-inner { min-height: 0; overflow: hidden; }
   #statusBox .counts { padding-top: 9px; }
+  @media (prefers-reduced-motion: reduce) { main, main > aside, .lane, #hub :is(.role, svg#hubPaths, .compact-hub-connections) { transition: none !important; } }
   @media (prefers-reduced-motion: reduce) { .section-content, .section-toggle .control-chevron, :is(#sidebarToggle, #hubToggle), :is(#sidebarToggle, #hubToggle) .control-chevron, #eventsBox { transition: none; } }
   #statusBox .counts > span { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; white-space: normal; }
   #statusBox .counts > span:nth-child(even)::before { content: "|"; position: absolute; left: -11px; color: var(--faint); }
@@ -268,6 +270,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   main { grid-area: 2 / 1; display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: minmax(0, 1fr);
          min-height: 0; overflow: hidden; position: relative; }
   main.sidebar-collapsed { grid-template-columns: minmax(0, 1fr) 0; }
+  main { transition: grid-template-columns .5s var(--ease-smooth); }
+  main > aside { transition: opacity .3s var(--ease-smooth); }
+  main.sidebar-collapsed > aside { opacity: 0; overflow: hidden; }
   #viewport { overflow: hidden; position: relative; cursor: grab; touch-action: none;
               background-image: radial-gradient(circle, #221f1b 1px, transparent 1px);
               background-size: 24px 24px; }
@@ -541,13 +546,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #hub:has(#revNode.live) .s-flow[data-compact-role="rev"] { opacity: 1; }
   #hub.compact .hub-shade { height: 134px !important; }
   /* Recolher os agentes libera o topo para as fases; a seta fica centralizada na linha de base, logo abaixo dos papéis. */
-  #hubToggle { position: absolute; z-index: 1; left: var(--hub-center, 50%); top: calc(var(--hub-base) - 14px); width: 40px; margin-left: -20px;
-    border: 1px solid var(--line); border-radius: 14px; pointer-events: auto; }
+  #hubToggle { position: absolute; z-index: 1; left: var(--hub-center, 50%); top: calc(var(--hub-base) - 16px); margin-left: -16px; pointer-events: auto; }
   #hubToggle .control-chevron { transform: rotate(180deg); }
   #hub.collapsed #hubToggle .control-chevron { transform: none; }
-  #hub.compact #hubToggle { left: calc(8px + (var(--hub-width) - 40px) / 2); }
+  #hub.compact #hubToggle { left: calc(8px + (var(--hub-width) - 40px) / 2 + 4px); }
   #hub.compact:not(.collapsed) #hubToggle { top: calc(var(--hub-top) + 136px); }
-  #hub.collapsed :is(.role, svg#hubPaths, .compact-hub-connections) { display: none; }
+  /* Os agentes somem deslizando para cima enquanto as fases sobem, no mesmo ritmo das setas. */
+  #hub :is(.role, svg#hubPaths, .compact-hub-connections) { transition: opacity .32s var(--ease-smooth), translate .5s var(--ease-smooth), visibility 0s linear 0s; }
+  #hub.collapsed :is(.role, svg#hubPaths, .compact-hub-connections) { opacity: 0; translate: 0 -14px; visibility: hidden; pointer-events: none;
+    transition: opacity .32s var(--ease-smooth), translate .5s var(--ease-smooth), visibility 0s linear .5s; }
   #hub.compact.collapsed .hub-shade { height: 32px !important; }
   #hub.compact .role, #hub.compact #orchNode {
     width: calc(var(--hub-col) - 8px) !important; height: 48px !important; padding: 5px 8px; gap: 6px; border-radius: 10px;
@@ -572,7 +579,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
 
   /* ---- faixas das fases. */
   #lanes { position: absolute; inset: 0; pointer-events: none; }
-  .lane { position: absolute; left: 36px; right: 0; transition: top .3s var(--ease), height .3s var(--ease); }
+  .lane { position: absolute; left: 36px; right: 0; transition: top .5s var(--ease-smooth), height .5s var(--ease-smooth); }
   /* O selo da fase fica no fim da linha do cabeçalho, que cede só a largura real do selo.
      Numa faixa estreita, a linha de situação encolhe primeiro; depois o nome da fase ganha reticências,
      para que a situação da fase continue sempre visível. */
@@ -888,17 +895,22 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   aside { display: flex; flex-direction: column; gap: 14px; border-left: 0; background: var(--panel);
           padding: 22px 20px; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
   /* Setas que recolhem a lateral e os agentes: alvo de 28px, seta de 14px centralizada em pixel inteiro, hover e foco visíveis. */
-  :is(#sidebarToggle, #hubToggle) { display: grid; place-items: center; box-sizing: border-box; height: 28px; padding: 0;
-    color: var(--dim); background: var(--panel); cursor: pointer;
-    transition: color .18s var(--ease), background-color .18s var(--ease), border-color .18s var(--ease), right .22s var(--ease), top .22s var(--ease); }
+  /* As duas setas são o mesmo botão: 32px quadrado, borda fina, cantos de 10px; só a direção da seta muda. */
+  :is(#sidebarToggle, #hubToggle) { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; margin: 0;
+    color: var(--dim); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+    box-shadow: 0 2px 8px rgb(0 0 0 / .25);
+    transition: color .25s var(--ease-smooth), background-color .25s var(--ease-smooth), border-color .25s var(--ease-smooth),
+      box-shadow .25s var(--ease-smooth), right .5s var(--ease-smooth), top .5s var(--ease-smooth); }
+  :is(#sidebarToggle, #hubToggle):hover { border-color: var(--dim); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
+  :is(#sidebarToggle, #hubToggle):active .control-chevron { scale: .9; }
   :is(#sidebarToggle, #hubToggle):is(:hover, :focus-visible) { color: var(--text); background: var(--card-hi); }
   :is(#sidebarToggle, #hubToggle):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  :is(#sidebarToggle, #hubToggle) .control-chevron { display: block; width: 14px; height: 14px; flex: none; transition: transform .22s var(--ease); }
+  :is(#sidebarToggle, #hubToggle) .control-chevron { display: block; width: 14px; height: 14px; flex: none; transition: transform .5s var(--ease-smooth), scale .15s var(--ease-smooth); }
   /* A aba fica na margem superior do grafo, acima do orquestrador e dos especialistas, sem cobrir cards. */
-  #sidebarToggle { position: absolute; z-index: 12; right: 360px; top: 6px; width: 28px; margin: 0; border-right: 0; border-radius: 8px 0 0 8px; }
+  #sidebarToggle { position: absolute; z-index: 12; right: 368px; top: 6px; }
   #sidebarToggle .control-chevron { transform: rotate(-90deg); }
   #sidebarToggle[aria-expanded="false"] .control-chevron { transform: rotate(90deg); }
-  main.sidebar-collapsed #sidebarToggle { right: 0; }
+  main.sidebar-collapsed #sidebarToggle { right: 8px; }
   /* A lateral usa display: flex, que prevalece sobre [hidden]; recolhê-la também libera o espaço no layout. */
   main > aside[hidden] { display: none; }
   /* Em meia tela, a lateral flutua para preservar a largura do grafo e o acesso ao controle. */
@@ -2540,9 +2552,13 @@ const SAVED_SIDEBAR = (() => {
 let SIDEBAR_MANUAL = SAVED_SIDEBAR !== null
 let SIDEBAR_COLLAPSED = SAVED_SIDEBAR ?? innerWidth <= SIDEBAR_BREAKPOINT
 
-function applySidebar() {
+let SIDEBAR_HIDE_TIMER = null
+function applySidebar(animate = false) {
   $('#main').classList.toggle('sidebar-collapsed', SIDEBAR_COLLAPSED)
-  $('#sidebar').hidden = SIDEBAR_COLLAPSED
+  // Ao recolher pelo botão, a lateral desliza antes de sair do layout e da leitura de tela; ao abrir, volta antes de deslizar.
+  clearTimeout(SIDEBAR_HIDE_TIMER)
+  if (!animate || !SIDEBAR_COLLAPSED || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) $('#sidebar').hidden = SIDEBAR_COLLAPSED
+  else SIDEBAR_HIDE_TIMER = setTimeout(() => { $('#sidebar').hidden = SIDEBAR_COLLAPSED }, 500)
   const button = $('#sidebarToggle')
   button.innerHTML = '<svg class="control-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>'
   button.setAttribute('aria-expanded', String(!SIDEBAR_COLLAPSED))
@@ -2577,9 +2593,18 @@ function toggleHub() {
     const state = history.state && typeof history.state === 'object' ? history.state : {}
     history.replaceState({ ...state, [HUB_STORAGE_KEY]: HUB_COLLAPSED }, '')
   }
+  // As fases são redesenhadas no render; mede a primeira antes e depois e desliza o quadro entre as duas posições.
+  const laneTop = () => { try { return $('#lanes')?.querySelector?.('.lane')?.getBoundingClientRect?.().top } catch { return undefined } }
+  const before = laneTop()
   applyHub()
   if (STATE) render(STATE, EVENTS)
   applyView()
+  const after = laneTop()
+  const delta = Number.isFinite(before) && Number.isFinite(after) ? before - after : 0
+  if (!delta || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return
+  for (const element of $('#canvas')?.children ?? []) {
+    if (element.id !== 'hub') element.animate?.([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.65, 0, .35, 1)' })
+  }
 }
 
 function toggleSidebar() {
@@ -2590,7 +2615,7 @@ function toggleSidebar() {
     const state = history.state && typeof history.state === 'object' ? history.state : {}
     history.replaceState({ ...state, [SIDEBAR_STORAGE_KEY]: SIDEBAR_COLLAPSED }, '')
   }
-  applySidebar()
+  applySidebar(true)
   requestAnimationFrame(() => {
     const viewport = $('#viewport').getBoundingClientRect()
     viewportWidth = viewport.width
@@ -2598,6 +2623,14 @@ function toggleSidebar() {
     if (STATE) render(STATE, EVENTS)
     positionPop()
   })
+  // O grafo se redesenha de novo quando a lateral termina de deslizar, já com a largura final.
+  setTimeout(() => {
+    const viewport = $('#viewport').getBoundingClientRect()
+    viewportWidth = viewport.width
+    viewportHeight = viewport.height
+    if (STATE) render(STATE, EVENTS)
+    positionPop()
+  }, 520)
 }
 
 function apiUrl(path, root = SELECTED_ROOT, run = SELECTED_RUN) {
