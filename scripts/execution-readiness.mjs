@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { personalAgentLimit } from './storage.mjs'
-import { hasCurrentTaskPlan, usesCurrentPlanning } from './validation.mjs'
+import { hasCurrentTaskPlan, snapshotValue, usesCurrentPlanning } from './validation.mjs'
 import { scopeConflicts } from './task-scope.mjs'
 import { openAuditAttempt } from './security-audit.mjs'
 import { openQaReview } from './qa-review.mjs'
@@ -135,9 +135,11 @@ export function targetHasStarted(state, decideBy) {
     task.phase === phaseId && taskHasStarted(state, task))
 }
 
+// O índice de perguntas depende só do estado (não do relógio); dentro de um escopo de leitura ele é montado uma vez
+// em vez de uma vez por tarefa. Fora do escopo, cada chamada lê o estado atual.
 export function overdueQuestions(state, taskId = null, phaseId = null) {
-  const resolved = questionResolutionMap(state)
-  return openQuestionRecords(state).filter(item => {
+  const resolved = snapshotValue(state, 'questionResolutionMap', () => questionResolutionMap(state))
+  return snapshotValue(state, 'openQuestionRecords', () => openQuestionRecords(state)).filter(item => {
     if (item.question.answer || resolved.has(item.ref)) return false
     if (!questionIsOverdue(state, item)) return false
     if (item.decideBy === 'user-now') return !taskId || item.sourceTask === taskId
