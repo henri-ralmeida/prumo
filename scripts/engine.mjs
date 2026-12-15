@@ -82,7 +82,7 @@ import { isReadyForReview, isReviewRejected } from './review-readiness.mjs'
 import { assertExplicitScope, scopeConflicts, sameProject, captureScopeBaseline, scopeEvidenceRequirement, verifyTaskScope, externalTouchPaths, validationProjectMismatch } from './task-scope.mjs'
 import { executionReadiness, planQuestionRef, openQuestionRecords, questionResolutionMap, targetHasStarted, overdueQuestions, questionIsOverdue, awaitsUserAnswer, taskAuthorization, runHasAuthorizationScope, occupancy, isExternalBlock } from './execution-readiness.mjs'
 import { writeAtomicState, writingPath } from './atomic-state.mjs'
-import { hydrateDiscoveries, compactDiscoveries } from './discovery-history.mjs'
+import { hydrateDiscoveries, compactDiscoveries, discoveryArchivePaths } from './discovery-history.mjs'
 import { runValidation, assertValidation, assertValidationEnvironment, validationContract, validationDirectories, assertDiscovery, assertDiscussionBoundary, discoveryDigest, assertTaskPlan,
   assertUnavailableResources,
   planTaskFromState, planningContext, hasCurrentTaskPlan, hasCurrentTaskScope, currentPlanningScope, usesCurrentPlanning,
@@ -262,10 +262,56 @@ function runDir(name) {
   return join(GRAPH_DIR, safeRun(name))
 }
 
-function loadState(name) {
-  const p = join(runDir(name), 'state.json')
+/* Um mesmo comando lia o state.json várias vezes (prelúdio, checagens de pausa e bloqueio, o próprio comando e o
+ * registro de eventos), o que custava segundos em execuções grandes. A leitura passa a ser reaproveitada somente
+ * enquanto a assinatura completa (dispositivo, inode, tamanho, mtime e ctime) do state.json e dos arquivos de
+ * descoberta hidratados continuar igual: qualquer alteração no disco força nova leitura, então nunca se serve
+ * conteúdo desatualizado. O objeto em cache é entregue a um único comando, que pode alterá-lo; depois disso, a
+ * próxima leitura volta ao disco. */
+let stateSnapshot = null
+let eventLogSnapshot = null
+
+function fileSignature(path) {
+  const stat = statSync(path, { bigint: true, throwIfNoEntry: false })
+  return stat ? `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : null
+}
+
+// A renomeação da gravação atômica preserva dispositivo, inode, tamanho e mtime; só o ctime pode mudar.
+function writtenSnapshot(path, written, eventLog) {
+  const signature = fileSignature(path), identity = `${written.dev}:${written.ino}:${written.size}:${written.mtimeNs}:`
+  return signature?.startsWith(identity) ? { path, signature, eventLog } : null
+}
+
+function readState(name) {
+  const dir = runDir(name), p = join(dir, 'state.json')
   if (!existsSync(p)) die(`run "${name}" has no state.json`)
-  return hydrateDiscoveries(JSON.parse(readFileSync(p, 'utf8')), runDir(name))
+  // A assinatura vem antes da leitura: uma troca durante a leitura deixa a assinatura antiga e força nova leitura.
+  const signature = fileSignature(p)
+  const state = JSON.parse(readFileSync(p, 'utf8'))
+  eventLogSnapshot = { path: p, signature, eventLog: state.eventLog }
+  const archives = discoveryArchivePaths(state, dir).map(file => [file, fileSignature(file)])
+  return { path: p, signature, archives, state: hydrateDiscoveries(state, dir) }
+}
+
+function currentSnapshot(name) {
+  const p = join(runDir(name), 'state.json')
+  if (stateSnapshot?.path !== p || stateSnapshot.signature !== fileSignature(p)) return null
+  return stateSnapshot.archives.every(([file, signature]) => signature === fileSignature(file)) ? stateSnapshot : null
+}
+
+// Somente leitores que não alteram o estado usam esta cópia compartilhada.
+function peekState(name) {
+  const snapshot = currentSnapshot(name)
+  if (snapshot) return snapshot.state
+  const fresh = readState(name)
+  stateSnapshot = fresh
+  return fresh.state
+}
+
+function loadState(name) {
+  const snapshot = currentSnapshot(name)
+  stateSnapshot = null
+  return snapshot ? snapshot.state : readState(name).state
 }
 
 function saveState(name, state) {
@@ -277,13 +323,18 @@ function saveState(name, state) {
   const dispatches = ['renumber-tasks', 'reorder-phases'].includes(cmd) ? [] : recordDispatchMetadata(previous, state, args, redispatchTask)
   closeInactiveActivity(state, state.updatedAt)
   const dir = runDir(name)
+  let written
   try {
     compactDiscoveries(state, dir)
-    writeAtomicState(join(dir, 'state.json'), JSON.stringify(state, null, 2), { validateJson: true })
+    written = writeAtomicState(join(dir, 'state.json'), JSON.stringify(state, null, 2), { validateJson: true })
   } catch (error) {
     if (cmd === 'start') die(tr('Execution of task {0} was not recorded: {1}. Check the run state before dispatching an executor.', args._[0], error.message))
     throw error
   }
+  // O registro de eventos só precisa do campo eventLog. O valor recém-gravado vale apenas se o state.json ainda for o
+  // arquivo escrito aqui; se outro processo o trocou ou alterou depois da gravação, a próxima consulta volta ao disco.
+  stateSnapshot = null
+  eventLogSnapshot = writtenSnapshot(join(dir, 'state.json'), written, state.eventLog)
   // Diagnósticos após a gravação precisam do mesmo histórico disponível na próxima leitura.
   hydrateDiscoveries(state, dir)
   for (const task of userCompletions) emit(name, 'task_done', task.id, { completionBy: 'user', ...task.completionDecision })
@@ -505,6 +556,8 @@ function withLock(name, fn) {
     try {
       writingPath(lock, () => mkdirSync(lock))
       heldLock = lock
+      // Comandos de escrita leem o estado depois de adquirir a trava, nunca uma leitura feita antes dela.
+      stateSnapshot = eventLogSnapshot = null
       break
     } catch (e) {
       if (e.code !== 'EEXIST') throw e
@@ -588,7 +641,10 @@ function emit(name, type, task, data = {}) {
 }
 
 function eventsPath(name) {
-  return eventLogPath(runDir(name), loadState(name))
+  const p = join(runDir(name), 'state.json'), signature = fileSignature(p)
+  if (eventLogSnapshot?.path === p && eventLogSnapshot.signature === signature)
+    return eventLogPath(runDir(name), { eventLog: eventLogSnapshot.eventLog })
+  return eventLogPath(runDir(name), peekState(name))
 }
 
 function getTask(state, id) {
@@ -647,7 +703,7 @@ function reviewDeliveryMatches(progress, deliveryCheck) {
     : progress.deliveryFingerprint === deliveryCheck.fingerprint
 }
 
-function reviewProgressRecord(state, task, agent, denominator, deliveryCheck = checkDelivery(state, task, state.plan.cwd)) {
+function reviewProgressRecord(task, agent, denominator, deliveryCheck) {
   const attempt = task.attempts.at(-1)
   const deliveryFingerprint = deliveryCheck.fingerprint
   attempt.reviewDelivery = { fingerprint: deliveryFingerprint, contentFingerprint: deliveryCheck.contentFingerprint }
@@ -812,6 +868,8 @@ function closestTouchPath(root, parts) {
 
 function warnPlanTouchPaths(plan, cwd) {
   let unknownRootWarned = false
+  // Nada é gravado no projeto durante os avisos: a lista de arquivos do Git de cada projeto vale para todas as tarefas.
+  const inventory = new Map()
   for (const task of plan.tasks) {
     for (const directory of new Set((Array.isArray(task.validation) ? task.validation : [])
       .map(step => step?.cwd).filter(value => typeof value === 'string' && value.trim()))) {
@@ -820,7 +878,7 @@ function warnPlanTouchPaths(plan, cwd) {
     }
     if (!Array.isArray(task.touches) || !task.touches.length) continue
     // O start lê a evidência da entrega no projeto da tarefa; avisar aqui evita discutir e planejar touches que ele recusará.
-    try { captureDelivery(task, task.project ?? cwd) } catch (error) { if (error.readingLimit) log('[prumo] ' + readingLimitMessage(task.id, error)) }
+    try { captureDelivery(task, task.project ?? cwd, false, false, inventory) } catch (error) { if (error.readingLimit) log('[prumo] ' + readingLimitMessage(task.id, error)) }
     const roots = validationRoots(task, cwd)
     if (!roots.length) {
       if (!unknownRootWarned) log('[prumo] ' + tr('touches check skipped: project directory is unknown; use sync-plan --cwd <project> or declare validation step.cwd'))
@@ -4902,14 +4960,17 @@ const commands = {
       die(`"${reviewer}" wrote ${id} — a reviewer must be a different agent (or --force)`)
     // A revisão substitui o executor no mesmo slot; também respeita reduções do limite.
     assertAvailable(state, t, 'reviewing', reviewer)
-    try { checkDelivery(state, t, state.plan.cwd) } catch (error) { die(error.message) }
+    // A conferência usa só arquivos, touches, entregas declaradas, baseline e identificadores do plano; o registro abaixo
+    // muda apenas estado e revisor, então a mesma captura serve de portão e de identidade da entrega revisada.
+    let deliveryCheck
+    try { deliveryCheck = checkDelivery(state, t, state.plan.cwd) } catch (error) { die(error.message) }
     const slotsBeforeReview = executionSlots(state)
     t.state = 'reviewing'
     t.reviewer = reviewer
     t.attempts.at(-1).reviewer = reviewer
     t.attempts.at(-1).reviewStartedAt = new Date().toISOString()
     const denominator = reviewDenominator(t)
-    reviewProgressRecord(state, t, reviewer, denominator)
+    reviewProgressRecord(t, reviewer, denominator, deliveryCheck)
     recordManualConfirmation(t.attempts.at(-1), 'review', dispatchConfirmation)
     saveState(name, state)
     emit(name, 'task_review', id, { reviewer, attempt: t.attempts.length,
@@ -4949,7 +5010,7 @@ const commands = {
     if (!progress || progress.total !== denominator.total || progress.basis !== denominator.basis ||
         progress.agent !== agent || progress.contractRevision !== (t.contractRevision ?? 0) ||
         progress.scopeRevision !== (t.scopeRevision ?? 0) || !reviewDeliveryMatches(progress, deliveryCheck)) {
-      progress = reviewProgressRecord(state, t, agent, denominator, deliveryCheck)
+      progress = reviewProgressRecord(t, agent, denominator, deliveryCheck)
     }
     if (step <= progress.traversed) {
       log(`[prumo] ${id} review progress already reports ${progress.traversed}/${progress.total} criteria traversed; no state change; reviewer report is not proof of inspection or approval`)
@@ -5389,7 +5450,7 @@ const commands = {
     attempt.reviewRound = previousRound + 1; attempt.reviewRoundStartedAt = decision.at
     attempt.reviewStartedAt = decision.at
     task.reviewer = reviewer; attempt.reviewer = reviewer
-    reviewProgressRecord(state, task, reviewer, reviewDenominator(task), delivery)
+    reviewProgressRecord(task, reviewer, reviewDenominator(task), delivery)
     recordManualConfirmation(attempt, 'review', confirmation)
     task.stateRevision = (task.stateRevision ?? 0) + 1
     task.validations.push({ kind: 'review-reset', ok: false, by: 'user', confirmedByUser: true,
@@ -5494,6 +5555,10 @@ const commands = {
     const dispatchConfirmation = ['running', 'reviewing'].includes(target) ?
       manualDispatchConfirmation(t, 'manual authorization for {0} requires --confirmed-by-user to resume execution') : null
     const reviewer = handoff ? args.reviewer : t.reviewer
+    // Entre as conferências da retomada só mudam revisor e horários, que a conferência da entrega não lê: uma captura
+    // basta para o portão da passagem à revisão e para o registro do progresso.
+    let delivery
+    const currentDelivery = () => delivery ??= checkDelivery(state, t, state.plan.cwd)
     if (target === 'planning') {
       const round = t.planningAttempts?.at(-1)
       if (!round || round.result !== 'blocked' || round.agent !== t.planner)
@@ -5511,7 +5576,7 @@ const commands = {
         die('passing validation requires an independent reviewer')
       assertAvailable(state, t, target, target === 'reviewing' ? reviewer : t.agent)
       recordManualConfirmation(t.attempts.at(-1), 'resume', dispatchConfirmation)
-      if (handoff) { try { checkDelivery(state, t, state.plan.cwd) } catch (error) { die(error.message) } }
+      if (handoff) { try { currentDelivery() } catch (error) { die(error.message) } }
       if (handoff && reviewer !== t.reviewer) {
         t.reviewer = reviewer
         attempt.reviewer = reviewer
@@ -5526,8 +5591,8 @@ const commands = {
       if (!progress || progress.agent !== reviewer || progress.total !== reviewDenom?.total ||
           progress.basis !== reviewDenom?.basis || progress.contractRevision !== (t.contractRevision ?? 0) ||
           progress.scopeRevision !== (t.scopeRevision ?? 0) ||
-          !reviewDeliveryMatches(progress, checkDelivery(state, t, state.plan.cwd)))
-        reviewProgressRecord(state, t, reviewer, reviewDenom)
+          !reviewDeliveryMatches(progress, currentDelivery()))
+        reviewProgressRecord(t, reviewer, reviewDenom, currentDelivery())
     }
     if (state.plan.scopePolicy === 'explicit' && (target === 'running' || target === 'reviewing')) t.attempts.at(-1).concurrentScopes = recordConcurrentScopes(state, t, true)
     t.state = target
@@ -5891,7 +5956,8 @@ try {
 if (cmd === 'set-agent-limit') agentLimitChange()
 if (!['init', 'runs', 'migrate', 'sync-plan', 'renumber-tasks', 'reorder-phases'].includes(cmd)) {
   const name = runName()
-  const initialState = loadState(name)
+  // O prelúdio só lê: aliases e situação da migração vêm da mesma leitura que o comando reaproveita.
+  const initialState = peekState(name)
   const aliases = initialState.taskIdAliases ?? {}
   if (!cmd.includes('phase') && cmd !== 'audit-accept' && args._[0] && Object.hasOwn(aliases, args._[0])) args._[0] = aliases[args._[0]]
   if (args.scope?.startsWith('tasks:')) args.scope = 'tasks:' + args.scope.slice(6).split(',').map(id => Object.hasOwn(aliases, id) ? aliases[id] : id).join(',')
@@ -5906,6 +5972,8 @@ if (!['init', 'runs', 'migrate', 'sync-plan', 'renumber-tasks', 'reorder-phases'
       errorLog('[prumo] Migration blockers: ' + status.blockers.join('; '))
       assertMigrationCommandAllowed(state, cmd)
     } else migrateState(name, { quiet: true })
+    // A leitura anterior à migração nunca chega ao comando, mesmo que a migração não tenha gravado nada.
+    stateSnapshot = eventLogSnapshot = null
   })
 }
 } catch (error) { atomicWriteFailure(error) }
@@ -5913,14 +5981,14 @@ const BLOCKED_ACTIONS = new Set(['begin-discussion', 'finish-discussion', 'skip-
 function runCommand() {
   if (['renumber-tasks', 'reorder-phases'].includes(cmd)) return commands[cmd]()
   if (['start', 'review', 'redo-review', 'validate', 'done'].includes(cmd)) {
-    const state = loadState(runName()), task = state.tasks[args._[0]]
+    const state = peekState(runName()), task = state.tasks[args._[0]]
     const phase = state.phaseWorkflows?.[task?.phase]
     if (task?.contractConfirmationRequired?.proposed ||
         phase?.contractConfirmationRequired?.proposed && phase.contractConfirmationRequired.tasks.includes(task?.id))
       die('Proposed contract requires exact user acceptance before execution or review')
   }
-  if (BLOCKED_ACTIONS.has(cmd) && args.scope !== 'phase') assertExternalBlockAction(loadState(runName()), args._[0])
-  const paused = !['init', 'runs'].includes(cmd) && runPaused(loadState(runName()))
+  if (BLOCKED_ACTIONS.has(cmd) && args.scope !== 'phase') assertExternalBlockAction(peekState(runName()), args._[0])
+  const paused = !['init', 'runs'].includes(cmd) && runPaused(peekState(runName()))
   if (paused && /^(?:begin-|plan-|finish-|skip-|redo-|discard-plan$|defer$|start$|review$|retry$|unblock$|activity-start$|audit-start$|qa-start$|validate$|done$|progress$|review-progress$)/.test(cmd)) die('Run is paused; resume-run explicitly. External harness processes are not interrupted.')
   return commands[cmd]()
 }

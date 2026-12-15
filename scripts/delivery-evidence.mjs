@@ -108,9 +108,17 @@ function readSafe(root, path, budget, allowLargeBinary = false) {
     throw error
   }finally { closeSync(fd) }
 }
-function deliveryFiles(task, cwd) {
-  const touches = task.touches.filter(path => !externalTouchPaths(task).includes(path))
+// Quem confere várias tarefas sem alterar arquivos entre elas (avisos de init e sync-plan) passa um Map por comando:
+// a listagem do Git de cada projeto é feita uma vez e reaproveitada, com o mesmo resultado de listar a cada tarefa.
+function gitFileList(cwd, inventory) {
+  if (inventory?.has(cwd)) return inventory.get(cwd)
   const result = spawnSync('git', ['-C', cwd, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: MAX_TOTAL })
+  inventory?.set(cwd, result)
+  return result
+}
+function deliveryFiles(task, cwd, inventory) {
+  const touches = task.touches.filter(path => !externalTouchPaths(task).includes(path))
+  const result = gitFileList(cwd, inventory)
   if (result.status !== 0) {
     const paths = []
     let visited = 0
@@ -129,7 +137,7 @@ function deliveryFiles(task, cwd) {
   }
   return [...new Set([...result.stdout.split('\0').filter(path => path && insideTouches(path, touches)), ...(task.deliveries ?? [])])].sort()
 }
-export function captureDelivery(task, cwd, content = false, declaredOnly = false) {
+export function captureDelivery(task, cwd, content = false, declaredOnly = false, inventory) {
   cwd = task.project ?? cwd
   assertEvidenceContract(task)
   const externalPaths = externalTouchPaths(task)
@@ -142,7 +150,7 @@ export function captureDelivery(task, cwd, content = false, declaredOnly = false
     if (task.deliveries?.length || task.numericProvenance) throw new Error('Declared evidence requires a recorded project cwd')
     return { files: {}, limitation: 'Project cwd unknown; identifier content check unavailable.' }
   }
-  const paths = [...new Set((declaredOnly ? task.deliveries ?? [] : deliveryFiles(task, cwd)).map(declaredOnly ? safeEvidencePath : gitInventoryPath))]
+  const paths = [...new Set((declaredOnly ? task.deliveries ?? [] : deliveryFiles(task, cwd, inventory)).map(declaredOnly ? safeEvidencePath : gitInventoryPath))]
   const budget = { bytes: 0 }, files = Object.create(null), nestedRepositories = []
   for (const path of paths) {
     try {
@@ -209,10 +217,12 @@ export function checkDelivery(state, task, cwd) {
   const declaredPaths = new Set((task.deliveries ?? []).map(safeEvidencePath))
   const protectedIdentifiers = new Set([...Object.keys(state.tasks), state.run, state.plan.name, ...(task.textRules?.patterns ?? [])].filter(Boolean).map(value => value.toLowerCase()))
   const identifiers = [...new Set([...protectedIdentifiers, ...(state.plan.phases ?? []).map(phase => phase.id)].filter(Boolean).map(value => value.toLowerCase()))]
-  const matches = (text, formattedText) => identifiers.filter(identifier => {
-    const escaped = identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp('(^|[^\\p{L}\\p{N}])' + escaped + '(?=$|[^\\p{L}\\p{N}])', 'iu').test(protectedIdentifiers.has(identifier) ? text : formattedText)
-  })
+  // Cada expressão é compilada uma vez por conferência, não a cada linha: sem a flag g, test() não guarda posição
+  // entre chamadas, então reaproveitá-la dá o mesmo resultado.
+  const patterns = identifiers.map(identifier => [identifier, new RegExp('(^|[^\\p{L}\\p{N}])' +
+    identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[^\\p{L}\\p{N}])', 'iu')])
+  const matches = (text, formattedText) => patterns.filter(([identifier, pattern]) =>
+    pattern.test(protectedIdentifiers.has(identifier) ? text : formattedText)).map(([identifier]) => identifier)
   const findings = [], binaryPaths = []
   const report = (path, line, text, formattedText = text) => { for (const identifier of matches(text, formattedText)) {
     if (!(task.textRules?.exceptions ?? []).some(item => safeEvidencePath(item.path) === path && item.line === line && item.identifier.toLowerCase() === identifier)) findings.push({ path, line })

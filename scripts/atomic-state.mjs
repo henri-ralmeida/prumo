@@ -20,8 +20,10 @@ export function writeAtomicState(file, contents, { validateJson = false } = {}) 
       JSON.parse(written)
       if (written !== contents) throw new Error('Temporary JSON differs from the intended content')
     }
+    // Quem reaproveita o conteúdo gravado compara esta identidade com a do destino para saber se ainda é o mesmo arquivo.
+    const identity = fs.statSync(temporary, { bigint: true })
     for (let attempt = 0; ; attempt++) {
-      try { fs.renameSync(temporary, file); return }
+      try { fs.renameSync(temporary, file); return identity }
       catch (error) {
         if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt >= 4) throw error
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * 2 ** attempt)

@@ -89,3 +89,14 @@ test('falha ao remover arquivo temporário preserva o erro original e o estado a
   assert.equal(fs.readFileSync(file, 'utf8'), '{"old":true}')
   removal.mock.restore()
 })
+
+test('gravação atômica devolve a identidade do arquivo publicado, que muda se outro processo o alterar', t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'prumo-atomic-')), file = join(dir, 'state.json')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const identity = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs]
+  const current = () => identity(fs.statSync(file, { bigint: true }))
+  const first = identity(writeAtomicState(file, '{"new":true}', { validateJson: true }))
+  assert.deepEqual(first, current())
+  writeAtomicState(file, '{"newer":true}')
+  assert.notDeepEqual(first, current())
+})

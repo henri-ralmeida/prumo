@@ -113,7 +113,7 @@ test('descoberta ja arquivada e intacta nao e regravada, e o estado persistido e
   assert.equal(lstatSync(file).mtimeMs, past.getTime())
   assert.deepEqual(readdirSync(join(directory, 'discoveries')), [reference.slice(12)])
   assert.deepEqual(discoveryArchivePaths(state, directory), [file, file])
-  assert.deepEqual(discoveryArchivePaths({ tasks: { T3: { discussionAttempts: [{ discoveryArtifact: '../fora.json' }, {}] } } }, directory), [])
+  assert.deepEqual(discoveryArchivePaths({ tasks: { T3: { discussionAttempts: [{ discoveryArtifact: '../fora.json' }, {}] }, T4: {} } }, directory), [])
 })
 
 test('descoberta nova e gravada quando o arquivo falta, esta corrompido ou e um link', t => {
