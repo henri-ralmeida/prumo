@@ -4571,6 +4571,19 @@ test('agentes recolhem para cima, as fases ocupam o espaço e a escolha vale par
   assert.equal(reload.run('LAST_LANES[0].y'), firstLane)
 })
 
+test('a seta dos agentes guarda 12px até as fases na tela larga, na estreita e recolhida', () => {
+  for (const [width, base] of [[1400, 'EXPANDED_BASE_Y'], [500, 'COMPACT_BASE_Y']]) {
+    const ui = dashboard('pt-BR', width)
+    ui.render(graphState(3))
+    assert.equal(ui.run('BASE_Y'), ui.run(base))
+    ui.run('toggleHub()')
+    assert.equal(ui.run('BASE_Y'), ui.run('COLLAPSED_BASE_Y'))
+  }
+  const ui = dashboard('pt-BR', 500)
+  // A faixa estreita põe a seta de 32px a 138px do seu topo; o título das fases começa 8px abaixo da base.
+  assert.equal(ui.run('COMPACT_BASE_Y + 8 - (HUB_TOP + 138 + 32)'), 12)
+})
+
 test('lateral aberta em meia tela preserva a largura do grafo e espaço para seu controle', () => {
   const phone = html.slice(html.indexOf('main.sidebar-collapsed #sidebarToggle { right: 8px; }'))
   const block = phone.slice(phone.indexOf('@media (max-width: 900px) {'), phone.indexOf('\n  }', phone.indexOf('@media (max-width: 900px) {')))

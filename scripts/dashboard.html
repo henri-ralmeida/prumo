@@ -2497,6 +2497,9 @@ const ORCH_W = 260, ORCH_H = 64, ROLE_W = 220, ROLE_H = 60, ROLE_GAP = 80
 const ROLES_Y = PAD + ORCH_H + 26, EXPANDED_BASE_Y = ROLES_Y + ROLE_H + 48
 // Agentes recolhidos: a seta fica sempre a 6px do topo visível, como a da lateral, e as fases começam 12px abaixo dela.
 const COLLAPSED_BASE_Y = 42
+// Em tela estreita os cards viram uma faixa 34px mais baixa; as fases sobem junto para manter os 12px da seta.
+const COMPACT_BASE_Y = EXPANDED_BASE_Y - 34
+function hubCompact(width) { return width < ROLE_W * 3 + ROLE_GAP * 2 + PAD * 2 }
 let BASE_Y = EXPANDED_BASE_Y
 const HUB_TOP = PAD - 10          // Início da sombra do cabeçalho fixo: 10px acima do orquestrador.
 let CANVAS_W = 0, CANVAS_H = 0
@@ -2577,10 +2580,14 @@ let HUB_COLLAPSED = (() => {
   return value === true || value === 'true'
 })()
 
-function applyHub() {
-  BASE_Y = HUB_COLLAPSED ? COLLAPSED_BASE_Y : EXPANDED_BASE_Y
-  $('#hub').classList.toggle('collapsed', HUB_COLLAPSED)
+function placeHubBase(width) {
+  BASE_Y = HUB_COLLAPSED ? COLLAPSED_BASE_Y : hubCompact(width) ? COMPACT_BASE_Y : EXPANDED_BASE_Y
   $('#hub').style.setProperty?.('--hub-base', `${BASE_Y}px`)
+}
+
+function applyHub() {
+  placeHubBase($('#viewport').getBoundingClientRect().width)
+  $('#hub').classList.toggle('collapsed', HUB_COLLAPSED)
   const button = $('#hubToggle')
   button.innerHTML = '<svg class="control-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>'
   button.setAttribute('aria-expanded', String(!HUB_COLLAPSED))
@@ -3545,7 +3552,7 @@ function freezeHub() {
   const hub = $('#hub')
   const offset = hubOffset()
   const width = $('#viewport').getBoundingClientRect().width
-  const compact = width < ROLE_W * 3 + ROLE_GAP * 2 + PAD * 2
+  const compact = hubCompact(width)
   hub.style.setProperty?.('--hub-width', `${width}px`)
   hub.style.setProperty?.('--hub-top', `${hubTop()}px`)
   hub.style.transform = compact ? `translate(${-VIEW.x}px, ${offset}px)` : offset ? `translateY(${offset}px)` : ''
@@ -3880,6 +3887,7 @@ function layout(tasks) {
   const hubWidth = 3 * ROLE_W + 2 * ROLE_GAP + 2 * PAD
   const viewport = $('#viewport').getBoundingClientRect()
   const viewportWidth = viewport.width || innerWidth || hubWidth
+  placeHubBase(viewport.width)
   const y0 = BASE_Y + 28
   const minNodeW = 160
   const phaseCounts = phases.map((_, index) => ids.filter(id => phaseIx[tasks[id].phase] === index).length)
