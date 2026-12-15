@@ -7916,3 +7916,189 @@ test('tela dividida pausa a consulta sem acusar painel desatualizado', async () 
   ui.run('refreshNow()')
   assert.equal(ui.run('TICK_GENERATION'), generation, 'aba oculta não abre nova consulta ao receber foco')
 })
+
+// Estado servido com ETag forte: o painel pede só a confirmação de que nada mudou e reaproveita o estado já lido.
+function etagServer(ui, initial) {
+  const server = { state: initial, etag: '"v1"', status: null, requests: [], parsed: 0, run: initial.run }
+  ui.run('SELECTED_ROOT = "root"; SELECTED_RUN = "rede"; fetch = inputFetch', { inputFetch: async (input, init = {}) => {
+    const url = new URL(String(input), 'http://localhost')
+    if (url.pathname === '/api/runs') return { ok: true, status: 200, json: async () => ({ currentRoot: 'root', current: 'rede',
+      runs: ['rede', 'nova'].map(run => ({ root: 'root', run, plan: run })) }) }
+    if (url.pathname === '/api/state') {
+      const conditional = init.headers?.['If-None-Match'] ?? null
+      server.requests.push({ run: url.searchParams.get('run'), conditional })
+      if (server.status) return { ok: false, status: server.status, headers: new Headers(), json: async () => ({}) }
+      if (conditional !== null && conditional === server.etag)
+        return { ok: false, status: 304, headers: new Headers({ ETag: server.etag }), json: async () => { throw new Error('304 sem corpo') } }
+      const headers = server.etag === null ? new Headers() : new Headers({ ETag: server.etag })
+      return { ok: true, status: 200, headers, json: async () => { server.parsed++; return JSON.parse(JSON.stringify({ ...server.state, run: server.run })) } }
+    }
+    return { ok: true, status: 200, json: async () => ({ events: [], revision: 'rede', next: 0, total: 0, complete: true }) }
+  } })
+  return server
+}
+const etagState = (title = 'Executar') => ({ run: 'rede', createdAt: instant(0), plan: { name: 'Rede', phases: [] },
+  tasks: { T1: { id: 'T1', title, state: 'pending', deps: [], tags: [], touches: [], attempts: [], validations: [], notes: [] } }, derived: {} })
+
+test('estado com ETag forte: 304 reaproveita o estado lido, mantém o painel e conta como resposta do servidor', async () => {
+  const ui = dashboard('pt-BR')
+  const server = etagServer(ui, etagState())
+  let renders = 0
+  ui.run('render = (draw => (...args) => { counter(); return draw(...args) })(render)', { counter: () => { renders++ } })
+  await ui.run('tick()')
+  const first = ui.run('STATE')
+  assert.deepEqual(server.requests.at(-1), { run: 'rede', conditional: null }, 'a primeira consulta pede o estado completo')
+  assert.equal(server.parsed, 1)
+  assert.equal(renders, 1)
+  const html = ui.nodes.get('#nodes').innerHTML
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 15000 })
+  await ui.run('tick()')
+  assert.deepEqual(server.requests.at(-1), { run: 'rede', conditional: '"v1"' }, 'a consulta seguinte envia o último ETag recebido')
+  assert.equal(server.parsed, 1, '304 não baixa nem interpreta o estado de novo')
+  assert.equal(ui.run('STATE'), first, 'o estado exibido é o mesmo objeto já lido')
+  assert.equal(renders, 1, 'estado sem mudança dispensa nova pintura')
+  assert.equal(ui.nodes.get('#nodes').innerHTML, html)
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, '304 prova que o servidor responde e não acende o aviso')
+  assert.equal(ui.run('SERVER_FAILED'), false)
+  assert.match(ui.run('LAST_TICK_PAINT'), /etag:"v1"/, 'o ETag substitui a serialização do estado na assinatura')
+  // Conteúdo novo traz outro ETag: o painel lê e pinta o estado novo, sem servir o antigo.
+  server.state = etagState('Executar de novo'); server.etag = '"v2"'
+  await ui.run('tick()')
+  assert.equal(server.parsed, 2)
+  assert.equal(renders, 2)
+  assert.equal(ui.run('STATE.tasks.T1.title'), 'Executar de novo')
+  await ui.run('tick()')
+  assert.deepEqual(server.requests.at(-1), { run: 'rede', conditional: '"v2"' })
+  assert.equal(server.parsed, 2)
+})
+
+test('estado sem ETag forte, falhas e troca de execução voltam a pedir o estado completo', async () => {
+  const ui = dashboard('pt-BR')
+  const server = etagServer(ui, etagState())
+  // Servidor antigo, sem ETag: nenhuma consulta condicional e a assinatura continua sendo o estado serializado.
+  server.etag = null
+  await ui.run('tick()')
+  await ui.run('tick()')
+  assert.deepEqual(server.requests.map(request => request.conditional), [null, null])
+  assert.match(ui.run('LAST_TICK_PAINT'), /json:\{/)
+  // ETag fraco não garante o mesmo conteúdo byte a byte e é ignorado.
+  server.etag = 'W/"fraco"'
+  await ui.run('tick()')
+  await ui.run('tick()')
+  assert.equal(server.requests.at(-1).conditional, null)
+  server.etag = '"v1"'
+  await ui.run('tick()')
+  await ui.run('tick()')
+  assert.equal(server.requests.at(-1).conditional, '"v1"')
+  // Erro do servidor descarta o ETag; a consulta seguinte é completa.
+  server.status = 500
+  await ui.run('tick()')
+  assert.equal(ui.run('STATE_ETAG'), null)
+  server.status = null
+  await ui.run('tick()')
+  assert.equal(server.requests.at(-1).conditional, null)
+  await ui.run('tick()')
+  assert.equal(server.requests.at(-1).conditional, '"v1"')
+  // Falha de rede também descarta o ETag.
+  ui.run('fetch = (real => async (...args) => { if (offline()) throw new Error("offline"); return real(...args) })(fetch)', { offline: () => server.offline })
+  server.offline = true
+  await ui.run('tick()')
+  server.offline = false
+  await ui.run('tick()')
+  assert.equal(server.requests.at(-1).conditional, null)
+  // Resposta de outra execução não é guardada como a desta consulta.
+  await ui.run('tick()')
+  server.run = 'outra'; server.etag = '"outra"'
+  await ui.run('tick()')
+  assert.equal(ui.run('STATE_ETAG'), null)
+  server.run = 'rede'; server.etag = '"v1"'
+  await ui.run('tick()')
+  assert.equal(server.requests.at(-1).conditional, null)
+  // Trocar de execução descarta o ETag da execução anterior.
+  await ui.run('tick()')
+  assert.equal(server.requests.at(-1).conditional, '"v1"')
+  ui.run("selectRun('root/nova')")
+  assert.equal(ui.run('STATE_ETAG'), null)
+  await ui.run('tick()')
+  assert.deepEqual(server.requests.at(-1), { run: 'nova', conditional: null })
+})
+
+test('304 sem consulta condicional não reaproveita estado e conta como falha', async () => {
+  const ui = dashboard('pt-BR')
+  const before = etagState()
+  ui.run('SELECTED_ROOT = "root"; SELECTED_RUN = "rede"; fetch = inputFetch', { inputFetch: async input => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    // A lista de execuções falha para que só a resposta do estado decida se o servidor respondeu.
+    if (path === '/api/runs') return { ok: false, status: 500, json: async () => ({}) }
+    if (path === '/api/state') return { ok: false, status: 304, headers: new Headers({ ETag: '"v1"' }), json: async () => before }
+    return { ok: true, status: 200, json: async () => ({ events: [], revision: 'rede', next: 0, total: 0, complete: true }) }
+  } })
+  const later = Date.parse(instant(100)) + 15000
+  ui.run('Date.now = () => later', { later })
+  await ui.run('tick()')
+  assert.equal(ui.run('STATE'), null)
+  assert.equal(ui.run('STATE_ETAG'), null)
+  assert.equal(ui.run('SERVER_FAILED'), true)
+  assert.notEqual(ui.run('STALE_FROM'), later, 'o 304 inesperado não conta como resposta válida do servidor')
+})
+
+test('data completa dos eventos é idêntica à de toLocaleString e usa um formatador novo por pintura', () => {
+  for (const lang of ['en', 'pt-BR']) {
+    const ui = dashboard(lang)
+    const format = ui.run('eventDateFormat()')
+    for (let index = 0; index < 400; index++) {
+      const at = new Date(Date.UTC(2020, 0, 1) + index * 7919 * 60000 + index * 1013).toISOString()
+      const expected = ui.run('new Date(at).toLocaleString(UI_LANG, { hour12: false })', { at })
+      assert.equal(ui.run('fmtEventDate(at)', { at }), expected)
+      assert.equal(ui.run('fmtEventDate(at, format)', { at, format }), expected)
+    }
+    assert.equal(ui.run('fmtEventDate(at, format)', { at: 'invalid', format }), '—')
+    let created = 0
+    ui.run('eventDateFormat = (create => () => { counter(); return create() })(eventDateFormat)', { counter: () => { created++ } })
+    const events = Array.from({ length: 30 }, (_, index) => ({ type: 'task_note', task: 'T1', at: instant(index), text: 'Registro' }))
+    const state = { run: 'tempo', createdAt: instant(0), plan: {}, tasks: { T1: task('T1', 'waiting') }, derived: {} }
+    ui.render(state, events)
+    assert.equal(created, 1, 'uma pintura com 30 eventos cria um único formatador')
+    ui.render(state, events)
+    assert.equal(created, 2, 'cada pintura cria o seu, para acompanhar mudanças de fuso horário do sistema')
+    assert.ok(ui.nodes.get('#events').innerHTML.includes(`title="${ui.run('new Date(at).toLocaleString(UI_LANG, { hour12: false })', { at: instant(29) })}"`))
+  }
+})
+
+test('posição das validações no histórico é idêntica à contagem anterior, evento por evento', () => {
+  const ui = dashboard('pt-BR')
+  // Regra anterior: posição do evento entre os task_validate de mesma tarefa, papel e resultado (e mesma evidência, se houver).
+  const previous = (e, events) => (events ?? []).filter(event => event.type === 'task_validate' && event.task === e.task &&
+    event.by === e.by && event.ok === e.ok && (e.evidence === undefined || event.evidence === e.evidence)).indexOf(e)
+  let seed = 7
+  const pick = list => list[Math.floor((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648 * list.length)]
+  for (let round = 0; round < 40; round++) {
+    const events = []
+    for (let index = 0; index < 60; index++) {
+      const repeat = events.length && pick([false, false, false, true])
+      events.push(repeat ? pick(events) : { type: pick(['task_validate', 'task_validate', 'task_note']), task: pick(['T1', 'T2']),
+        by: pick(['review', 'execution', undefined]), ok: pick([true, false]), evidence: pick([undefined, 'a', 'b', null]), at: instant(index) })
+    }
+    const outsider = { type: 'task_validate', task: 'T1', by: 'review', ok: false, evidence: 'a' }
+    const occurrences = ui.run('validationOccurrences(events)', { events })
+    for (const e of [...events.filter(event => event.type === 'task_validate'), outsider]) {
+      const expected = previous(e, events)
+      assert.equal(ui.run('occurrences.get(e)?.[e.evidence === undefined ? 0 : 1] ?? -1', { occurrences, e }), expected)
+      const validations = [{ by: e.by, ok: e.ok, evidence: e.evidence, at: instant(1000), summary: 'primeiro' },
+        { by: e.by, ok: e.ok, evidence: e.evidence, summary: 'segundo' }, { by: e.by, ok: e.ok, evidence: e.evidence, summary: 'terceiro' }]
+      ui.run('STATE = { tasks: { [e.task]: { validations } } }', { e, validations })
+      const viaLookup = ui.run('validationForEvent(e, events, occurrences)', { e, events, occurrences })
+      assert.equal(ui.run('validationForEvent(e, events)', { e, events }), viaLookup)
+      assert.equal(viaLookup, validations[expected] ?? validations[0], 'sem recibo anterior ao evento, vale a mesma ocorrência')
+    }
+  }
+  // A lista pinta o resumo do recibo correspondente, igual à busca evento por evento.
+  const events = [{ type: 'task_validate', task: 'T1', by: 'review', ok: false, at: instant(5) },
+    { type: 'task_validate', task: 'T1', by: 'review', ok: false, at: instant(6) }]
+  const state = { run: 'rede', createdAt: instant(0), plan: {}, derived: {}, tasks: { T1: task('T1', 'waiting', {
+    validations: [{ by: 'review', ok: false, summary: 'Falhou primeiro' }, { by: 'review', ok: false, summary: 'Falhou depois' }] }) } }
+  ui.render(state, events)
+  const html = ui.nodes.get('#events').innerHTML
+  assert.ok(html.indexOf('Falhou depois') < html.indexOf('Falhou primeiro'), 'cada linha mostra o resumo da sua ocorrência')
+  for (const e of events) assert.equal(ui.run('eventDetail(e, events)', { e, events }), ui.run('eventDetail(e, events, validationOccurrences(events))', { e, events }))
+})

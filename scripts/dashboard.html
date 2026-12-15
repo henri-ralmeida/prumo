@@ -2543,6 +2543,8 @@ const STALE_AFTER_MS = 10000
 let LIVE_CLOCK_TIMER = null
 let LIVE_CLOCK = null
 let LAST_TICK_PAINT = null
+// Última resposta de /api/state com ETag forte: a consulta, o ETag e o estado lido dela. Um 304 só reaproveita o estado desta mesma consulta.
+let STATE_ETAG = null
 const SIDEBAR_BREAKPOINT = 900
 const SIDEBAR_STORAGE_KEY = 'graphSidebarCollapsed'
 const SAVED_SIDEBAR = (() => {
@@ -3455,6 +3457,7 @@ function selectRun(value) {
   if (RESULTS_OPEN) clearResultsForPendingRun()
   closePop()
   STATE = null
+  STATE_ETAG = null
   LIVE_CLOCK = null
   clearTimeout(LIVE_CLOCK_TIMER)
   LIVE_CLOCK_TIMER = null
@@ -3660,22 +3663,33 @@ async function tick(generation = TICK_GENERATION) {
     }
     const root = SELECTED_ROOT ?? CURRENT_ROOT
     const requestedRun = SELECTED_RUN ?? (SELECTED_ROOT ? null : CURRENT_RUN)
-    const sRes = await fetch(apiUrl('/api/state', root, requestedRun), { signal: AbortSignal.timeout(STALE_AFTER_MS) })
+    // O ETag só vale para a mesma consulta (raiz e execução pedidas); trocar de execução volta a pedir o estado completo.
+    const request = `${root ?? ''}\0${requestedRun ?? ''}`
+    const cached = STATE_ETAG?.request === request ? STATE_ETAG : null
+    const sRes = await fetch(apiUrl('/api/state', root, requestedRun), { signal: AbortSignal.timeout(STALE_AFTER_MS),
+      ...(cached ? { headers: { 'If-None-Match': cached.etag } } : {}) })
+    // 304 confirma que o estado guardado continua igual ao do servidor; só vale quando esta consulta enviou o ETag.
+    const notModified = sRes.status === 304 && cached !== null
     // Execução inexistente é uma resposta válida do servidor: o aviso próprio dela substitui o de painel desatualizado.
-    if (sRes.ok || sRes.status === 404) markServerAlive()
+    if (sRes.ok || notModified || sRes.status === 404) markServerAlive()
     else markServerFailed()
     if (generation !== TICK_GENERATION) return
-    if (!sRes.ok) {
+    if (!sRes.ok && !notModified) {
+      STATE_ETAG = null
       // Execução inexistente: avisa e libera o carregamento; outras falhas conservam a última exibição.
       if (sRes.status === 404) showRunNotFound(SELECTED_RUN ?? CURRENT_RUN ?? '')
       return
     }
     $('#runNotFound').hidden = true
-    const state = await sRes.json()
+    // Sem mudança no servidor, o estado já lido é reaproveitado sem baixar nem interpretar o JSON de novo.
+    const state = notModified ? cached.state : await sRes.json()
     if (generation !== TICK_GENERATION) return
     const run = SELECTED_RUN ?? (SELECTED_ROOT ? state.run : CURRENT_RUN ?? runs.current ?? state.run)
     const key = `${root ?? ''}\0${run ?? ''}`
-    if (state.run !== run) return
+    if (state.run !== run) { STATE_ETAG = null; return }
+    // Só um ETag forte (entre aspas, sem W/) garante o mesmo conteúdo byte a byte; servidor sem ETag mantém a comparação completa.
+    const etag = notModified ? cached.etag : sRes.headers?.get?.('ETag') ?? null
+    STATE_ETAG = /^"[^"]*"$/.test(etag ?? '') ? { request, etag, state } : null
     STATE = state
     STATE_RUN_KEY = key
     updateRunDescription(STATE)
@@ -3684,7 +3698,8 @@ async function tick(generation = TICK_GENERATION) {
     if (generation !== TICK_GENERATION) return
     EVENTS = FULL_EVENTS
     LAST_SYNC_AT = Date.now()
-    const signature = `${key}\0${JSON.stringify(state)}\0${EVENT_HISTORY_REVISION}\0${EVENT_OFFSET}\0${EVENTS_COMPLETE}`
+    // Com ETag forte, ele identifica o conteúdo do estado e dispensa serializar o estado inteiro a cada consulta.
+    const signature = `${key}\0${STATE_ETAG ? 'etag:' + STATE_ETAG.etag : 'json:' + JSON.stringify(state)}\0${EVENT_HISTORY_REVISION}\0${EVENT_OFFSET}\0${EVENTS_COMPLETE}`
     const live = Object.values(state.tasks).some(task => ['discussing', 'planning', 'running', 'reviewing'].includes(eff(task.id))) ||
       Object.values(state.phaseWorkflows ?? {}).some(phase => ['discussing', 'planning'].includes(phase.state))
     // Mantém os relógios medidos ativos; planos inativos sem mudanças dispensam novo layout e substituição do DOM.
@@ -3695,7 +3710,7 @@ async function tick(generation = TICK_GENERATION) {
       if (POP) { fillPop(POP.id); positionPop() }
       if (RESULTS_OPEN) loadResults(true)
     }
-  } catch { markServerFailed() /* Servidor indisponível: conserva a última exibição. */ }
+  } catch { STATE_ETAG = null; markServerFailed() /* Servidor indisponível: conserva a última exibição; a próxima consulta pede o estado completo. */ }
   finally {
     if (generation === TICK_GENERATION) syncStaleNotice()
     // Cada painel da tela dividida consulta a cada 3 s, para que vários painéis juntos não sobrecarreguem o servidor local.
@@ -4448,8 +4463,14 @@ function eventActivityClock(timing) {
     return measured > 0 ? fmtClock(measured / 1000) : timing.unmeasuredActivity ? tr('not measured') : fmtClock(0)
   }
 }
-function fmtEventDate(iso) {
-  return Number.isFinite(Date.parse(iso)) ? new Date(iso).toLocaleString(UI_LANG, { hour12: false }) : '—'
+// Os mesmos campos que toLocaleString preenche sozinho: data e hora completas, em 24 horas, no idioma do painel.
+// Criar o formatador custa mais que formatar, então a lista de eventos cria um por pintura e o reutiliza em todas as linhas;
+// cada pintura cria o seu, para que uma troca de fuso horário do sistema apareça na próxima atualização.
+function eventDateFormat() {
+  return new Intl.DateTimeFormat(UI_LANG, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false })
+}
+function fmtEventDate(iso, format = eventDateFormat()) {
+  return Number.isFinite(Date.parse(iso)) ? format.format(new Date(iso)) : '—'
 }
 
 const EVENT_ROLE_COLOR = { orchestrator: 'discussion', planner: 'planning', executor: 'running', reviewer: 'review' }
@@ -4582,14 +4603,30 @@ function eventSentence(e) {
     default: return phrase('{0} recorded a run update', actor('orchestrator'))
   }
 }
-function validationForEvent(e, events) {
+// Posição de cada task_validate entre os eventos iguais (tarefa, papel e resultado) e, à parte, entre os que também têm a mesma evidência.
+// Uma única passada pelo histórico atende todas as linhas da lista, que antes percorriam o histórico inteiro uma vez cada.
+function validationOccurrences(events) {
+  const groups = new Map(), positions = new Map()
+  for (const event of events ?? []) {
+    if (event.type !== 'task_validate') continue
+    let group = groups
+    for (const part of [event.task, event.by]) group = group.get(part) ?? group.set(part, new Map()).get(part)
+    const counts = group.get(event.ok) ?? group.set(event.ok, { all: 0, evidence: new Map() }).get(event.ok)
+    const sameEvidence = counts.evidence.get(event.evidence) ?? 0
+    counts.evidence.set(event.evidence, sameEvidence + 1)
+    // O mesmo evento repetido no histórico conta em cada aparição, mas sua posição é a da primeira.
+    if (!positions.has(event)) positions.set(event, [counts.all, sameEvidence])
+    counts.all++
+  }
+  return positions
+}
+function validationForEvent(e, events, occurrences = validationOccurrences(events)) {
   const validations = STATE?.tasks?.[e.task]?.validations ?? []
   const matches = item => item.by === e.by && item.ok === e.ok &&
     (e.evidence === undefined || item.evidence === e.evidence)
   const candidates = validations.filter(matches)
-  const matchingEvents = (events ?? []).filter(event => event.type === 'task_validate' && event.task === e.task &&
-    event.by === e.by && event.ok === e.ok && (e.evidence === undefined || event.evidence === e.evidence))
-  const occurrence = matchingEvents.indexOf(e)
+  // Sem evidência no evento, a evidência não restringe a contagem; com ela, só contam os eventos de mesma evidência.
+  const occurrence = occurrences.get(e)?.[e.evidence === undefined ? 0 : 1] ?? -1
   const eventTime = Date.parse(e.at)
   const timed = candidates.filter(validation => {
     const receiptTime = Date.parse(validation.at)
@@ -4604,14 +4641,14 @@ function validationForEvent(e, events) {
   }
   return candidates[occurrence] ?? candidates[0]
 }
-function eventDetail(e, events) {
+function eventDetail(e, events, occurrences) {
   let value
   if (e.type === 'task_validate') {
     if (!e.ok) {
       const inlineSummary = e.summary
       const inlineAvailable = inlineSummary !== undefined && inlineSummary !== null &&
         (typeof inlineSummary !== 'string' || inlineSummary.trim())
-      const summary = inlineAvailable ? inlineSummary : validationForEvent(e, events)?.summary
+      const summary = inlineAvailable ? inlineSummary : validationForEvent(e, events, occurrences)?.summary
       const hasSummary = summary !== undefined && summary !== null && (typeof summary !== 'string' || summary.trim())
       if (hasSummary) {
         const renderedSummary = typeof summary === 'string' ? summary : JSON.stringify(summary)
@@ -5058,18 +5095,20 @@ function render(s, events = []) {
   paintStable('#parallel', parallelHtml)
   renderAvailable()
   const eventClock = eventActivityClock(timing)
+  // Um formatador de data e uma contagem de validações por pintura servem todas as linhas da lista.
+  const eventDates = eventDateFormat(), occurrences = validationOccurrences(events)
   const eventsHtml = events.slice().reverse().map((e, index) => {
     const taskId = Object.hasOwn(s.tasks, e.task) ? e.task : eventIds(e.task)
     const clickable = Object.hasOwn(s.tasks, taskId)
     const colour = eventColour(e) ?? 'var(--dim)'
     const fraction = Number.isSafeInteger(e.current) && Number.isSafeInteger(e.total) && e.current > 0 && e.current <= e.total
       ? `<span class="ev-count" style="color:${colour}"> [${e.current}/${e.total}]</span>` : ''
-    const detail = eventDetail(e, events)
+    const detail = eventDetail(e, events, occurrences)
     const outcome = e.type === 'task_validate' ? ' data-ok="' + Boolean(e.ok) + '"' : ''
     const key = eventIds(e.id ?? [e.at,e.type,e.task ?? '',e.phase ?? '',events.length-index].join('|'))
     const action = ` onclick="selectHistoryEvent('${jsq(key)}','${jsq(clickable ? taskId : '')}','${jsq(eventIds(e.phase))}')"`
     const opening = '<button class="ev-open" type="button">'
-    return '<div class="ev' + (SELECTED_EVENT === key ? ' selected' : '') + '" data-event-key="' + esc(key) + '"' + action + '>' + opening + '<span class="t-' + esc(e.type) + '"' + outcome + '><time datetime="' + esc(e.at ?? '') + '" title="' + esc(fmtEventDate(e.at)) + '">' + eventClock(e.at) +
+    return '<div class="ev' + (SELECTED_EVENT === key ? ' selected' : '') + '" data-event-key="' + esc(key) + '"' + action + '>' + opening + '<span class="t-' + esc(e.type) + '"' + outcome + '><time datetime="' + esc(e.at ?? '') + '" title="' + esc(fmtEventDate(e.at, eventDates)) + '">' + eventClock(e.at) +
       '</time><span class="pipe" aria-hidden="true">|</span> <span class="ev-text">' + eventSentence(e) + fraction + '</span>' +
       '</span></button>' + (detail ? ' <span class="ev-detail">' + taskText(eventIds(detail)) + '</span>' : '') + '</div>'
   }).join('')
