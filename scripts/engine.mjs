@@ -1039,7 +1039,10 @@ function printPendingContractConfirmations(state) {
       log('[prumo] ' + tr('contract confirmation required for task {0}', displayIdentifier(task.id)))
       log('[prumo] ' + tr('skipping discussion is unavailable: inspect show-contract {0} --diff, then use begin-discussion {0} and record the explicit user acceptance with confirmsContract', displayIdentifier(task.id)))
       const dependencyChange = pausedDependencyOnlyChange(state, task)
-      if (dependencyChange) log('[prumo] ' + tr('{0} changed only its dependencies: after the user accepts this exact contract, skip-planning {0} --reason <reason> --contract {1} --confirmed-by-user keeps the previous plan; the discussion above remains an alternative', displayIdentifier(task.id), dependencyChange.digest))
+      // O aceite exige as novas dependências concluídas; antes disso, a orientação é aguardar em vez de aceitar.
+      const openDependencies = dependencyChange ? task.deps.filter(id => !['done', 'skipped'].includes(state.tasks[id]?.state)) : []
+      if (openDependencies.length) log('[prumo] ' + tr('{0} changed only its dependencies: wait until {1} are done or skipped, then ask the user to accept the exact contract with skip-planning {0} --reason <reason> --contract <digest> --confirmed-by-user', displayIdentifier(task.id), openDependencies.join(', ')))
+      else if (dependencyChange) log('[prumo] ' + tr('{0} changed only its dependencies: after the user accepts this exact contract, skip-planning {0} --reason <reason> --contract {1} --confirmed-by-user keeps the previous plan; the discussion above remains an alternative', displayIdentifier(task.id), dependencyChange.digest))
     }
   }
 }

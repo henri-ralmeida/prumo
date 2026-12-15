@@ -411,3 +411,18 @@ test('aceite de dependências ainda pendentes é recusado até que elas terminem
     'skip-planning', 'T2', '--reason', 'Só as dependências mudaram', '--contract', digest, '--confirmed-by-user')
   assert.deepEqual(f.state(), before); assert.equal(f.events(), events)
 })
+
+// Enquanto as novas dependências não terminam, o aceite seria recusado; o ready orienta aguardar antes de aceitar.
+for (const lang of ['en', 'pt-BR']) test(`ready pede para aguardar dependências novas antes do aceite do contrato em ${lang}`, t => {
+  const f = fixture(t, { phase: true, lang, tasks: [{ id: 'T1' }, { id: 'T2' }] })
+  f.skipTaskPlan('T2'); f.ok('start', 'T2', '--agent', 'executor')
+  f.ok('pause-replanning', 'T2', '--reason', 'A tarefa passa a depender de T1')
+  f.plan.tasks[1].deps = ['T1']; f.writePlan()
+  f.ok('sync-plan', '--plan', f.source, '--confirm-invalidation')
+  for (const output of [f.ok('ready'), f.ok('status')]) {
+    assert.match(output, lang === 'en'
+      ? /T2 changed only its dependencies: wait until T1 are done or skipped, then ask the user to accept the exact contract with skip-planning T2 --reason <reason> --contract <digest> --confirmed-by-user/
+      : /o contrato de T2 mudou somente nas dependências: aguarde até que T1 estejam concluídas ou puladas e depois peça ao usuário que aceite o contrato exato com skip-planning T2 --reason <motivo> --contract <digest> --confirmed-by-user/)
+    assert.doesNotMatch(output, /--contract [0-9a-f]{64}/)
+  }
+})
