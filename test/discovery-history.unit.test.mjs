@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { compactDiscoveries, hydrateDiscoveries } from '../scripts/discovery-history.mjs'
+import { compactDiscoveries, discoveryArchivePaths, hydrateDiscoveries } from '../scripts/discovery-history.mjs'
 
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'prumo-discovery-history-'))
@@ -81,4 +81,13 @@ test('migracao ignora proprietarios vazios e conserva descoberta historica sem d
   compactDiscoveries(state, directory)
   hydrateDiscoveries(state, directory)
   assert.deepEqual(state.tasks.T1.discussionAttempts[0].discovery, { decisions: [] })
+})
+
+// O cache do painel observa exatamente os arquivos que a hidratação leria; referências inválidas nunca são lidas.
+test('caminhos de descoberta listam só referências válidas de fases e tarefas', () => {
+  const valid = `discoveries/${'c'.repeat(64)}.json`, other = `discoveries/${'d'.repeat(64)}.json`
+  const state = { phaseWorkflows: { F1: { discussionAttempts: [{ discoveryArtifact: valid }, { discoveryArtifact: '../../secret.json' }, {}] } },
+    tasks: { T1: { discussionAttempts: [{ discoveryArtifact: other }] }, T2: {} } }
+  assert.deepEqual(discoveryArchivePaths(state, 'run'), [join('run', valid), join('run', other)])
+  assert.deepEqual(discoveryArchivePaths({}, 'run'), [])
 })

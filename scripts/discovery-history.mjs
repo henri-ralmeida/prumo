@@ -7,11 +7,20 @@ const digest = value => createHash('sha256').update(value).digest('hex')
 const owners = state => [...Object.values(state.phaseWorkflows ?? {}), ...Object.values(state.tasks ?? {})]
 
 // As referências são relativas à execução; conteúdo alterado ou ausente nunca valida planos históricos.
+const ARCHIVE_REFERENCE = /^discoveries\/[a-f0-9]{64}\.json$/
+
 function readArchive(directory, reference) {
-  if (!/^discoveries\/[a-f0-9]{64}\.json$/.test(reference)) throw new Error('Invalid discovery archive reference')
+  if (!ARCHIVE_REFERENCE.test(reference)) throw new Error('Invalid discovery archive reference')
   const contents = readFileSync(join(directory, reference), 'utf8')
   if (digest(contents) !== reference.slice(12, -5)) throw new Error('Discovery archive digest mismatch')
   return JSON.parse(contents)
+}
+
+// Arquivos que a hidratação leria: um cache do estado hidratado precisa observá-los, porque um arquivo
+// alterado ou removido muda o resultado da hidratação sem mudar o state.json.
+export function discoveryArchivePaths(state, directory) {
+  return owners(state).flatMap(owner => (owner.discussionAttempts ?? []).map(round => round.discoveryArtifact))
+    .filter(reference => ARCHIVE_REFERENCE.test(reference)).map(reference => join(directory, reference))
 }
 
 // A hidratação é somente em memória: leitores não migram nem reescrevem o estado.
