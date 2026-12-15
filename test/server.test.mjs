@@ -528,6 +528,12 @@ test('dashboard selects legacy and central data without writes or translation of
     'trabalho pendente mantem o plano em andamento')
   assert.equal(refreshed.find(run => run.run === 'almost-demo')?.activity, 'working')
   assert.equal(refreshed.find(run => run.run === 'almost-demo')?.activityState, 'ready')
+  // O resumo guardado de um plano é refeito quando o arquivo muda, mesmo que o novo conteúdo tenha o mesmo tamanho.
+  writeFileSync(join(graph, 'almost-demo', 'state.json'), JSON.stringify({ plan: { name: 'almost-demo' }, tasks: Object.fromEntries(['done', 'skipped'].map((state, index) =>
+    [`T${index + 1}`, { id: `T${index + 1}`, state, deps: [], planningRequired: false }])) }))
+  const rewritten = (await (await get('/api/runs')).json()).runs.find(run => run.run === 'almost-demo')
+  assert.equal(rewritten?.complete, true, 'a lista reflete a mudança do plano sem servir o resumo antigo')
+  assert.equal(rewritten?.skippedCount, 1)
   // O cartão da auditoria de segurança vem do estado, sem alterar a semântica de execução concluída.
   const auditedFile = join(graph, 'skipped-demo', 'state.json'), audited = JSON.parse(readFileSync(auditedFile, 'utf8'))
   assert.equal((await (await get('/api/state?root=work&run=skipped-demo')).json()).securityAuditView, null)

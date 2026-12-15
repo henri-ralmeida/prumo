@@ -196,6 +196,21 @@ function runProgress(state) {
     complete: graphClosed(state), auditGate: securityAuditView(state)?.gate === true, activity, activityState }
 }
 
+// A lista de execuções é consultada a cada segundo e meio por aba e por painel da tela dividida. Reler e
+// recalcular o estado inteiro de todos os planos a cada consulta deixava o servidor lento a ponto de o painel
+// acusar falta de resposta; o resumo de cada plano só é refeito quando o arquivo de estado muda.
+const RUN_SUMMARIES = new Map()
+function runSummary(statePath) {
+  const stat = statSync(statePath)
+  const key = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
+  const cached = RUN_SUMMARIES.get(statePath)
+  if (cached?.key === key) return cached.summary
+  const state = hydrateDiscoveries(JSON.parse(readFileSync(statePath, 'utf8')), dirname(statePath))
+  const summary = { plan: state.plan?.name ?? '', updatedAt: state.updatedAt ?? stat.mtime.toISOString(), ...runProgress(state) }
+  RUN_SUMMARIES.set(statePath, { key, summary })
+  return summary
+}
+
 function catalog() {
   const { roots, warnings } = graphRoots()
   const runs = []
@@ -210,14 +225,7 @@ function catalog() {
       const statePath = join(root.graphDir, entry.name, 'state.json')
       if (!existsSync(statePath)) continue
       try {
-        const state = hydrateDiscoveries(JSON.parse(readFileSync(statePath, 'utf8')), dirname(statePath))
-        runs.push({
-          root: root.name,
-          run: entry.name,
-          plan: state.plan?.name ?? '',
-          updatedAt: state.updatedAt ?? statSync(statePath).mtime.toISOString(),
-          ...runProgress(state),
-        })
+        runs.push({ root: root.name, run: entry.name, ...runSummary(statePath) })
       } catch { /* uma execução danificada não deve ocultar as outras */ }
     }
     if (GLOBAL) {
@@ -234,7 +242,7 @@ function catalog() {
           warnings.push(`Ignored CURRENT without state in ${root.path}: ${run}`)
           continue
         }
-        JSON.parse(readFileSync(statePath, 'utf8'))
+        runSummary(statePath)
         const modified = statSync(currentPath).mtimeMs
         if (modified > newest) { newest = modified; selected = { root, run } }
       } catch { warnings.push(`Ignored invalid CURRENT in ${root.path}`) }
