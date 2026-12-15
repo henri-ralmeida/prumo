@@ -669,6 +669,8 @@
   "No task selected": "Nenhuma tarefa selecionada",
   "Collapse sidebar": "Recolher lateral",
   "Open sidebar": "Abrir lateral",
+  "Collapse agents": "Recolher agentes",
+  "Expand agents": "Mostrar agentes",
   "executor": "executor",
   "discuss · orchestrator": "discussão · orquestrador",
   "waiting for dependencies": "aguardando dependências",
