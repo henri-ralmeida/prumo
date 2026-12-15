@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compactDiscoveries, discoveryArchivePaths, hydrateDiscoveries } from '../scripts/discovery-history.mjs'
@@ -90,4 +91,46 @@ test('caminhos de descoberta listam só referências válidas de fases e tarefas
     tasks: { T1: { discussionAttempts: [{ discoveryArtifact: other }] }, T2: {} } }
   assert.deepEqual(discoveryArchivePaths(state, 'run'), [join('run', valid), join('run', other)])
   assert.deepEqual(discoveryArchivePaths({}, 'run'), [])
+})
+
+const archived = (discovery, discoveries) => JSON.stringify({ ...(discovery ? { discovery } : {}), ...(discoveries ? { discoveries } : {}) }, null, 2)
+const referenceOf = contents => `discoveries/${createHash('sha256').update(contents).digest('hex')}.json`
+
+test('descoberta ja arquivada e intacta nao e regravada, e o estado persistido e o mesmo', t => {
+  const directory = fixture(t)
+  const discovery = { roundId: 'D1', digest: 'digest', decisions: ['sim'] }
+  const state = { tasks: { T1: { discussionAttempts: [{ roundId: 'D1', endedAt: 'fim', discovery, discoveries: [discovery] }] },
+    T2: { discussionAttempts: [{ roundId: 'D1', endedAt: 'fim', discovery, discoveries: [discovery] }] } } }
+  compactDiscoveries(state, directory)
+  const contents = archived(discovery, [discovery]), reference = referenceOf(contents), file = join(directory, reference)
+  assert.equal(readFileSync(file, 'utf8'), contents)
+  assert.deepEqual([state.tasks.T1, state.tasks.T2].map(task => task.discussionAttempts[0].discoveryArtifact), [reference, reference])
+  const past = new Date('2020-01-01T00:00:00Z'); utimesSync(file, past, past)
+  const persisted = JSON.stringify(state)
+  // Cada gravação do estado hidrata e compacta de novo: o arquivo intacto permanece como estava.
+  for (let save = 0; save < 2; save++) { hydrateDiscoveries(state, directory); compactDiscoveries(state, directory) }
+  assert.equal(JSON.stringify(state), persisted)
+  assert.equal(lstatSync(file).mtimeMs, past.getTime())
+  assert.deepEqual(readdirSync(join(directory, 'discoveries')), [reference.slice(12)])
+  assert.deepEqual(discoveryArchivePaths(state, directory), [file, file])
+  assert.deepEqual(discoveryArchivePaths({ tasks: { T3: { discussionAttempts: [{ discoveryArtifact: '../fora.json' }, {}] } } }, directory), [])
+})
+
+test('descoberta nova e gravada quando o arquivo falta, esta corrompido ou e um link', t => {
+  for (const damage of ['ausente', 'corrompido', 'link']) {
+    const directory = fixture(t), discovery = { roundId: damage, decisions: ['nova'] }
+    const contents = archived(discovery), reference = referenceOf(contents), file = join(directory, reference)
+    mkdirSync(join(directory, 'discoveries'))
+    if (damage === 'corrompido') writeFileSync(file, contents.slice(1))
+    if (damage === 'link') {
+      writeFileSync(join(directory, 'alvo.json'), contents)
+      // Sem permissão para criar links no Windows, os outros casos continuam verificados.
+      try { symlinkSync(join(directory, 'alvo.json'), file) } catch (error) { if (error.code === 'EPERM') continue; throw error }
+    }
+    const state = { tasks: { T1: { discussionAttempts: [{ roundId: damage, endedAt: 'fim', discovery }] } } }
+    compactDiscoveries(state, directory)
+    assert.equal(lstatSync(file).isFile(), true, damage)
+    assert.equal(readFileSync(file, 'utf8'), contents, damage)
+    assert.equal(state.tasks.T1.discussionAttempts[0].discoveryArtifact, reference, damage)
+  }
 })
