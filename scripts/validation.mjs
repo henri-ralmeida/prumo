@@ -273,19 +273,23 @@ export function taskPlanDigest(plan) {
 
 // O planejamento de fase é intencionalmente apenas contratual: o progresso da entrega pode satisfazer uma entrada,
 // mas nunca deve reescrever um plano já aprovado.
+// O valor depende da tarefa recebida (contrato e dependências transitivas), e não da fase, por isso o reaproveitamento
+// dentro de um escopo de leitura é por objeto de tarefa.
 export function phasePlanningContext(state, task) {
-  const dependencies = new Set()
-  const visit = id => {
-    if (dependencies.has(id)) return
-    dependencies.add(id)
-    for (const dep of state.tasks[id]?.deps ?? []) visit(dep)
-  }
-  task.deps.forEach(visit)
-  const contract = t => [planTaskFromState(t), t.contractRevision ?? 0, t.scopeRevision ?? 0]
-  return digest([
-    state.plan.name, state.plan.description, state.plan.requireReview, state.plan.planningRevision ?? 0,
-    contract(task), [...dependencies].sort().map(id => [id, state.tasks[id] ? contract(state.tasks[id]) : null]),
-  ])
+  return memoByTask(state, 'phaseContexts', task, 'phase', () => {
+    const dependencies = new Set()
+    const visit = id => {
+      if (dependencies.has(id)) return
+      dependencies.add(id)
+      for (const dep of state.tasks[id]?.deps ?? []) visit(dep)
+    }
+    task.deps.forEach(visit)
+    const contract = t => [planTaskFromState(t), t.contractRevision ?? 0, t.scopeRevision ?? 0]
+    return digest([
+      state.plan.name, state.plan.description, state.plan.requireReview, state.plan.planningRevision ?? 0,
+      contract(task), [...dependencies].sort().map(id => [id, state.tasks[id] ? contract(state.tasks[id]) : null]),
+    ])
+  })
 }
 
 export function phaseRequiredInputs(state, task) {
@@ -349,27 +353,79 @@ export function executionInputReceipt(state, task) {
   return { inputs, digest: digest(inputs) }
 }
 
+// Escopo de leitura de um único estado: enquanto `fn` roda de forma síncrona e sem alterar `state`, os hashes de
+// contexto e os índices de perguntas podem ser reaproveitados entre tarefas, porque a mesma evidência produz o mesmo
+// valor. O escopo termina quando `fn` retorna (ou lança erro); qualquer chamada fora dele, ou com outro objeto de
+// estado, recalcula tudo. Assim, um estado alterado no lugar antes de ser gravado nunca reaproveita um valor antigo.
+let snapshotScope = null
+export function withPlanningSnapshot(state, fn) {
+  if (snapshotScope?.state === state) return fn()
+  const previous = snapshotScope
+  snapshotScope = { state, values: new Map(), dependencies: new Map(), contexts: new WeakMap(), phaseContexts: new WeakMap() }
+  try { return fn() } finally { snapshotScope = previous }
+}
+
+const activeSnapshot = state => snapshotScope?.state === state ? snapshotScope : null
+
+// Valor derivado do estado inteiro (por exemplo, o índice de perguntas resolvidas), calculado uma vez por escopo.
+export function snapshotValue(state, key, compute) {
+  const scope = activeSnapshot(state)
+  if (!scope) return compute()
+  if (!scope.values.has(key)) scope.values.set(key, compute())
+  return scope.values.get(key)
+}
+
+// Memoriza por objeto de tarefa dentro do escopo: uma cópia alterada da tarefa é outro objeto e nunca reaproveita
+// o valor da original.
+function memoByTask(state, table, task, key, compute) {
+  const scope = activeSnapshot(state)
+  if (!scope) return compute()
+  let entries = scope[table].get(task)
+  if (!entries) scope[table].set(task, entries = new Map())
+  if (!entries.has(key)) entries.set(key, compute())
+  return entries.get(key)
+}
+
+const contextContract = t => [planTaskFromState(t), t.contractRevision ?? 0, t.planningRevision ?? 0]
+
+// Trecho JSON de uma dependência no contexto de planejamento. Dentro do escopo, o trecho é reaproveitado enquanto
+// `state.tasks[id]` for o mesmo objeto, pois as tentativas e validações dele dominam o custo do hash.
+function dependencyContextFragment(state, id) {
+  const dep = state.tasks[id]
+  const build = () => JSON.stringify(dep ? [id, contextContract(dep), dep.state, attemptsForContext(dep.attempts), dep.validations, dep.skipReason] : [id, null])
+  const scope = activeSnapshot(state)
+  if (!scope) return build()
+  const cached = scope.dependencies.get(id)
+  if (cached && cached.dep === dep) return cached.fragment
+  const fragment = build()
+  scope.dependencies.set(id, { dep, fragment })
+  return fragment
+}
+
 // Compartilhado pelo engine e pelo dashboard somente leitura: a prontidão deve usar exatamente a mesma evidência.
+// O hash cobre os mesmos bytes de JSON.stringify([...cabeçalho, [...dependências]]), montados por partes para que
+// cada dependência seja serializada uma só vez por escopo de leitura.
 export function planningContext(state, task, {
   scopeOnly = false, attempt = task.attempts.length + (task.planningReturn ? 0 : 1),
 } = {}) {
-  const dependencies = new Set()
-  const visit = id => {
-    if (dependencies.has(id)) return
-    dependencies.add(id)
-    for (const dep of state.tasks[id]?.deps ?? []) visit(dep)
-  }
-  task.deps.forEach(visit)
-  const contract = t => [planTaskFromState(t), t.contractRevision ?? 0, t.planningRevision ?? 0]
-  const { validation, validationMode, inspectionReason, ...scope } = planTaskFromState(task)
-  return createHash('sha256').update(JSON.stringify([
-    state.plan.name, state.plan.description, state.plan.requireReview, state.plan.planningRevision ?? 0,
-    scopeOnly ? [scope, task.scopeRevision ?? 0] : contract(task), attempt,
-    [...dependencies].sort().map(id => {
-      const dep = state.tasks[id]
-      return dep ? [id, contract(dep), dep.state, attemptsForContext(dep.attempts), dep.validations, dep.skipReason] : [id, null]
-    }),
-  ])).digest('hex')
+  return memoByTask(state, 'contexts', task, JSON.stringify([scopeOnly, attempt]), () => {
+    const dependencies = new Set()
+    const visit = id => {
+      if (dependencies.has(id)) return
+      dependencies.add(id)
+      for (const dep of state.tasks[id]?.deps ?? []) visit(dep)
+    }
+    task.deps.forEach(visit)
+    const { validation, validationMode, inspectionReason, ...scope } = planTaskFromState(task)
+    const header = JSON.stringify([
+      state.plan.name, state.plan.description, state.plan.requireReview, state.plan.planningRevision ?? 0,
+      scopeOnly ? [scope, task.scopeRevision ?? 0] : contextContract(task), attempt,
+    ])
+    const hash = createHash('sha256').update(header.slice(0, -1)).update(',[')
+    for (const [index, id] of [...dependencies].sort().entries())
+      hash.update((index ? ',' : '') + dependencyContextFragment(state, id))
+    return hash.update(']]').digest('hex')
+  })
 }
 
 // Indica se esta tarefa pertence ao fluxo de planejamento atual. Durante uma

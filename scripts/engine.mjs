@@ -87,7 +87,7 @@ import { runValidation, assertValidation, assertValidationEnvironment, validatio
   assertUnavailableResources,
   planTaskFromState, planningContext, hasCurrentTaskPlan, hasCurrentTaskScope, currentPlanningScope, usesCurrentPlanning,
   phasePlanningContext, phaseRequiredInputs, assertPhaseTaskPlan, executionInputReceipt, currentPlanningSkip,
-  taskPlanDigest, phaseValidationRefreshBinding, unresolvedValidationCommand } from './validation.mjs'
+  taskPlanDigest, phaseValidationRefreshBinding, unresolvedValidationCommand, withPlanningSnapshot } from './validation.mjs'
 
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -3006,7 +3006,13 @@ function assertCurrentExecutionInputs(state, task) {
 }
 
 /** Visão derivada: estado efetivo por tarefa (ready é calculado, nunca armazenado). */
+// A derivação só lê o estado, então os hashes de contexto calculados para uma tarefa valem para as demais nesta mesma
+// chamada; a próxima derivação começa um escopo novo e enxerga qualquer alteração feita depois.
 export function derive(state) {
+  return withPlanningSnapshot(state, () => deriveSnapshot(state))
+}
+
+function deriveSnapshot(state) {
   const out = {}
   const migrationPending = !['phase', 'task'].includes(state.plan?.planningMode)
   for (const [id, t] of Object.entries(state.tasks)) {
