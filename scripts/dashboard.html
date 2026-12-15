@@ -546,11 +546,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #hub:has(#revNode.live) .s-flow[data-compact-role="rev"] { opacity: 1; }
   #hub.compact .hub-shade { height: 134px !important; }
   /* Recolher os agentes libera o topo para as fases; a seta fica centralizada na linha de base, logo abaixo dos papéis. */
-  #hubToggle { position: absolute; z-index: 1; left: var(--hub-center, 50%); top: calc(var(--hub-base) - 16px); margin-left: -16px; pointer-events: auto; }
+  #hubToggle { position: absolute; z-index: 1; left: var(--hub-center, 50%); top: calc(var(--hub-base) - 36px); margin-left: -16px; pointer-events: auto; }
   #hubToggle .control-chevron { transform: rotate(180deg); }
   #hub.collapsed #hubToggle .control-chevron { transform: none; }
   #hub.compact #hubToggle { left: calc(8px + (var(--hub-width) - 40px) / 2 + 4px); }
-  #hub.compact:not(.collapsed) #hubToggle { top: calc(var(--hub-top) + 136px); }
+  #hub.compact:not(.collapsed) #hubToggle { top: calc(var(--hub-top) + 138px); }
   /* Os agentes somem deslizando para cima enquanto as fases sobem, no mesmo ritmo das setas. */
   #hub :is(.role, svg#hubPaths, .compact-hub-connections) { transition: opacity .32s var(--ease-smooth), translate .5s var(--ease-smooth), visibility 0s linear 0s; }
   #hub.collapsed :is(.role, svg#hubPaths, .compact-hub-connections) { opacity: 0; translate: 0 -14px; visibility: hidden; pointer-events: none;
@@ -2493,8 +2493,9 @@ const DENSITY_METRICS = {
 // Hierarquia Gravidade: orquestrador no topo, três papéis suspensos e uma linha de base
 // que sustenta as fases. A largura dos papéis corresponde à menor largura do board.
 const ORCH_W = 260, ORCH_H = 64, ROLE_W = 220, ROLE_H = 60, ROLE_GAP = 80
-const ROLES_Y = PAD + ORCH_H + 26, EXPANDED_BASE_Y = ROLES_Y + ROLE_H + 14
-const COLLAPSED_BASE_Y = PAD + 4  // Agentes recolhidos: as fases começam logo abaixo da seta.
+// A seta dos agentes fica a 12px dos cards e a 12px do título das fases (que começa 8px abaixo da base).
+const ROLES_Y = PAD + ORCH_H + 26, EXPANDED_BASE_Y = ROLES_Y + ROLE_H + 48
+const COLLAPSED_BASE_Y = PAD + 24  // Agentes recolhidos: as fases começam 12px abaixo da seta.
 let BASE_Y = EXPANDED_BASE_Y
 const HUB_TOP = PAD - 10          // Início da sombra do cabeçalho fixo: 10px acima do orquestrador.
 let CANVAS_W = 0, CANVAS_H = 0
@@ -4942,7 +4943,7 @@ function render(s, events = []) {
   hub.style.width = `${w}px`
   const shade = hub.querySelector?.('.hub-shade')
   // Recolhida, a sombra também cobre a seta, que desce 14px abaixo da linha de base.
-  if (shade) { shade.style.top = `${HUB_TOP}px`; shade.style.height = `${BASE_Y + (HUB_COLLAPSED ? 18 : 4) - HUB_TOP}px` }
+  if (shade) { shade.style.top = `${HUB_TOP}px`; shade.style.height = `${BASE_Y + 4 - HUB_TOP}px` }
   hub.style.setProperty?.('--hub-center', `${Math.round(cx)}px`)
   const structHtml = [
     `<path class="s-base" d="M ${spineX} ${BASE_Y} H ${w - spineX}"/>`,
