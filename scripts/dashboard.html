@@ -549,7 +549,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #hubToggle { position: absolute; z-index: 1; left: var(--hub-center, 50%); top: calc(var(--hub-base) - 36px); margin-left: -16px; pointer-events: auto; }
   #hubToggle .control-chevron { transform: rotate(180deg); }
   #hub.collapsed #hubToggle .control-chevron { transform: none; }
-  #hub.compact #hubToggle { left: calc(8px + (var(--hub-width) - 40px) / 2 + 4px); }
+  #hub.compact #hubToggle { left: calc(8px + (var(--hub-width) - 40px) / 2); }
   #hub.compact:not(.collapsed) #hubToggle { top: calc(var(--hub-top) + 138px); }
   /* Os agentes somem deslizando para cima enquanto as fases sobem, no mesmo ritmo das setas. */
   #hub :is(.role, svg#hubPaths, .compact-hub-connections) { transition: opacity .32s var(--ease-smooth), translate .5s var(--ease-smooth), visibility 0s linear 0s; }
@@ -896,7 +896,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
           padding: 22px 20px; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
   /* Setas que recolhem a lateral e os agentes: alvo de 28px, seta de 14px centralizada em pixel inteiro, hover e foco visíveis. */
   /* As duas setas são o mesmo botão: 32px quadrado, borda fina, cantos de 10px; só a direção da seta muda. */
-  :is(#sidebarToggle, #hubToggle) { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; margin: 0;
+  :is(#sidebarToggle, #hubToggle) { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0;
     color: var(--dim); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
     box-shadow: 0 2px 8px rgb(0 0 0 / .25);
     transition: color .25s var(--ease-smooth), background-color .25s var(--ease-smooth), border-color .25s var(--ease-smooth),
@@ -907,7 +907,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   :is(#sidebarToggle, #hubToggle):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   :is(#sidebarToggle, #hubToggle) .control-chevron { display: block; width: 14px; height: 14px; flex: none; transition: transform .5s var(--ease-smooth), scale .15s var(--ease-smooth); }
   /* A aba fica na margem superior do grafo, acima do orquestrador e dos especialistas, sem cobrir cards. */
-  #sidebarToggle { position: absolute; z-index: 12; right: 368px; top: 6px; }
+  #sidebarToggle { position: absolute; z-index: 12; right: 368px; top: 6px; margin: 0; }
   #sidebarToggle .control-chevron { transform: rotate(-90deg); }
   #sidebarToggle[aria-expanded="false"] .control-chevron { transform: rotate(90deg); }
   main.sidebar-collapsed #sidebarToggle { right: 8px; }
