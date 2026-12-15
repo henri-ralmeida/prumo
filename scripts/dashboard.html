@@ -2501,7 +2501,8 @@ let CURRENT_RUN = SELECTED_RUN
 let TICK_GENERATION = 0
 let TICK_TIMER = null
 let LAST_SYNC_AT = null  // Instante da última leitura completa do estado do motor.
-let STALE_FROM = Date.now()  // Desde quando o painel conta a falta de leitura; pausas intencionais reiniciam a contagem.
+let STALE_FROM = Date.now()  // Última resposta bem-sucedida do servidor; pausas intencionais também reiniciam a contagem.
+let SERVER_FAILED = false  // A consulta mais recente terminou em erro, prazo esgotado ou resposta não-ok.
 const STALE_AFTER_MS = 10000
 let LIVE_CLOCK_TIMER = null
 let LIVE_CLOCK = null
@@ -3525,10 +3526,15 @@ function refreshLiveClock() {
   LIVE_CLOCK_TIMER = setTimeout(refreshLiveClock, LIVE_CLOCK.advancing ? 1000 - elapsed % 1000 : 1000)
 }
 
-// Avisa quando o painel não recebe o estado do motor há mais que STALE_AFTER_MS, para que um selo antigo não passe por atual.
+// Qualquer resposta ok mostra que o servidor está vivo, mesmo quando a leitura completa ainda não terminou.
+function markServerAlive() { STALE_FROM = Date.now(); SERVER_FAILED = false }
+function markServerFailed() { SERVER_FAILED = true }
+
+// Avisa só quando o servidor falhou e não responde bem há mais que STALE_AFTER_MS, para que um selo antigo não passe por atual.
+// Leituras lentas, mas bem-sucedidas, de um estado grande não são falha do servidor e não acendem o aviso.
 function syncStaleNotice() {
   const notice = $('#staleNotice')
-  const stale = Date.now() - STALE_FROM > STALE_AFTER_MS
+  const stale = SERVER_FAILED && Date.now() - STALE_FROM > STALE_AFTER_MS
   notice.hidden = !stale
   if (stale) notice.textContent = LAST_SYNC_AT == null ? tr('The dashboard has not received the engine state yet. Retrying.')
     : tr('The dashboard is out of date: last update at {0}. Retrying.', fmtTime(new Date(LAST_SYNC_AT).toISOString()))
@@ -3547,6 +3553,8 @@ async function tick(generation = TICK_GENERATION) {
     if (document.hidden || $('#splitBoard').open) { STALE_FROM = Date.now(); return }
     // Servidor que aceita a conexão e não responde não pode segurar a consulta periódica nem esconder o aviso.
     const rRes = await fetch('/api/runs', { signal: AbortSignal.timeout(STALE_AFTER_MS) })
+    if (rRes.ok) markServerAlive()
+    else markServerFailed()
     if (generation !== TICK_GENERATION) return
     const runs = rRes.ok ? await rRes.json() : {}
     if (generation !== TICK_GENERATION) return
@@ -3558,6 +3566,9 @@ async function tick(generation = TICK_GENERATION) {
     const root = SELECTED_ROOT ?? CURRENT_ROOT
     const requestedRun = SELECTED_RUN ?? (SELECTED_ROOT ? null : CURRENT_RUN)
     const sRes = await fetch(apiUrl('/api/state', root, requestedRun), { signal: AbortSignal.timeout(STALE_AFTER_MS) })
+    // Execução inexistente é uma resposta válida do servidor: o aviso próprio dela substitui o de painel desatualizado.
+    if (sRes.ok || sRes.status === 404) markServerAlive()
+    else markServerFailed()
     if (generation !== TICK_GENERATION) return
     if (!sRes.ok) {
       // Execução inexistente: avisa e libera o carregamento; outras falhas conservam a última exibição.
@@ -3577,7 +3588,7 @@ async function tick(generation = TICK_GENERATION) {
     await syncEventHistory(generation, key)
     if (generation !== TICK_GENERATION) return
     EVENTS = FULL_EVENTS
-    LAST_SYNC_AT = STALE_FROM = Date.now()
+    LAST_SYNC_AT = Date.now()
     const signature = `${key}\0${JSON.stringify(state)}\0${EVENT_HISTORY_REVISION}\0${EVENT_OFFSET}\0${EVENTS_COMPLETE}`
     const live = Object.values(state.tasks).some(task => ['discussing', 'planning', 'running', 'reviewing'].includes(eff(task.id))) ||
       Object.values(state.phaseWorkflows ?? {}).some(phase => ['discussing', 'planning'].includes(phase.state))
@@ -3589,7 +3600,7 @@ async function tick(generation = TICK_GENERATION) {
       if (POP) { fillPop(POP.id); positionPop() }
       if (RESULTS_OPEN) loadResults(true)
     }
-  } catch { /* Servidor indisponível: conserva a última exibição. */ }
+  } catch { markServerFailed() /* Servidor indisponível: conserva a última exibição. */ }
   finally {
     if (generation === TICK_GENERATION) syncStaleNotice()
     // Cada painel da tela dividida consulta a cada 3 s, para que vários painéis juntos não sobrecarreguem o servidor local.
@@ -3620,8 +3631,9 @@ async function syncEventHistory(generation = TICK_GENERATION, key = EVENT_HISTOR
       const scope = key?.split('\0')
       const url = apiUrl(`/api/events?after=${after}&limit=5000${revision}`, ...(scope?.length === 2 ? scope : []))
       let response
-      try { response = await fetch(url, { signal: AbortSignal.timeout(STALE_AFTER_MS) }) } catch { return false }
-      if (!response.ok) return false
+      try { response = await fetch(url, { signal: AbortSignal.timeout(STALE_AFTER_MS) }) } catch { markServerFailed(); return false }
+      if (!response.ok) { markServerFailed(); return false }
+      markServerAlive()
       const result = await response.json()
       if (generation !== TICK_GENERATION || EVENT_HISTORY_KEY !== key) return false
       const serverRevision = typeof result.revision === 'string' ? result.revision : null

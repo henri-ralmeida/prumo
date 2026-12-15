@@ -7760,6 +7760,36 @@ test('painel avisa quando deixa de receber o estado do motor e volta ao normal a
   assert.equal(ui.run("eff('T1')"), 'reviewing', 'o selo segue o estado efetivo do motor, não o estado bruto')
 })
 
+test('leitura lenta mas bem-sucedida não acende o aviso de painel desatualizado', async () => {
+  // Um estado grande pode levar mais de 10 s para ser lido; o aviso só vale quando o servidor de fato falha.
+  const ui = dashboard('pt-BR')
+  const state = { run: 'rede', createdAt: instant(0), plan: { name: 'Rede', phases: [] }, tasks: {}, derived: {} }
+  let online = true, stateRun = 'rede'
+  ui.run('SELECTED_ROOT = "root"; SELECTED_RUN = "rede"; fetch = inputFetch', { inputFetch: async input => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (!online) throw new Error('Servidor indisponivel')
+    if (path === '/api/runs') return { ok: true, json: async () => ({ currentRoot: 'root', current: 'rede', runs: [] }) }
+    if (path === '/api/state') return { ok: true, json: async () => ({ ...state, run: stateRun }) }
+    return { ok: true, json: async () => ({ events: [], revision: 'rede', next: 0, total: 0, complete: true }) }
+  } })
+  await ui.run('tick()')
+  // Resposta ok que não completa a leitura (execução trocada no meio) ainda prova que o servidor está vivo.
+  stateRun = 'outra'
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 15000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, 'servidor respondendo não gera aviso, mesmo após 10 s sem leitura completa')
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 30000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true)
+  online = false
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 35000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, true, 'falha recente, a menos de 10 s da última resposta ok, ainda não alerta')
+  ui.run('Date.now = () => later', { later: Date.parse(instant(100)) + 41000 })
+  await ui.run('tick()')
+  assert.equal(ui.nodes.get('#staleNotice').hidden, false, 'falha que dura mais de 10 s desde a última resposta ok alerta')
+})
+
 test('consulta sem resposta do servidor expira, mostra o aviso e mantém a reconsulta periódica', async () => {
   const ui = dashboard('pt-BR')
   const state = { run: 'rede', createdAt: instant(0), plan: { name: 'Rede', phases: [] },
