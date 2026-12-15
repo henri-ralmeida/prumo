@@ -207,8 +207,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   header .run-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; text-align: left; line-height: 1.12; }
   header #runName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; }
   header #runLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font: 11px/1.2 var(--font-display); }
-  header .control-chevron { flex: none; width: 16px; height: 16px; color: var(--dim); transition: transform .2s var(--ease); }
-  header .control-chevron path { stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  header .control-chevron { flex: none; width: 14px; height: 14px; color: var(--dim); transition: transform .2s var(--ease); }
+  header .control-chevron path { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke; }
   header .run-menu[open] .control-chevron, header .header-menu[open] > summary .control-chevron,
   header .filter-toggle[aria-expanded="true"] .control-chevron { transform: rotate(180deg); }
   header #runOptions { position: absolute; z-index: 16; top: calc(100% + 8px); left: 0; width: min(360px, calc(100vw - 24px));
@@ -247,7 +247,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .section-toggle:hover { color: var(--text); }
   .section-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 3px; }
   .section-toggle .control-chevron, #sidebarToggle .control-chevron { width: 12px; height: 12px; flex: none; transition: transform .22s var(--ease); }
-  .section-toggle .control-chevron path, #sidebarToggle .control-chevron path { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  .section-toggle .control-chevron path, #sidebarToggle .control-chevron path { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke; }
   .section-toggle[aria-expanded="true"] .control-chevron { transform: rotate(180deg); }
   .section-content { display: grid; grid-template-rows: 1fr; opacity: 1;
     transition: grid-template-rows .24s var(--ease), opacity .18s var(--ease); }
@@ -451,9 +451,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #securityStatus { color: #6ed3b1; }
   #securityDialog button { padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer; }
   #securityDialog button:focus-visible { outline: 2px solid #6ed3b1; outline-offset: 3px; }
-  /* Every entity icon is a Lucide outline drawn at its native 24px on the 24-unit grid: at 1:1 the 2px stroke lands on whole pixels, so no card looks blurred, sharper or fainter than another on Full HD or high-density screens. */
-  .role .ric { flex: none; width: 24px; height: 24px; color: var(--faint); transition: color .3s var(--ease); shape-rendering: geometricPrecision; }
-  .role .ric :is(path, circle, line, rect, polyline) { stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke; }
+  /* Every entity icon is the same Lucide outline at 18px, close to the card text, with a 1.5px stroke that does not scale with the icon, so no card looks blurred, sharper or fainter than another on Full HD or high-density screens. At rest it uses the secondary text colour, legible on the card; the active states keep the role colour. */
+  .role .ric { flex: none; width: 18px; height: 18px; color: var(--dim); transition: color .3s var(--ease); shape-rendering: geometricPrecision; }
+  .role .ric :is(path, circle, line, rect, polyline) { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke; }
   .role .rt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .role .oh { display: flex; align-items: center; gap: 6px; font: 600 14px/1.15 var(--font-display); color: var(--text); }
   .role .oh [data-i18n] { text-transform: capitalize; }
@@ -581,22 +581,22 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .lbtn:hover { background: var(--card); border-color: color-mix(in srgb, var(--text) 26%, var(--line)); }
   .lbtn:focus-visible, .filter-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   /* Cada ação do cabeçalho e da tela dividida tem ícone desenhado por CSS: o texto dos botões é traduzido e trocado em tempo de execução, e o ícone precisa sobreviver a essas trocas sem alterar o nome acessível. */
-  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit) { display: inline-flex; align-items: center; gap: 7px; }
-  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)[hidden] { display: none; }
-  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before {
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid) { display: inline-flex; align-items: center; gap: 7px; }
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid)[hidden] { display: none; }
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid)::before {
     content: ''; flex: none; width: 16px; height: 16px; background: currentColor; mask: var(--header-icon) center / contain no-repeat; }
-  /* Os ícones usam o desenho e o traço 2 originais do Lucide, sempre numa área de 24 pixels de tela: assim cada unidade da grade cai num pixel inteiro e as linhas retas ficam com 2 pixels cheios, sem meia intensidade nas bordas. Em telas com escala de 150% ou mais, 16px já ocupam esses 24 pixels; com escala menor, o ícone passa a 24px pela regra de resolução abaixo. */
-  #openSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M12 3v18'/%3E%3C/svg%3E"); }
-  #agentLimitMenu > summary { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.128a4 4 0 0 1 0 7.744'/%3E%3C/svg%3E"); }
-  #resBtn { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v16a2 2 0 0 0 2 2h16'/%3E%3Cpath d='M18 17V9'/%3E%3Cpath d='M13 17V5'/%3E%3Cpath d='M8 17v-3'/%3E%3C/svg%3E"); }
-  #resBtn[aria-pressed="true"] { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='8' height='8' rx='2'/%3E%3Cpath d='M7 11v4a2 2 0 0 0 2 2h4'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2'/%3E%3C/svg%3E"); }
-  #guideButton { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E"); }
-  #addSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3Cpath d='M12 8v8'/%3E%3C/svg%3E"); }
-  #removeSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E"); }
-  #exitSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='m16 17 5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E"); }
-  @media (max-resolution: 1.49dppx) {
-    header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before { width: 24px; height: 24px; }
-  }
+  /* Os ícones usam o desenho original do Lucide em 16px, proporcional ao texto de 13px dos botões, em qualquer escala de tela. O traço 2,25 da grade de 24 desenhado em 16px vira 1,5px de tela, o mesmo traço dos demais ícones do painel. */
+  #openSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M12 3v18'/%3E%3C/svg%3E"); }
+  #agentLimitMenu > summary { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.128a4 4 0 0 1 0 7.744'/%3E%3C/svg%3E"); }
+  #resBtn { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v16a2 2 0 0 0 2 2h16'/%3E%3Cpath d='M18 17V9'/%3E%3Cpath d='M13 17V5'/%3E%3Cpath d='M8 17v-3'/%3E%3C/svg%3E"); }
+  #resBtn[aria-pressed="true"] { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='8' height='8' rx='2'/%3E%3Cpath d='M7 11v4a2 2 0 0 0 2 2h4'/%3E%3Crect x='13' y='13' width='8' height='8' rx='2'/%3E%3C/svg%3E"); }
+  #guideButton { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E"); }
+  #addSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3Cpath d='M12 8v8'/%3E%3C/svg%3E"); }
+  #removeSplitPane { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E"); }
+  #exitSplit { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='m16 17 5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E"); }
+  #splitSideBySide { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M12 3v18'/%3E%3C/svg%3E"); }
+  #splitStacked { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M3 12h18'/%3E%3C/svg%3E"); }
+  #splitGrid { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1'/%3E%3C/svg%3E"); }
   @media (max-width: 460px) {
     #openSplit { font-size: 0; gap: 0; padding-inline: 11px; }
     #agentUsageLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
@@ -606,16 +606,16 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .agent-limit-menu > summary::-webkit-details-marker { display: none; }
   .agent-limit-menu[open] .control-chevron { transform: rotate(180deg); }
   /* Os ícones do cabeçalho e da tela dividida respondem ao hover e ao foco do teclado com um deslocamento de 2px, que é um número inteiro de pixels de tela tanto em 100% quanto em 150% de escala (a seta desce em direção ao menu, os demais sobem), para o aviso visual não borrar o traço; com movimento reduzido, fica só a mudança de cor. */
-  header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before { transition: transform .2s var(--ease), color .2s var(--ease); }
+  header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid)::before { transition: transform .2s var(--ease), color .2s var(--ease); }
   header :is(.run-trigger, .header-menu > summary, .filter-toggle, .agent-limit-menu > summary):is(:hover, :focus-visible) .control-chevron { transform: translateY(2px); }
   header :is(.run-menu[open] .run-trigger, .header-menu[open] > summary, .filter-toggle[aria-expanded="true"], .agent-limit-menu[open] > summary):is(:hover, :focus-visible) .control-chevron { transform: rotate(180deg) translateY(2px); }
   header :is(.header-menu > summary, .filter-toggle):is(:hover, :focus-visible) .filter-eye { color: var(--text); transform: translateY(-2px); }
-  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit):not(:disabled):is(:hover, :focus-visible)::before { transform: translateY(-2px); }
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid):not(:disabled):is(:hover, :focus-visible)::before { transform: translateY(-2px); }
   @media (prefers-reduced-motion: reduce) {
-    header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit)::before { transition: none; }
+    header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid)::before { transition: none; }
     header :is(.run-trigger, .header-menu > summary, .filter-toggle, .agent-limit-menu > summary):is(:hover, :focus-visible) .control-chevron,
     header :is(.header-menu > summary, .filter-toggle):is(:hover, :focus-visible) .filter-eye,
-    :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit):not(:disabled):is(:hover, :focus-visible)::before { transform: none; }
+    :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid):not(:disabled):is(:hover, :focus-visible)::before { transform: none; }
     header :is(.run-menu[open] .run-trigger, .header-menu[open] > summary, .filter-toggle[aria-expanded="true"], .agent-limit-menu[open] > summary):is(:hover, :focus-visible) .control-chevron { transform: rotate(180deg); }
   }
   .agent-limit-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 80; width: min(290px, 85vw); display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); box-shadow: 0 12px 32px #0006; }
@@ -667,7 +667,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .filter-option[aria-pressed="true"] { border-color: var(--filter-color); box-shadow: 0 0 0 1px var(--filter-color); color: var(--text); font-weight: 600; }
   .filter-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .filter-count { color: var(--dim); font: 11px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .filter-eye { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--dim); }
+  .filter-eye { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--dim); }
+  .filter-eye :is(path, circle) { vector-effect: non-scaling-stroke; }
 
 
   /* ---- foco na cadeia: passar o cursor ou selecionar reduz o brilho dos elementos fora da dependência. */
@@ -851,7 +852,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #updateDialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   #updateDialog #updateCopy { grid-column: 3; display: grid; place-items: center; width: 36px; height: 36px; padding: 8px; }
   #updateDialog #updateCopy:hover { background: var(--card-hi); border-color: var(--dim); }
-  #updateCopy svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+  #updateCopy svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  #updateCopy svg :is(path, rect) { vector-effect: non-scaling-stroke; }
   #updateCopy:disabled { opacity: .6; cursor: wait; }
   #updateDialog #updateCopyStatus { flex: 1; min-width: 0; font-size: 11px; color: var(--dim); }
   #updateDialog form { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 16px; }
@@ -1380,7 +1382,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #onboarding.presenting .guide-entities { grid-template-columns: repeat(3, calc(220 * var(--guide-unit))); gap: calc(38 * var(--guide-unit)) calc(36 * var(--guide-unit)); margin-block: calc(40 * var(--guide-unit)); }
   #onboarding.presenting .guide-entities .role { width: calc(220 * var(--guide-unit)); height: calc(88 * var(--guide-unit)); padding: calc(10 * var(--guide-unit)) calc(14 * var(--guide-unit)); }
   #onboarding.presenting .guide-entities .role-orchestrator { width: calc(260 * var(--guide-unit)); padding-inline: calc(28 * var(--guide-unit)); }
-  #onboarding.presenting .guide-entities .ric { width: round(calc(24 * var(--guide-unit)), 1px); height: round(calc(24 * var(--guide-unit)), 1px); }
+  #onboarding.presenting .guide-entities .ric { width: round(calc(18 * var(--guide-unit)), 1px); height: round(calc(18 * var(--guide-unit)), 1px); }
   #onboarding.presenting .guide-entities .oh { font-size: calc(18 * var(--guide-unit)); }
   #onboarding.presenting .guide-entities .os { font-size: calc(12 * var(--guide-unit)); white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
   #onboarding.presenting .guide-preview { width: min(calc(1440 * var(--guide-unit)), 100%); }
@@ -1521,9 +1523,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
       <button type="button" id="addSplitPane" class="lbtn" onclick="addFreshSplitPane()" data-i18n="Add panel">Add panel</button>
       <button type="button" id="removeSplitPane" class="lbtn" onclick="removeSplitPane()" data-i18n="Remove panel">Remove panel</button>
       <span class="split-layouts" role="group" aria-label="Panel layout">
-        <button type="button" class="lbtn" onclick="splitPreset('row')" data-i18n="Side by side">Side by side</button>
-        <button type="button" class="lbtn" onclick="splitPreset('col')" data-i18n="Stacked">Stacked</button>
-        <button type="button" class="lbtn" onclick="splitPreset('grid')" data-i18n="Grid">Grid</button>
+        <button type="button" id="splitSideBySide" class="lbtn" onclick="splitPreset('row')" data-i18n="Side by side">Side by side</button>
+        <button type="button" id="splitStacked" class="lbtn" onclick="splitPreset('col')" data-i18n="Stacked">Stacked</button>
+        <button type="button" id="splitGrid" class="lbtn" onclick="splitPreset('grid')" data-i18n="Grid">Grid</button>
       </span>
       <button type="button" id="exitSplit" class="lbtn" onclick="document.querySelector('#splitBoard').close()" data-i18n="Exit split screen">Exit split screen</button>
     </div>

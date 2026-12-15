@@ -683,7 +683,7 @@ test('cada ação do cabeçalho e da tela dividida tem ícone sem perder o texto
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
   for (const selector of ['#openSplit', '#agentLimitMenu > summary', '#resBtn', '#guideButton', '#addSplitPane', '#removeSplitPane', '#exitSplit'])
     assert.ok(css.includes(`  ${selector} { --header-icon: url("data:image/svg+xml,`), selector)
-  assert.match(css, /#exitSplit\)\[hidden\] \{ display: none; \}/, 'Painéis embutidos continuam sem o botão de tela dividida')
+  assert.match(css, /#exitSplit, #splitSideBySide, #splitStacked, #splitGrid\)\[hidden\] \{ display: none; \}/, 'Painéis embutidos continuam sem o botão de tela dividida')
   assert.match(html, /<button type="button" id="exitSplit" class="lbtn"[^>]*data-i18n="Exit split screen">Exit split screen<\/button>/)
 })
 
@@ -7623,9 +7623,12 @@ test('todos os ícones das entidades usam a mesma grade e o mesmo traço', () =>
   assert.ok(icons.length >= 12, 'painel e guia desenham as seis entidades')
   assert.deepEqual([...new Set(icons)], ['0 0 24 24'])
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
-  assert.match(css, /\.role \.ric \{ flex: none; width: 24px; height: 24px;[^}]*shape-rendering: geometricPrecision; \}/, 'tamanho nativo da grade, em pixels inteiros')
-  assert.match(css, /\.role \.ric :is\(path, circle, line, rect, polyline\) \{ stroke: currentColor; stroke-width: 2;[^}]*vector-effect: non-scaling-stroke; \}/)
-  assert.doesNotMatch(css, /\.ric \{[^}]*(width: (?!24px|round\()|filter|blur|scale\()/, 'nenhuma variante encolhe, desfoca ou escala o ícone')
+  assert.match(css, /\.role \.ric \{ flex: none; width: 18px; height: 18px; color: var\(--dim\);[^}]*shape-rendering: geometricPrecision; \}/, 'perto do texto do card, em pixels inteiros e com a cor de texto secundário em repouso')
+  assert.match(css, /\.role \.ric :is\(path, circle, line, rect, polyline\) \{ stroke: currentColor; stroke-width: 1\.5; stroke-linecap: round; stroke-linejoin: round;[^}]*vector-effect: non-scaling-stroke; \}/)
+  assert.doesNotMatch(css, /\.ric \{[^}]*(width: (?!18px|round\()|filter|blur|scale\()/, 'nenhuma variante encolhe, desfoca ou escala o ícone')
+  assert.doesNotMatch(css, /\.ric \{[^}]*color: var\(--faint\)/, 'o ícone em repouso não usa a cor apagada, que parecia borrada')
+  for (const state of ['\\.role\\.live \\.ric', '\\.role-security\\[aria-pressed="true"\\] \\.ric']) assert.match(css, new RegExp(state + ' \\{ color: var\\(--role\\); \\}'), 'os estados ativos continuam com a cor do papel')
+  assert.match(css, /#onboarding\.presenting \.guide-entities \.ric \{ width: round\(calc\(18 \* var\(--guide-unit\)\), 1px\);/, 'o guia mostra o ícone na mesma proporção do card')
   assert.doesNotMatch(html, /<svg class="ric"[^>]*>(?:(?!<\/svg>)[\s\S])*(stroke-width|transform=)/, 'o traço vem só do CSS comum')
 })
 
@@ -7660,31 +7663,57 @@ test('os ícones redesenhados pelo Lucide usam o desenho atual da biblioteca e o
 })
 
 test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o hover sem ignorar o movimento reduzido', () => {
-  // Traço igual em todos os botões: o traço 2 do Lucide numa área de 24 pixels de tela vira 2 pixels cheios. Com escala de 150% ou mais, 16px já são 24 pixels; com escala menor, o ícone passa a 24px.
+  // Ícones proporcionais ao texto de 13px: 16px nos botões, 14px nas setas do cabeçalho e 12px nas setas das seções, todos com traço de 1,5px de tela em qualquer escala.
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
   const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'))
   const inline = [...header.matchAll(/<svg class="(control-chevron|filter-eye)" viewBox="([^"]+)" data-lucide="([a-z-]+)"/g)]
   assert.equal(inline.length, 6)
   assert.deepEqual([...new Set(inline.map(match => match[2]))], ['0 0 24 24'])
   assert.deepEqual([...new Set(inline.map(match => match[3]))].sort(), ['chevron-down', 'eye'])
-  assert.match(css, /header \.control-chevron \{ flex: none; width: 16px; height: 16px;/)
-  assert.match(css, /header \.control-chevron path \{ stroke: currentColor; stroke-width: 2;/)
-  assert.match(css, /\.filter-eye \{ width: 16px; height: 16px;[^}]*stroke-width: 2;/)
-  assert.match(css, /@media \(max-resolution: 1\.49dppx\) \{\n    header :is\(\.control-chevron, \.filter-eye\), :is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\)::before \{ width: 24px; height: 24px; \}\n  \}/, 'abaixo de 150% de escala o ícone ocupa 24 pixels de tela')
-  assert.match(css, /#exitSplit\)::before \{\s*content: ''; flex: none; width: 16px; height: 16px;/)
+  assert.match(css, /header \.control-chevron \{ flex: none; width: 14px; height: 14px;/)
+  assert.match(css, /header \.control-chevron path \{ stroke: currentColor; stroke-width: 1\.5; stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke; \}/)
+  assert.match(css, /\.filter-eye \{ width: 16px; height: 16px; flex: none;[^}]*stroke-width: 1\.5; stroke-linecap: round; stroke-linejoin: round;/)
+  assert.match(css, /\.filter-eye :is\(path, circle\) \{ vector-effect: non-scaling-stroke; \}/, 'vector-effect não é herdado: o traço vale nos próprios desenhos')
+  assert.match(css, /\.section-toggle \.control-chevron, #sidebarToggle \.control-chevron \{ width: 12px; height: 12px; flex: none;/)
+  assert.match(css, /\.section-toggle \.control-chevron path, #sidebarToggle \.control-chevron path \{ stroke: currentColor; stroke-width: 1\.5; stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke; \}/)
+  assert.match(css, /#updateCopy svg \{ flex: none; width: 16px; height: 16px;[^}]*stroke-width: 1\.5; stroke-linecap: round; stroke-linejoin: round; \}\n  #updateCopy svg :is\(path, rect\) \{ vector-effect: non-scaling-stroke; \}/)
+  assert.doesNotMatch(css, /max-resolution/, 'nenhuma regra de escala de tela aumenta os ícones para 24px')
+  assert.doesNotMatch(css, /(control-chevron|filter-eye)[^{}]*\{[^}]*width: 24px/, 'nenhuma regra posterior volta as setas e o olho para 24px')
+  const buttons = '#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid'
+  const list = buttons.replace(/[()]/g, '\\$&')
+  assert.match(css, new RegExp(`:is\\(${list}\\)::before \\{\\s*content: ''; flex: none; width: 16px; height: 16px;`))
   const masks = [...css.matchAll(/--header-icon: url\("data:image\/svg\+xml,([^"]+)"\)/g)].map(match => match[1])
-  assert.equal(masks.length, 8)
+  assert.equal(masks.length, 11)
   for (const mask of masks) {
-    assert.match(mask, /viewBox='0 0 24 24'/, 'sem deslocamento, cada unidade da grade cai num pixel inteiro')
-    assert.deepEqual([...mask.matchAll(/stroke-width='([^']+)'/g)].map(match => match[1]), ['2'])
+    assert.match(mask, /viewBox='0 0 24 24'/, 'o desenho original do Lucide, sem deslocamento')
+    // A máscara é desenhada em 16px: o traço 2,25 da grade de 24 vira 1,5px de tela, igual aos ícones com vector-effect.
+    assert.deepEqual([...mask.matchAll(/stroke-width='([^']+)'/g)].map(match => match[1]), ['2.25'])
+    assert.match(mask, /stroke-linecap='round' stroke-linejoin='round'/)
   }
   assert.match(css, /:is\(\.run-trigger, \.header-menu > summary, \.filter-toggle, \.agent-limit-menu > summary\):is\(:hover, :focus-visible\) \.control-chevron \{ transform: translateY\(2px\); \}/)
-  assert.match(css, /:is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\):not\(:disabled\):is\(:hover, :focus-visible\)::before \{ transform: translateY\(-2px\); \}/, 'todos os botões com ícone do cabeçalho e da tela dividida animam o hover em pixels inteiros de tela em 100% e 150%')
+  assert.match(css, new RegExp(`:is\\(${list}\\):not\\(:disabled\\):is\\(:hover, :focus-visible\\)::before \\{ transform: translateY\\(-2px\\); \\}`), 'todos os botões com ícone do cabeçalho e da tela dividida animam o hover em pixels inteiros')
   assert.match(css, /\.filter-toggle\):is\(:hover, :focus-visible\) \.filter-eye \{ color: var\(--text\); transform: translateY\(-2px\); \}/)
   assert.match(css, /header \{ grid-area: 1 \/ 1;[^}]*height: 64px; padding: 0 24px 1px; border-bottom: 1px solid/, 'a área útil de 62px centraliza os controles de 36px em pixel inteiro')
   const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n    header :is(.control-chevron'))
   assert.ok(reduced.length < css.length, 'há uma regra de movimento reduzido para o cabeçalho')
-  assert.match(reduced, /^@media \(prefers-reduced-motion: reduce\) \{\n    header :is\(\.control-chevron, \.filter-eye\), :is\(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit\)::before \{ transition: none; \}[\s\S]*?::before \{ transform: none; \}[\s\S]*?\{ transform: rotate\(180deg\); \}\n  \}/)
+  assert.match(reduced, new RegExp(`^@media \\(prefers-reduced-motion: reduce\\) \\{\\n    header :is\\(\\.control-chevron, \\.filter-eye\\), :is\\(${list}\\)::before \\{ transition: none; \\}[\\s\\S]*?::before \\{ transform: none; \\}[\\s\\S]*?\\{ transform: rotate\\(180deg\\); \\}\\n  \\}`))
+})
+
+test('os botões de arranjo da tela dividida mostram o ícone Lucide do arranjo à esquerda do texto traduzido', () => {
+  // O ícone mostra o resultado do arranjo antes da leitura do texto; desenhado por CSS, ele sobrevive à troca do texto pela tradução e fica fora do nome acessível.
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+  const group = html.slice(html.indexOf('<span class="split-layouts"'), html.indexOf('</span>', html.indexOf('<span class="split-layouts"')))
+  const expected = { splitSideBySide: ['row', 'Side by side', "%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M12 3v18'/%3E"],
+    splitStacked: ['col', 'Stacked', "%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M3 12h18'/%3E"],
+    splitGrid: ['grid', 'Grid', "%3Crect x='3' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1'/%3E"] }
+  for (const [id, [preset, label, drawing]] of Object.entries(expected)) {
+    assert.ok(group.includes(`<button type="button" id="${id}" class="lbtn" onclick="splitPreset('${preset}')" data-i18n="${label}">${label}</button>`), id)
+    const rule = css.match(new RegExp(`  #${id} \\{ --header-icon: url\\("data:image/svg\\+xml,([^"]+)"\\); \\}`))
+    assert.ok(rule, `${id} tem ícone`)
+    assert.ok(rule[1].endsWith(`stroke-linejoin='round'%3E${drawing}%3C/svg%3E`), `${id} usa o desenho do Lucide`)
+  }
+  assert.match(css, /#splitGrid\)::before \{\s*content: ''; flex: none; width: 16px; height: 16px;/, 'o ícone vem antes do texto e não entra no nome acessível')
+  assert.match(css, /:is\(#openSplit, [^)]*#splitGrid\) \{ display: inline-flex; align-items: center; gap: 7px; \}/)
 })
 
 test('o board fica em pixels inteiros mesmo centralizado numa largura ímpar', () => {
