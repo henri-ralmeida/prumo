@@ -555,7 +555,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   #hub :is(.role, svg#hubPaths, .compact-hub-connections) { transition: opacity .32s var(--ease-smooth), translate .5s var(--ease-smooth), visibility 0s linear 0s; }
   #hub.collapsed :is(.role, svg#hubPaths, .compact-hub-connections) { opacity: 0; translate: 0 -14px; visibility: hidden; pointer-events: none;
     transition: opacity .32s var(--ease-smooth), translate .5s var(--ease-smooth), visibility 0s linear .5s; }
-  #hub.compact.collapsed .hub-shade { height: 32px !important; }
+  #hub.compact.collapsed .hub-shade { height: 46px !important; }
   #hub.compact .role, #hub.compact #orchNode {
     width: calc(var(--hub-col) - 8px) !important; height: 48px !important; padding: 5px 8px; gap: 6px; border-radius: 10px;
     left: calc(12px + var(--column) * var(--hub-col)) !important;
@@ -2495,7 +2495,8 @@ const DENSITY_METRICS = {
 const ORCH_W = 260, ORCH_H = 64, ROLE_W = 220, ROLE_H = 60, ROLE_GAP = 80
 // A seta dos agentes fica a 12px dos cards e a 12px do título das fases (que começa 8px abaixo da base).
 const ROLES_Y = PAD + ORCH_H + 26, EXPANDED_BASE_Y = ROLES_Y + ROLE_H + 48
-const COLLAPSED_BASE_Y = PAD + 24  // Agentes recolhidos: as fases começam 12px abaixo da seta.
+// Agentes recolhidos: a seta fica a 6px do topo visível, como a da lateral, e as fases começam 12px abaixo dela.
+const COLLAPSED_BASE_Y = PAD + 32
 let BASE_Y = EXPANDED_BASE_Y
 const HUB_TOP = PAD - 10          // Início da sombra do cabeçalho fixo: 10px acima do orquestrador.
 let CANVAS_W = 0, CANVAS_H = 0
