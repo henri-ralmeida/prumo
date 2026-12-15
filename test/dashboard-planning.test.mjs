@@ -4556,8 +4556,9 @@ test('agentes recolhem para cima, as fases ocupam o espaço e a escolha vale par
   assert.equal(button.getAttribute('aria-expanded'), 'false')
   assert.equal(button.getAttribute('aria-label'), 'Mostrar agentes')
   assert.equal(ui.nodes.get('#hub').classList.contains('collapsed'), true)
-  assert.equal(ui.run('BASE_Y'), ui.run('PAD + 32'), 'as fases começam 12px abaixo da seta')
-  assert.equal(ui.run('BASE_Y - 36 - HUB_TOP'), 6, 'recolhida, a seta tem do topo a mesma distância da seta da lateral')
+  assert.equal(ui.run('BASE_Y'), 42, 'as fases começam 12px abaixo da seta')
+  for (const y of [0, -25, -400]) assert.equal(ui.run(`BASE_Y - 36 + hubOffset(${y}) + (${y})`), 6,
+    'recolhida, a seta fica à mesma distância do topo que a da lateral, com o board no topo ou rolado')
   assert.equal(ui.run('LAST_LANES[0].y'), firstLane - (expandedTop - ui.run('BASE_Y')), 'as fases sobem exatamente o espaço liberado')
   assert.equal(session.get('graphHubCollapsed'), 'true')
   const reload = dashboard('pt-BR', 1000, session)

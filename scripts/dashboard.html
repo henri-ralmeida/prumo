@@ -2495,8 +2495,8 @@ const DENSITY_METRICS = {
 const ORCH_W = 260, ORCH_H = 64, ROLE_W = 220, ROLE_H = 60, ROLE_GAP = 80
 // A seta dos agentes fica a 12px dos cards e a 12px do título das fases (que começa 8px abaixo da base).
 const ROLES_Y = PAD + ORCH_H + 26, EXPANDED_BASE_Y = ROLES_Y + ROLE_H + 48
-// Agentes recolhidos: a seta fica a 6px do topo visível, como a da lateral, e as fases começam 12px abaixo dela.
-const COLLAPSED_BASE_Y = PAD + 32
+// Agentes recolhidos: a seta fica sempre a 6px do topo visível, como a da lateral, e as fases começam 12px abaixo dela.
+const COLLAPSED_BASE_Y = 42
 let BASE_Y = EXPANDED_BASE_Y
 const HUB_TOP = PAD - 10          // Início da sombra do cabeçalho fixo: 10px acima do orquestrador.
 let CANVAS_W = 0, CANVAS_H = 0
@@ -3538,14 +3538,16 @@ function applyView() {
 }
 
 /** Mantém o cabeçalho visível: quando o board passa do espaçamento superior, desloca o cabeçalho pela mesma distância para alinhar a sombra ao topo da área do grafo. */
-function hubOffset(y = VIEW.y) { return Math.max(0, -y - HUB_TOP) }
+// Sem os cards, o cabeçalho começa no topo do quadro: a seta não se desloca quando o board rola.
+function hubTop() { return HUB_COLLAPSED ? 0 : HUB_TOP }
+function hubOffset(y = VIEW.y) { return Math.max(0, -y - hubTop()) }
 function freezeHub() {
   const hub = $('#hub')
   const offset = hubOffset()
   const width = $('#viewport').getBoundingClientRect().width
   const compact = width < ROLE_W * 3 + ROLE_GAP * 2 + PAD * 2
   hub.style.setProperty?.('--hub-width', `${width}px`)
-  hub.style.setProperty?.('--hub-top', `${HUB_TOP}px`)
+  hub.style.setProperty?.('--hub-top', `${hubTop()}px`)
   hub.style.transform = compact ? `translate(${-VIEW.x}px, ${offset}px)` : offset ? `translateY(${offset}px)` : ''
   hub.classList.toggle('stuck', offset > 0)
   hub.classList.toggle('compact', compact)
@@ -4944,7 +4946,7 @@ function render(s, events = []) {
   hub.style.width = `${w}px`
   const shade = hub.querySelector?.('.hub-shade')
   // Recolhida, a sombra também cobre a seta, que desce 14px abaixo da linha de base.
-  if (shade) { shade.style.top = `${HUB_TOP}px`; shade.style.height = `${BASE_Y + 4 - HUB_TOP}px` }
+  if (shade) { shade.style.top = `${hubTop()}px`; shade.style.height = `${BASE_Y + 4 - hubTop()}px` }
   hub.style.setProperty?.('--hub-center', `${Math.round(cx)}px`)
   const structHtml = [
     `<path class="s-base" d="M ${spineX} ${BASE_Y} H ${w - spineX}"/>`,
