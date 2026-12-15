@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { hydrateDiscoveries } from './discovery-history.mjs'
+import { discoveryArchivePaths, hydrateDiscoveries } from './discovery-history.mjs'
 import { eventLogPath } from './task-renumber.mjs'
 /**
  * Prumo — servidor de observabilidade. Ele renderiza state.json sem gravá-lo. Opcionalmente,
@@ -10,7 +10,7 @@ import { eventLogPath } from './task-renumber.mjs'
  * Depois, abra http://localhost:4949
  */
 import { createServer } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, existsSync, readdirSync, statSync, fstatSync, openSync, readSync, closeSync } from 'node:fs'
 import { execFile, execFileSync } from 'node:child_process'
 import { join, dirname, basename } from 'node:path'
@@ -176,6 +176,60 @@ function currentRun(root = ROOT) {
   return existsSync(p) ? safeRun(readFileSync(p, 'utf8').trim()) : null
 }
 
+/* Caches das leituras de state.json. Cada entrada guarda a assinatura completa (dev:ino:size:mtimeMs:ctimeMs) de todo
+ * arquivo que o resultado lê, tirada ANTES da leitura: uma gravação durante a leitura muda a assinatura e força nova
+ * leitura na consulta seguinte, então o painel nunca recebe um estado antigo. Os arquivos de descoberta entram na chave
+ * porque a hidratação confere o sha256 deles a cada leitura; a preferência pessoal de agentes entra porque define o
+ * limite de ocupação quando o plano não o fixa. Nada aqui grava estado. */
+const parsedStates = new Map()
+const runSummaries = new Map()
+const stateResponses = new Map()
+/* Cada consulta do catálogo percorre todas as execuções na mesma ordem: um limite menor que o catálogo descartaria
+ * sempre a próxima a ser pedida e todas seriam relidas. Resumos são pequenos, então o limite só contém memória. */
+const SUMMARY_LIMIT = 4096
+
+function fileSignature(path) {
+  try {
+    const stat = statSync(path)
+    return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`
+  } catch (error) { return `unavailable:${error.code}` }
+}
+
+function remember(cache, key, value, limit) {
+  cache.delete(key)
+  cache.set(key, value)
+  while (cache.size > limit) cache.delete(cache.keys().next().value)
+}
+
+// Guarda só o que eventLogPath lê; um state.json com null continua recusado por ele, como antes do cache.
+function rememberParsed(statePath, signature, state) {
+  remember(parsedStates, statePath, { signature, source: state === null ? null : { eventLog: state.eventLog } }, SUMMARY_LIMIT)
+}
+
+function loadState(statePath) {
+  const signature = fileSignature(statePath)
+  const state = JSON.parse(readFileSync(statePath, 'utf8'))
+  rememberParsed(statePath, signature, state)
+  const directory = dirname(statePath)
+  const archives = discoveryArchivePaths(state, directory).map(path => [path, fileSignature(path)])
+  const preferences = fileSignature(join(storageHome(), 'agent-preferences.json'))
+  return { state: hydrateDiscoveries(state, directory), inputs: { signature, archives, preferences } }
+}
+
+function inputsUnchanged(statePath, inputs) {
+  return fileSignature(statePath) === inputs.signature &&
+    inputs.archives.every(([path, signature]) => fileSignature(path) === signature) &&
+    fileSignature(join(storageHome(), 'agent-preferences.json')) === inputs.preferences
+}
+
+/* Só o campo eventLog importa para achar o histórico; o caminho continua validado a cada consulta por eventLogPath. */
+function eventLogSource(statePath) {
+  const signature = fileSignature(statePath)
+  if (parsedStates.get(statePath)?.signature !== signature)
+    rememberParsed(statePath, signature, JSON.parse(readFileSync(statePath, 'utf8')))
+  return parsedStates.get(statePath).source
+}
+
 function runProgress(state) {
   const tasks = Object.values(state.tasks ?? {})
   const done = tasks.filter(task => task.state === 'done').length
@@ -196,18 +250,16 @@ function runProgress(state) {
     complete: graphClosed(state), auditGate: securityAuditView(state)?.gate === true, activity, activityState }
 }
 
-// A lista de execuções é consultada a cada segundo e meio por aba e por painel da tela dividida. Reler e
-// recalcular o estado inteiro de todos os planos a cada consulta deixava o servidor lento a ponto de o painel
-// acusar falta de resposta; o resumo de cada plano só é refeito quando o arquivo de estado muda.
-const RUN_SUMMARIES = new Map()
 function runSummary(statePath) {
-  const stat = statSync(statePath)
-  const key = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
-  const cached = RUN_SUMMARIES.get(statePath)
-  if (cached?.key === key) return cached.summary
-  const state = hydrateDiscoveries(JSON.parse(readFileSync(statePath, 'utf8')), dirname(statePath))
-  const summary = { plan: state.plan?.name ?? '', updatedAt: state.updatedAt ?? stat.mtime.toISOString(), ...runProgress(state) }
-  RUN_SUMMARIES.set(statePath, { key, summary })
+  const cached = runSummaries.get(statePath)
+  if (cached && inputsUnchanged(statePath, cached.inputs)) return cached.summary
+  const { state, inputs } = loadState(statePath)
+  const summary = {
+    plan: state.plan?.name ?? '',
+    updatedAt: state.updatedAt ?? statSync(statePath).mtime.toISOString(),
+    ...runProgress(state),
+  }
+  remember(runSummaries, statePath, { inputs, summary }, SUMMARY_LIMIT)
   return summary
 }
 
@@ -460,6 +512,58 @@ function json(res, code, body) {
   res.end(content)
 }
 
+/* ETag forte = sha256 do corpo exato; If-None-Match idêntico recebe 304 sem corpo, e qualquer outro valor recebe o corpo
+ * completo. O corpo de /api/state inclui o token de controle deste processo, então um painel aberto antes de um
+ * reinício nunca reaproveita um token antigo. */
+function bodyTag(content) {
+  return `"${createHash('sha256').update(content).digest('hex')}"`
+}
+
+function taggedJson(req, res, content, etag = bodyTag(content)) {
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-store' })
+    return res.end()
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ETag: etag })
+  res.end(content)
+}
+
+/* O painel não lê as linhas de base de entrega e de escopo das tentativas: elas só servem às verificações do motor, que
+ * as lê do state.json, e chegam a ser a maior parte do arquivo. O estado derivado é calculado antes, com elas presentes. */
+const isRecord = value => Object.prototype.toString.call(value) === '[object Object]'
+const BASELINES = ['deliveryBaseline', 'scopeBaseline']
+
+function withoutBaselines(attempt) {
+  if (!BASELINES.some(key => Object.hasOwn(Object(attempt), key))) return attempt
+  const { deliveryBaseline, scopeBaseline, ...rest } = attempt
+  return rest
+}
+
+function dashboardState(state) {
+  if (!isRecord(state.tasks)) return state
+  return { ...state, tasks: Object.fromEntries(Object.entries(state.tasks).map(([id, task]) =>
+    [id, Array.isArray(Object(task).attempts) ? { ...task, attempts: task.attempts.map(withoutBaselines) } : task])) }
+}
+
+function stateResponse(graphDir, run) {
+  const runDir = join(graphDir, run)
+  const statePath = join(runDir, 'state.json')
+  const metrics = fileSignature(join(runDir, '.command-metrics.ndjson'))
+  const cached = stateResponses.get(statePath)
+  if (cached?.metrics === metrics && inputsUnchanged(statePath, cached.inputs)) return cached
+  const { state, inputs } = loadState(statePath)
+  const usage = occupancy(state)
+  // Tudo o que é calculado parte do estado completo e já hidratado: a origem da resposta do usuário depende das
+  // rodadas arquivadas, e o painel só a exibe.
+  const content = JSON.stringify({ ...dashboardState(state), userAnswerPending: pendingUserAnswers(state),
+    derived: derive(state), securityAuditView: securityAuditView(state), qaReviewView: qaReviewView(state),
+    agentUsage: { used: usage.busy.length, maxAgents: usage.cap },
+    agentControlToken: AGENT_CONTROL_TOKEN, commandMetrics: readCommandMetrics(runDir) })
+  const response = { inputs, metrics, content, etag: bodyTag(content) }
+  remember(stateResponses, statePath, response, 16)
+  return response
+}
+
 function productVersion() {
   for (const path of [join(HERE, '..', 'package.json'), join(HERE, '..', '.prumo-install.json')]) {
     try {
@@ -509,7 +613,7 @@ const server = createServer((req, res) => {
   try {
   const url = new URL(req.url, `http://localhost:${PORT}`)
 
-  if (url.pathname === '/api/runs') return json(res, 200, listRuns())
+  if (url.pathname === '/api/runs') return taggedJson(req, res, JSON.stringify(listRuns()))
   if (url.pathname === '/api/update') return void dashboardUpdate(VERSION).then(result => json(res, 200, result))
   if (url.pathname === '/api/changelog') return json(res, 200, releaseHistory(['0.0.0'], VERSION))
   if (url.pathname === '/api/health') return json(res, 200, {
@@ -575,11 +679,8 @@ const server = createServer((req, res) => {
     }
     const p = join(selected.graphDir, run, 'state.json')
     if (!existsSync(p)) return json(res, 404, { error: tr(`run "${run}" not found`) })
-    const state = hydrateDiscoveries(JSON.parse(readFileSync(p, 'utf8')), dirname(p))
-    const usage = occupancy(state)
-    // A origem da resposta é calculada com as rodadas arquivadas já hidratadas, para que o painel só a exiba.
-    return json(res, 200, { ...state, userAnswerPending: pendingUserAnswers(state), derived: derive(state), securityAuditView: securityAuditView(state), qaReviewView: qaReviewView(state), agentUsage: { used: usage.busy.length, maxAgents: usage.cap },
-      agentControlToken: AGENT_CONTROL_TOKEN, commandMetrics: readCommandMetrics(join(selected.graphDir, run)) })
+    const response = stateResponse(selected.graphDir, run)
+    return taggedJson(req, res, response.content, response.etag)
   }
 
   if (url.pathname === '/api/events') {
@@ -603,7 +704,7 @@ const server = createServer((req, res) => {
     }
     const directory = join(selected.graphDir, run)
     const statePath = join(directory, 'state.json')
-    const p = eventLogPath(directory, existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {})
+    const p = eventLogPath(directory, existsSync(statePath) ? eventLogSource(statePath) : {})
     if (!existsSync(p)) {
       forgetEventHistory(p)
       return json(res, 200, hasCursor
