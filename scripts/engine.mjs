@@ -119,6 +119,9 @@ const taskStateLabel = state => state === 'done' && tr('done') !== 'done' ? tr('
 // A ajuda geral também funciona fora de um workspace; consultar opções não grava métricas nem estado.
 const [, , cmd, ...rest] = process.argv
 let args
+// Declaradas antes de qualquer comando: a ajuda da revisão lê o estado ainda durante a carga do motor.
+let stateSnapshot = null
+let eventLogSnapshot = null
 if (cmd === '--help') {
   if (rest.length && (rest.length !== 2 || rest[0] !== '--lang'))
     die(tr('General help accepts only --lang <en|pt-BR>'))
@@ -268,8 +271,6 @@ function runDir(name) {
  * descoberta hidratados continuar igual: qualquer alteração no disco força nova leitura, então nunca se serve
  * conteúdo desatualizado. O objeto em cache é entregue a um único comando, que pode alterá-lo; depois disso, a
  * próxima leitura volta ao disco. */
-let stateSnapshot = null
-let eventLogSnapshot = null
 
 function fileSignature(path) {
   const stat = statSync(path, { bigint: true, throwIfNoEntry: false })
