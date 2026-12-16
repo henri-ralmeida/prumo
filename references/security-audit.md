@@ -93,7 +93,7 @@ scope and intent are already written in task cards.
    If the approved materials leave intended exposure or impact unclear and the choice could change blocking, state the missing fact and ask the orchestrator to obtain the user's decision. Do not infer internet exposure from a project name or local test URL, or silently choose a lower-impact interpretation.
 2. **Reconnaissance.** Read the code before sending traffic. Inventory routes, methods, parameters and authentication per route; data stores and how queries are built; external commands; file paths; outbound requests; configuration files, committed keys and debug switches; dependencies and the project's own audit command; jobs and CLIs that share code with the HTTP surface.
 3. **Threat modeling.** Apply STRIDE to each card. Draw the trust boundaries and the data flows that **cross cards**: where does a value produced by one task reach a sink owned by another, and what does one task assume another enforces? These emergent flaws are the audit's main value, because each task was reviewed alone. Typical shapes: task A accepts a value "as requested" and task B uses it in a shell, SQL, path or fetch; task A stores a field and task B trusts it for authorization; task A checks a limit and task B awaits between the check and the write; task A logs or returns data that task B treats as secret. Write prioritized hypotheses (impact times likelihood), each naming its cards.
-4. **Vulnerability analysis.** For each hypothesis find the exact location (`file:line`, route) and precondition, map it to the playbook tests and run the project's own dependency audit if it has one. Drop hypotheses the code clearly refutes and note them in `summary`, one line each.
+4. **Vulnerability analysis.** For each hypothesis find the exact location (`file:line`, route) and precondition, map it to the playbook tests and run the project's own dependency audit if it has one. **Compare sibling paths**: when most routes, batch operations, exports, webhooks or older versions of an action enforce a check and one does not, test that one first. **Check the failure path**: a check that errors, an empty value, a repeated request or a revoked user must be refused. When a finding is proven, look for the same root cause elsewhere in the approved scope. Drop hypotheses the code clearly refutes and note them in `summary`, one line each.
 5. **Exploitation.** One **minimal** proof of concept per finding: the smallest request sequence or script that shows the impact. Reproducible (a `node --test` file, a script or a `curl` sequence the user can rerun against a fresh start, with placeholders such as `<fixture-token>` for credentials) and deterministic where possible. For races, show the success count across bursts (for example "3 of 25 parallel checkouts used a single-use coupon, in 5 of 5 bursts"). Record the observed response, status and the canary or nonce that proves it in `evidence`.
 6. **Controlled post-exploitation.** Measure impact and chaining only: which data or functions the proof reaches, and whether one finding removes the precondition of another (a committed key that unlocks an authenticated injection). Do not pivot, keep access, escalate on the host or touch anything outside the target. A chain you claim must itself be proven under the canary rules.
 7. **Reporting.** Score each finding, write the report JSON, clean up and record it with `audit-finish`.
@@ -113,6 +113,7 @@ done (with the result) or not applicable (with the reason). The playbook holds t
 8. **SSRF** wherever the server makes an outbound request from input (not applicable when there is none).
 9. **Dependencies**: run the audit command the project already has (not applicable when it has none).
 10. **Business rules that cross cards**: price, coupon, balance, quota and concurrency (races) where one task's value is used by another.
+11. **LGPD (Brazilian data protection law)** when the delivery processes personal data under that law: run the [LGPD lens](security-audit-playbook.md#specialist-lenses) (not applicable when it processes none).
 
 ## Severity
 
@@ -217,7 +218,7 @@ or open).
 Strict schema: unknown fields are refused, and `accepted` is set only by `audit-accept`. The engine records
 `reportSchema: 2` on every attempt started by `audit-start`; an attempt recorded without it (started by an older
 version) keeps the previous format, which has no `location`, `wstg`, `cvss`, `severityRationale`,
-`severityFloor`, `chainedWith` or `revalidates`.
+`severityFloor`, `chainedWith`, `lgpd`, `coverage` or `revalidates`.
 
 ```json
 {
@@ -225,6 +226,10 @@ version) keeps the previous format, which has no `location`, `wstg`, `cvss`, `se
   "environment": "http://localhost:3000",
   "tools": ["node --test", "npm audit"],
   "revalidates": ["F1"],
+  "coverage": {
+    "checked": ["Invoice, customer and profile routes", "Admin listing", "Customer personal data flow"],
+    "notChecked": [{ "area": "Password recovery e-mail", "reason": "The local environment has no mail service" }]
+  },
   "findings": [
     {
       "id": "F2",
@@ -285,7 +290,10 @@ version) keeps the previous format, which has no `location`, `wstg`, `cvss`, `se
 
 Top-level fields: `summary` (required: scope, ASVS level, counts, re-audit outcome, hypotheses refuted, cleanup),
 `environment` (required, equals the host given to `audit-start`), `tools` (optional, nonempty strings, every tool
-you ran), `revalidates` (see [Re-audit](#re-audit)).
+you ran), `revalidates` (see [Re-audit](#re-audit)), `coverage` (`checked`: areas, routes or files you examined;
+`notChecked`: `{ area, reason }` for everything in the approved scope you could not verify). Always send `coverage`:
+the dashboard shows what was left out, so a report without findings is not read as proof that everything is safe.
+Use an empty `notChecked` only when nothing was left out. The engine still accepts reports without `coverage`.
 
 Finding fields:
 
@@ -296,6 +304,7 @@ Finding fields:
 - `taskRefs`: existing tasks; empty for a finding that belongs to no single task.
 - `location` (optional): `file:line`, route or both, at most 300 characters.
 - `wstg` (optional, recommended): unique ids like `WSTG-ATHZ-04`; the engine checks the format only.
+- `lgpd` (optional): unique LGPD articles the finding relates to, such as `["art. 46"]`.
 - `cvss`: required for `medium` and above. `version` (`"4.0"`) and `vector` (base metrics `AV AC AT PR UI VC VI VA SC SI SA` in that order, then optional metrics in the official order); optionally `score` (0.0 to 10.0, one decimal; refused when it differs from the engine's calculation), `scoreSource` (accepted, ignored) and `environmental: { vector, score? }`. The environmental vector keeps the base metrics of `vector`. The engine adds `computedScore`.
 - `severityRationale`: one to three sentences, at most 1,000 characters. Required with `cvss.environmental`, and it must cite at least one of the finding's `taskRefs` as the card evidence.
 - `severityFloor` (optional): `{ class, evidence }` with a class from the floor table and a nonempty `evidence`; it requires `cvss`.

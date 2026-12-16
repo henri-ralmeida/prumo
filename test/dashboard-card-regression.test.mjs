@@ -39,10 +39,11 @@ test('cards preservam o título completo e seleção de QA fica vinculada ao rel
   const tooltip = markup.match(/<div class="node"[^>]* title="([^"]*)"/)
   assert.ok(tooltip, markup)
   assert.ok(tooltip[1].includes('Sincronizar &quot;cartao&quot; &lt;aprovado&gt; &amp; conta'), tooltip[1])
-  assert.match(nodes.get('#hubPaths').innerHTML, /data-connection="qa" stroke="var\(--faint\)"/)
+  assert.match(nodes.get('#hubPaths').innerHTML, /class="s-frame" data-connection="qa" style="stroke:#522c46"/, 'Em repouso a linha já tem a cor do especialista')
+  assert.doesNotMatch(nodes.get('#hubPaths').innerHTML, /class="s-flow" data-role="qa"/)
   state.qaReviewView = { state: 'running', attempt: 1 }
   ui.run('render(STATE, [])')
-  assert.match(nodes.get('#hubPaths').innerHTML, /class="s-flow" data-connection="qa" stroke="var\(--qa-accent\)"/)
+  assert.match(nodes.get('#hubPaths').innerHTML, /class="s-flow" data-role="qa" style="stroke:var\(--qa-accent\)"/)
   state.qaReviewView = { state: 'ready', attempt: 1, finishedAt: '2026-12-08T12:00:00Z', summary: 'Revisão concluída',
     results: [{ outcome: 'limited', behavior: 'Aviso externo', evidence: 'Caixa simulada' }],
     findings: ['Q1', 'Q2'].map(id => ({ id, title: 'Reserva <confirmada>', severity: 'medium', observed: 'Duas', expected: 'Uma', evidence: 'Pedido sintético' })) }

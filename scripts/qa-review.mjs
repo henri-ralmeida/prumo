@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { businessContract } from './contract-drift.mjs'
-import { AuditError, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
+import { AuditError, CONFIRM_BEFORE_FIX, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { planTaskFromState } from './validation.mjs'
 
@@ -182,7 +182,7 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
     const project = projects.size === 1 ? [...projects][0] : undefined
     return {
       id: 'T' + next++, phase: phaseId, title: finding.title, deps: [], requireReview: true,
-      summary: finding.observed + ' → ' + finding.expected,
+      summary: finding.observed + ' → ' + finding.expected.replace(/[.\s]+$/, '') + '. ' + translate(CONFIRM_BEFORE_FIX),
       validationSummary: finding.expected,
       validation: [{ kind: 'functional', run: testCommand.trim(), expect: finding.expected }],
       tags: [tagFor(attempt.n, finding.id), 'qa-fix'], touches: [], writeScope: 'unknown',

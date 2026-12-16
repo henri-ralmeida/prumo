@@ -253,13 +253,18 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
       <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
       <h4 class="finding-title">${esc(finding.title)}</h4><p class="security-resolution">${esc(resolution)}</p>
       ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
-      <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
+      <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.lgpd?.length ? ` · ${esc(`LGPD ${finding.lgpd.join(', ')}`)}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}
       ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}
     </article>`
   }
+  const gaps = view.coverage?.notChecked ?? []
+  const gapList = gaps.length ? `<ul>${gaps.map(item => `<li><b>${esc(item.area)}</b>: ${esc(item.reason)}</li>`).join('')}</ul>`
+    : `<p class="security-empty">${esc(tr(view.coverage ? 'The auditor recorded nothing left to check.' : 'This report does not say what was left unchecked.'))}</p>`
+  const checkedList = view.coverage ? `<details><summary>${esc(tr('Checked areas ({0})', view.coverage.checked.length))}</summary><ul>${view.coverage.checked.map(item => `<li>${esc(item)}</li>`).join('')}</ul></details>` : ''
+  const coverage = view.coverage === undefined ? '' : `<section class="security-card-section security-coverage"><h3>${esc(tr('Not checked'))}</h3>${gapList}${checkedList}</section>`
   const findingCards = findings.map(finding => findingCard(finding, false)).join('') + previous.map(finding => findingCard(finding, true)).join('')
-  return `<section class="security-card-section"><h3>${esc(tr('Recorded findings'))}</h3>${findingCards ? `<div class="security-card-grid finding-card-grid">${findingCards}</div>` : `<p class="security-empty">${esc(tr(view.state === 'running' ? empty : 'No findings recorded.'))}</p>`}</section>
+  return `<section class="security-card-section"><h3>${esc(tr('Recorded findings'))}</h3>${findingCards ? `<div class="security-card-grid finding-card-grid">${findingCards}</div>` : `<p class="security-empty">${esc(tr(view.state === 'running' ? empty : 'No findings recorded.'))}</p>`}</section>${coverage}
     <details class="security-card-section"><summary>${esc(tr('Audit attempts'))}</summary>${attempts.length ? `<div class="security-card-grid">${attemptCards}</div>` : `<p class="security-empty">${esc(tr('Not recorded'))}</p>`}</details>`
 }
 

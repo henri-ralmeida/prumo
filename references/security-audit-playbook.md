@@ -95,6 +95,26 @@ never add an external scanner.
 - SAML: unsigned assertions accepted, signature wrapping, audience and recipient not checked, replay.
 - Proof: a forged or modified token or assertion built with fixture keys that the local target accepts. A forged identity is the `auth-bypass` floor class.
 
+**LGPD, Brazilian data protection law** (Lei 13.709/2018, [official text](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm))
+
+Activate it when the delivery processes personal data in Brazil, collected in Brazil, or of people in Brazil to whom goods or services are offered (art. 3), unless an art. 4 exclusion applies. Do not apply other countries' laws. Use fixture data only and check what the code and the approved materials show:
+
+| Check | Articles |
+| --- | --- |
+| Each personal field collected, returned or logged has a use in the delivery | 6 |
+| Sensitive data (health, biometrics, religion and similar) and data of children and adolescents are identified and have stricter access | 11, 14 |
+| When consent is the legal basis, it is specific, recorded and can be withdrawn easily | 7, 8 |
+| People are told what is collected, why and with whom it is shared, and the text matches the real data flow | 9 |
+| A person can obtain, correct and delete their data where the delivery covers it; deletion reaches files, logs, caches and integrations, except data kept for a stated reason | 16, 18, 19 |
+| Data whose purpose ended has a deletion rule | 15, 16 |
+| Decisions made only by automation can be reviewed | 20 |
+| Suppliers that receive personal data and transfers outside Brazil are listed | 33, 39 |
+| Access control, encryption, masking and logs protect personal data, and access to it can be traced in an incident | 46, 48, 49 |
+
+- Proof of exposure follows the normal severity rules with CVSS. A missing duty without a proven attack is `low` or `info`, without `cvss`. Both cite the articles in `lgpd`.
+- Legal basis, contracts, retention periods and the privacy text are company decisions. When the approved materials do not show them, list them in `coverage.notChecked` for the person responsible for data protection; do not report them as a flaw.
+- Never state that the delivery "complies with the LGPD": the audit points out technical gaps and is not a legal opinion. Confirm the current official text before citing an article.
+
 **AI and LLM features** (OWASP Top 10 for LLM Applications 2025)
 
 Run these probes yourself against the local target, with crafted inputs; no external tool or model service:

@@ -82,7 +82,7 @@ test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orqu
   ui.render(correcting)
   ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()")
   assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), true, 'O especialista fica ativo enquanto as correções não terminam')
-  assert.match(ui.nodes.get('#hubPaths').innerHTML, /class="s-security s-flow"/)
+  assert.match(ui.nodes.get('#hubPaths').innerHTML, /class="s-flow" data-role="security"/)
   assert.equal(ui.nodes.get('#securitySub').textContent, 'correções em andamento')
   assert.equal(button.textContent, 'Copiar prompt de novo')
   const existing = prompt.value
@@ -1083,10 +1083,8 @@ test('hacker ético permanece visível sem auditoria e distingue estados reais n
       ui.render(state)
       assert.equal(hacker.classList.contains('live'), audit === 'running')
       const connection = ui.nodes.get('#hubPaths').innerHTML.match(/<path[^>]*data-connection="security"[^>]*>/)?.[0]
-      assert.ok(connection)
-      assert.ok(connection.includes(`stroke-dasharray="${audit === 'running' ? '3 6' : 'none'}"`))
-      assert.equal(connection.includes(' s-flow'), audit === 'running')
-      assert.equal(connection.includes('stroke="#6ed3b1"'), audit === 'running')
+      assert.ok(connection?.includes('style="stroke:#163c30"'), 'Em repouso a linha já tem a cor do especialista')
+      assert.equal(/class="s-flow" data-role="security" style="stroke:#6ed3b1"/.test(ui.nodes.get('#hubPaths').innerHTML), audit === 'running')
       assert.equal(ui.nodes.get('#securityStatus').textContent, ui.nodes.get('#securitySub').textContent)
       ui.run('paintSecurityBoard()')
       assert.match(ui.nodes.get('#securityCards').innerHTML, /&lt;auditor&gt;/)

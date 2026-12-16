@@ -644,3 +644,27 @@ test('the example report of the methodology passes the schema 2 validation and t
   assert.deepEqual(blockingFindings({ report: { findings: example.findings } }).map(item => item.id), ['F2', 'F3'])
   assert.throws(() => validateAuditReport(example, state, { environment: 'http://localhost:3000' }), /unknown field "revalidates"/)
 })
+
+test('the report says what was left unchecked, and reports without that information stay valid', () => {
+  const state = { tasks: {} }, attempt = { n: 1, environment: 'http://localhost:3000', reportSchema: 2 }
+  const base = extra => ({ summary: 's', environment: 'localhost:3000', findings: [], ...extra })
+  const coverage = { checked: ['Rotas de cliente'], notChecked: [{ area: 'E-mail', reason: 'Sem serviço local' }] }
+  assert.deepEqual(validateAuditReport(base({ coverage }), state, attempt), [])
+  assert.deepEqual(validateAuditReport(base(), state, attempt), [])
+  assert.throws(() => validateAuditReport(base({ coverage }), state, { ...attempt, reportSchema: undefined }), /unknown field "coverage"/)
+  for (const [invalid, pattern] of [[null, /exactly checked/], [{ checked: ['a'] }, /exactly checked/], [{ ...coverage, checked: [] }, /coverage.checked/],
+    [{ ...coverage, notChecked: 'x' }, /notChecked/], [{ ...coverage, notChecked: [{ area: 'x' }] }, /notChecked/], [{ ...coverage, notChecked: [{ area: 'x', reason: ' ' }] }, /notChecked/]])
+    assert.throws(() => validateAuditReport(base({ coverage: invalid }), state, attempt), pattern)
+  const recorded = { n: 1, endedAt: null }, audit = { state: 'running', advisory: true, attempts: [recorded] }
+  recordAuditReport({ tasks: {}, securityAudit: audit }, recorded, { report: base({ coverage }), findings: [], path: 'r', digest: 'd', at: 'now' })
+  assert.deepEqual(securityAuditView({ tasks: {}, securityAudit: audit }).coverage, coverage)
+  delete recorded.report.coverage
+  assert.equal(securityAuditView({ tasks: {}, securityAudit: audit }).coverage, null)
+})
+
+test('a finding cites only existing LGPD articles', () => {
+  const attempt = { n: 1, environment: 'http://localhost:3000', reportSchema: 2 }
+  const report = lgpd => ({ summary: 's', environment: 'localhost:3000', findings: [{ ...finding({ id: 'F1', severity: 'low', taskRefs: [] }), lgpd }] })
+  assert.equal(validateAuditReport(report(['art. 6', 'art. 46']), { tasks: {} }, attempt).length, 1)
+  for (const lgpd of [[], 'art. 46', ['46'], ['art. 0'], ['art. 66'], ['art. 46', 'art. 46']]) assert.throws(() => validateAuditReport(report(lgpd), { tasks: {} }, attempt), /lgpd/)
+})

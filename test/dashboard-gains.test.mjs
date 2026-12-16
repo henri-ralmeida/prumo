@@ -43,6 +43,15 @@ test('cards de segurança distinguem auditoria ativa, histórico, risco aceito e
     html = renderSecurityAuditCards({ state: 'done', attempts: [{ result: 'done', startedAt: 'inválido' }, { result: 'desconhecido' }], findings: [] }, tr, esc)
     assert.doesNotMatch(html, /is-running|Invalid Date/)
     assert.match(html, lang === 'en' ? /No findings recorded/ : /Nenhum achado registrado/)
+    // Sem essa lista, um relatório sem achados seria lido como prova de que tudo está seguro.
+    html = renderSecurityAuditCards({ state: 'done', attempts: [{ result: 'done' }], findings: [{ id: 'F1', title: 'A', lgpd: ['art. 46'] }], coverage: { checked: ['Rotas'], notChecked: [{ area: '<b>E-mail</b>', reason: 'Sem serviço' }] } }, tr, esc)
+    assert.match(html, /LGPD art\. 46/)
+    assert.match(html, /&lt;b&gt;E-mail&lt;\/b&gt;<\/b>: Sem serviço/)
+    assert.match(html, lang === 'en' ? /Checked areas \(1\)/ : /Áreas verificadas \(1\)/)
+    html = renderSecurityAuditCards({ state: 'done', attempts: [{ result: 'done' }], coverage: { checked: ['Rotas'], notChecked: [] } }, tr, esc)
+    assert.match(html, lang === 'en' ? /nothing left to check/ : /nada pendente de verificação/)
+    html = renderSecurityAuditCards({ state: 'done', attempts: [{ result: 'done' }], coverage: null }, tr, esc)
+    assert.match(html, lang === 'en' ? /does not say what was left unchecked/ : /não informa o que ficou sem verificar/)
     html = renderSecurityAuditCards(null, tr, esc)
     assert.match(html, lang === 'en' ? /No security audit has started/ : /Nenhuma auditoria de segurança foi iniciada/)
     for (const state of ['enabled', 'awaiting-decision', 'skipped', 'blocked', 'pending-recheck', 'done', 'running', 'legacy']) {

@@ -47,6 +47,8 @@ export function isLocalAuditEnvironment(value) {
 }
 
 export const REPORT_SCHEMA = 2
+/** A correction starts by confirming the problem, so a false alarm never becomes an unnecessary change in the product. */
+export const CONFIRM_BEFORE_FIX = 'Before changing code, confirm that the problem still occurs. If it does not, stop and ask the user.'
 /** Classes whose proven impact keeps the gate at high or above even when the CVSS score is lower. */
 export const SEVERITY_FLOOR_CLASSES = ['ssrf-internal', 'rce', 'auth-bypass', 'credential-exposure']
 const CVSS_REQUIRED_SEVERITIES = ['critical', 'high', 'medium']
@@ -74,6 +76,7 @@ function validateFindingV2(finding, at, ids, aliases) {
   if (!/^F\d+$/.test(finding.id)) bad('{0}.id "{1}" must look like F<number> (for example F1)', finding.id)
   if (finding.location !== undefined && (typeof finding.location !== 'string' || !finding.location.trim() || finding.location.length > 300)) bad('{0}.location must be a nonempty string of at most 300 characters')
   if (finding.wstg !== undefined && (!uniqueStrings(finding.wstg) || finding.wstg.some(id => !/^WSTG-[A-Z]{4}-\d{2}$/.test(id)))) bad('{0}.wstg must be a nonempty array of unique ids like WSTG-ATHZ-04')
+  if (finding.lgpd !== undefined && (!uniqueStrings(finding.lgpd) || finding.lgpd.some(article => !/^art\. ([1-9]|[1-5]\d|6[0-5])$/.test(article)))) bad('{0}.lgpd must be a nonempty array of unique articles like "art. 46"')
   if (finding.severityRationale !== undefined && (typeof finding.severityRationale !== 'string' || !finding.severityRationale.trim() || finding.severityRationale.length > 1000)) bad('{0}.severityRationale must be a nonempty string of at most 1000 characters')
   if (finding.chainedWith !== undefined) {
     if (!uniqueStrings(finding.chainedWith)) bad('{0}.chainedWith must be a nonempty array of unique ids of other findings of this report')
@@ -137,18 +140,26 @@ function validateRevalidates(report, state, attempt) {
   if (missing.length) bad('report.revalidates must list the blocking findings of the previous attempt that are not accepted: {0}', missing.join(', '))
 }
 
+/** Says what was and was not checked, so an empty list of findings is never read as proof that everything is safe. */
+function validateCoverage(coverage) {
+  if (!hasExactKeys(coverage, ['checked', 'notChecked'])) throw new AuditError('report.coverage must have exactly checked and notChecked')
+  if (!uniqueStrings(coverage.checked)) throw new AuditError('report.coverage.checked must be a nonempty array of unique strings')
+  if (!Array.isArray(coverage.notChecked) || coverage.notChecked.some(item => !hasExactKeys(item, ['area', 'reason']) || [item.area, item.reason].some(value => typeof value !== 'string' || !value.trim())))
+    throw new AuditError('report.coverage.notChecked must be an array of items with a nonempty area and reason')
+}
+
 /** Validates the auditor report strictly; every refusal names the finding index and field. */
 export function validateAuditReport(report, state, attempt) {
   const fail = message => { throw new Error(message) }
   const v2 = attempt.reportSchema === REPORT_SCHEMA
   if (!report || typeof report !== 'object' || Array.isArray(report)) fail('report must be a JSON object')
-  for (const key of Object.keys(report)) if (!['summary', 'environment', 'findings', 'tools', ...(v2 ? ['revalidates'] : [])].includes(key)) fail(`report has unknown field "${key}"`)
+  for (const key of Object.keys(report)) if (!['summary', 'environment', 'findings', 'tools', ...(v2 ? ['revalidates', 'coverage'] : [])].includes(key)) fail(`report has unknown field "${key}"`)
   if (typeof report.summary !== 'string' || !report.summary.trim()) fail('report.summary must be a nonempty string')
   if (isLocalAuditEnvironment(report.environment) !== attempt.environment) fail(`report.environment must match the audited environment ${attempt.environment}`)
   if (report.tools !== undefined && (!Array.isArray(report.tools) || report.tools.some(tool => typeof tool !== 'string' || !tool.trim()))) fail('report.tools must be an array of nonempty strings')
   if (!Array.isArray(report.findings)) fail('report.findings must be an array')
   const aliases = state.taskIdAliases ?? {}, seen = new Set()
-  const allowed = ['id', 'severity', 'title', 'cwe', 'taskRefs', 'attackPath', 'evidence', 'reproduction', 'remediation', ...(v2 ? ['location', 'wstg', 'cvss', 'severityRationale', 'severityFloor', 'chainedWith'] : [])]
+  const allowed = ['id', 'severity', 'title', 'cwe', 'taskRefs', 'attackPath', 'evidence', 'reproduction', 'remediation', ...(v2 ? ['location', 'wstg', 'cvss', 'severityRationale', 'severityFloor', 'chainedWith', 'lgpd'] : [])]
   report.findings.forEach((finding, index) => {
     const at = `finding[${index}]`
     if (!finding || typeof finding !== 'object' || Array.isArray(finding)) fail(`${at} must be an object`)
@@ -167,6 +178,7 @@ export function validateAuditReport(report, state, attempt) {
   if (v2) {
     report.findings.forEach((finding, index) => validateFindingV2(finding, `finding[${index}]`, seen, aliases))
     validateRevalidates(report, state, attempt)
+    if (report.coverage !== undefined) validateCoverage(report.coverage)
   }
   return report.findings
 }
@@ -216,6 +228,7 @@ export function securityAuditView(state) {
     ...(last?.partial ? { partial: true } : {}),
     attempts: attempts.map(item => ({ n: item.n, ...(item.partial ? { partial: true } : {}), agent: item.agent, environment: item.environment, startedAt: item.startedAt, endedAt: item.endedAt ?? null, result: item.result ?? null, digest: item.report?.digest ?? null, counts: auditCounts(item.report?.findings) })),
     correctionDecision: audit.correctionDecision ?? null,
+    ...(last?.report ? { coverage: last.report.coverage ?? null } : {}),
     counts: auditCounts(findings), blocking: blockingFindings(last).map(finding => finding.id), findings, previousBlocking,
   }
 }
@@ -330,7 +343,7 @@ export function startAudit(state, { agent, environment, contract, at, dispatchOw
 }
 /** Stores the validated report on the running attempt and derives the audit result from the blocking findings. */
 export function recordAuditReport(state, attempt, { report, findings, path, digest, at }) {
-  attempt.report = { path, digest, summary: report.summary, environment: attempt.environment, findings, ...(report.tools ? { tools: report.tools } : {}), ...(report.revalidates ? { revalidates: report.revalidates } : {}) }
+  attempt.report = { path, digest, summary: report.summary, environment: attempt.environment, findings, ...(report.tools ? { tools: report.tools } : {}), ...(report.revalidates ? { revalidates: report.revalidates } : {}), ...(report.coverage ? { coverage: report.coverage } : {}) }
   attempt.endedAt = at
   if (attempt.partial) {
     // A partial report informs the work in progress: it neither blocks nor closes the audit, and a pre-authorized audit stays scheduled.
@@ -435,14 +448,14 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
       validation: [{ kind: 'functional', run, expect: `All tests pass, including a regression test that reproduces the attack path of finding ${finding.id} (${finding.cwe}) and fails without the fix` }],
       ...(selecting ? {
         requireReview: true,
-        summary: translate('Correct the recorded issue {0} ({1}, {2}) within the approved scope.', finding.id, finding.cwe, translate(finding.severity)),
+        summary: translate('Correct the recorded issue {0} ({1}, {2}) within the approved scope.', finding.id, finding.cwe, translate(finding.severity)) + ' ' + translate(CONFIRM_BEFORE_FIX),
         validationSummary: translate('Independently review the correction and run safe regression checks against the expected behavior.'),
         validation: [{ kind: 'functional', run, expect: translate('The corrected behavior and existing functional checks pass') }],
       } : {}),
       tags: [findingTag(attempt.n, finding.id), 'security-fix'], touches, writeScope: touches.length ? 'files' : 'unknown',
       ...(project === undefined ? {} : { project }),
       // Advisory copy for the user's review; sync-plan does not persist it. The link that counts is the tag above.
-      securityFinding: { audit: attempt.n, id: finding.id, severity: finding.severity, cwe: finding.cwe, evidence: finding.evidence, reproduction: finding.reproduction, remediation: finding.remediation, ...Object.fromEntries(['cvss', 'severityRationale', 'severityFloor', 'wstg', 'location'].filter(key => finding[key] !== undefined).map(key => [key, finding[key]])) },
+      securityFinding: { audit: attempt.n, id: finding.id, severity: finding.severity, cwe: finding.cwe, evidence: finding.evidence, reproduction: finding.reproduction, remediation: finding.remediation, ...Object.fromEntries(['cvss', 'severityRationale', 'severityFloor', 'wstg', 'location', 'lgpd'].filter(key => finding[key] !== undefined).map(key => [key, finding[key]])) },
     }
     // Findings that touch the same files cannot run in parallel; the later one waits for the earlier one.
     fix.deps = fixes.filter(other => scopeConflicts(other, fix, state.plan.cwd).paths.length).map(other => other.id)

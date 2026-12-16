@@ -2664,5 +2664,14 @@
   "Independently review the correction and run safe regression checks against the expected behavior.": "Revisar a correção de forma independente e fazer verificações de regressão seguras contra o comportamento esperado.",
   "The corrected behavior and existing functional checks pass": "O comportamento corrigido e as verificações funcionais existentes passam",
   "Security corrections": "Correções de segurança",
-  "Security fixes (audit #{0})": "Correções de segurança (auditoria {0})"
+  "Security fixes (audit #{0})": "Correções de segurança (auditoria {0})",
+  "Before changing code, confirm that the problem still occurs. If it does not, stop and ask the user.": "Antes de alterar o código, confirme que o problema ainda acontece. Se não acontecer, pare e pergunte ao usuário.",
+  "Not checked": "O que não foi verificado",
+  "The auditor recorded nothing left to check.": "O auditor não registrou nada pendente de verificação.",
+  "This report does not say what was left unchecked.": "Este relatório não informa o que ficou sem verificar.",
+  "Checked areas ({0})": "Áreas verificadas ({0})",
+  "report.coverage must have exactly checked and notChecked": "report.coverage deve ter exatamente checked e notChecked",
+  "report.coverage.checked must be a nonempty array of unique strings": "report.coverage.checked deve ser uma lista não vazia de textos únicos",
+  "report.coverage.notChecked must be an array of items with a nonempty area and reason": "report.coverage.notChecked deve ser uma lista de itens com area e reason preenchidos",
+  "{0}.lgpd must be a nonempty array of unique articles like \"art. 46\"": "{0}.lgpd deve ser uma lista não vazia de artigos únicos, como \"art. 46\""
 }
