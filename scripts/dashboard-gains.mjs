@@ -218,7 +218,7 @@ export function renderManualCoordination(gain, tr, fmtMs, esc) {
 /** Renders the run-level security audit card; empty when the run has no audit block and tolerant of a partial view. */
 /** What the isolated test showed about a finding: the proof behind a correction, why it is a false alarm or what was missing. */
 export function renderFindingProof(finding, tr, esc) {
-  const proof = finding.investigation
+  const proof = finding.proof
   const kinds = {
     proven: ['Proven', [['What happened', 'observed'], ['Cause', 'cause'], ['Who is affected', 'affected'], ['Nearby case that worked', 'control'], ['Test the correction must pass', 'regression']]],
     'false-alarm': ['False alarm', [['Why it is not a problem', 'reason'], ['What was tested', 'tried']]],
@@ -244,7 +244,7 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
   const states = { done: 'Audit completed', blocked: 'Findings require a decision', failed: 'Failed', cancelled: 'Cancelled by user', partial: 'Partial security report' }
   const attemptCards = attempts.map((attempt, index) => {
     const running = view.state === 'running' && index === attempts.length - 1 && !attempt.endedAt
-    const label = running ? 'Auditing locally' : states[attempt.result] ?? 'Unknown'
+    const label = running ? 'investigating the delivery' : states[attempt.result] ?? 'Unknown'
     return `<article class="security-card security-attempt${running ? ' is-running' : ''}" data-audit-attempt="${esc(attempt.n ?? index + 1)}">
       <div class="security-card-heading"><span>${esc(tr('Audit attempt {0}', attempt.n ?? index + 1))}</span><span class="security-state">${esc(tr(label))}</span></div>
       <h4>${esc(attempt.agent ?? tr('Not assigned'))}</h4>
@@ -265,8 +265,8 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
       .filter(([, value]) => typeof value === 'number').map(([label, value]) => `${label} ${value}`).join(' · ')
     return `<article class="security-card security-finding finding-card" data-audit-finding="${esc(finding.id)}">
       <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
-      <h4 class="finding-title">${esc(finding.title)}</h4>${finding.investigation && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`}
-      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Investigate {0}', finding.id))}</label>` : ''}
+      <h4 class="finding-title">${esc(finding.title)}</h4>${finding.proof && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`}
+      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.lgpd?.length ? ` · ${esc(`LGPD ${finding.lgpd.join(', ')}`)}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
       ${renderFindingProof(finding, tr, esc)}
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}

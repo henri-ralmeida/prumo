@@ -4,11 +4,11 @@ Historical tag and commit corrections are documented in [Release history recover
 
 ## 3.0.0 — 2026-12-16
 
-### Novo — Achados comprovados antes da correção
+### Novo — Specs que investigam e comprovam na mesma rodada
 
-- O Spec QA e o Spec Segurança agora comprovam cada achado selecionado em uma cópia isolada do código antes de qualquer coisa virar tarefa. Alarme falso não gera trabalho, e o relatório mostra o que protege o produto.
-- Cada correção parte de um problema comprovado: leva a causa, os passos que o reproduzem e o teste que precisa passar, e o executor e o revisor recebem a mesma prova.
-- Investigue achados do Spec QA e do Spec Segurança ao mesmo tempo. Cada um usa agente, pasta e dados próprios, e as correções de um não desatualizam mais o relatório do outro.
+- O Spec QA e o Spec Segurança agora investigam enquanto verificam: cada achado chega até você já testado em uma cópia isolada do código, como comprovado, alarme falso ou inconclusivo. O seu projeto não é alterado.
+- Selecione os achados comprovados e use Criar tarefas e copiar prompt. Cada correção leva a causa, os passos que reproduzem o problema e o teste que precisa passar, e o executor e o revisor recebem a mesma prova.
+- Rode o Spec QA e o Spec Segurança ao mesmo tempo. Cada um usa agente, pasta e dados próprios, e as correções de um não desatualizam mais o relatório do outro.
 
 ### Novo — Iniciar os Specs pelo quadro
 
@@ -18,12 +18,12 @@ Historical tag and commit corrections are documented in [Release history recover
 
 - Clique em qualquer uma das seis entidades do quadro para ler o que ela faz, quando entra e o que você recebe dela. O painel tem o formato e a cor do card e leva à tarefa em andamento.
 - Leia um achado por linha, com o texto na largura toda do painel, e veja no próprio achado a prova, o alarme falso ou o que faltou.
-- Veja as ligações do Spec QA e do Spec Segurança nas próprias cores, com o fluxo pontilhado enquanto eles trabalham, comprovam achados ou aguardam correções.
+- Veja as ligações do Spec QA e do Spec Segurança nas próprias cores, com o fluxo pontilhado enquanto eles investigam ou aguardam correções.
+- O card do Orquestrador agora é um octógono, e o contorno de todos os cards tem a mesma espessura em todos os lados.
 
 ### Mudou — O que saber ao atualizar
 
-- Relatórios novos exigem prova antes de criar correções. Relatórios já registrados, suas tarefas e seus aceites continuam funcionando como antes.
-- O botão do relatório agora é Investigar e copiar. As tarefas de correção aparecem depois da prova, não mais no clique.
+- Relatórios novos exigem a prova de cada achado, e só os comprovados viram correção. Relatórios já registrados, suas tarefas e seus aceites continuam funcionando como antes.
 
 ## 2.12.1 — 2026-11-10
 

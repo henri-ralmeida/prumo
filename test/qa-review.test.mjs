@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixture } from './fixtures/approved-graph.mjs'
-import { investigate, proven } from './fixtures/investigation.mjs'
+import { isolation, proven } from './fixtures/investigation.mjs'
 
 test('Spec QA pode revisar uma demanda em andamento após o aceite do escopo parcial', t => {
   const f = fixture(t, { tasks: [{ id: 'T1' }, { id: 'T2' }] })
@@ -80,9 +80,9 @@ test('Spec QA conserva a entrega e encaminha somente a correção selecionada at
   assert.deepEqual(brief.contract, contract)
   assert.equal(read('qa-status').state, 'running')
 
-  const example = { observed: 'The queue kept the previous value', severity: 'medium', evidence: 'Observed after retry with fixture order A' }
+  const example = { observed: 'The queue kept the previous value', severity: 'medium', evidence: 'Observed after retry with fixture order A', proof: proven }
   const report = {
-    attempt: brief.attempt, delivery: contract.delivery, summary: 'Two confirmed divergences and one integration limitation.',
+    attempt: brief.attempt, delivery: contract.delivery, summary: 'Two confirmed divergences and one integration limitation.', isolation,
     results: contract.scenarios.map(item => ({
       id: item.id, outcome: ['retry', 'cancel'].includes(item.id) ? 'fail' : item.id === 'provider' ? 'limited' : 'pass',
       evidence: item.id === 'provider' ? 'External provider excluded from the test environment.' : 'Checked isolated synthetic records.',
@@ -104,8 +104,6 @@ test('Spec QA conserva a entrega e encaminha somente a correção selecionada at
   const propose = (...args) => ['qa-fix-plan', '--attempt', '1', '--test-command', 'node check.cjs', ...args]
   f.rejects(/unique findings/, ...propose('--findings', 'Q1,Q1'))
   f.rejects(/unique findings/, ...propose('--findings', 'Q1,Q99'))
-  investigate(f, 'qa', 1, [proven('Q2')])
-  assert.deepEqual(f.state().tasks, delivered)
   const fixes = read(...propose('--findings', 'Q2'))
   const sync = ['sync-plan', '--plan', fixesPath, '--propose']
   save(fixesPath, fixes)
@@ -181,7 +179,7 @@ test('as skills das entidades Spec só ensinam comandos e opções que o motor a
       assert.doesNotThrow(() => parseEngineArgs(command, rest.map(token => token.replace(/^"|"$/g, ''))), `${name}: ${span}`)
     }
   }
-  for (const command of ['qa-propose', 'qa-start', 'qa-finish', 'qa-cancel', 'qa-fix-plan', 'investigate-request', 'investigate-start', 'investigate-finish', 'investigate-cancel', 'audit-propose', 'audit-start', 'audit-fix-plan', 'audit-skip', 'audit-accept', 'sync-plan'])
+  for (const command of ['qa-propose', 'qa-start', 'qa-finish', 'qa-cancel', 'qa-fix-plan', 'audit-propose', 'audit-start', 'audit-fix-plan', 'audit-skip', 'audit-accept', 'sync-plan'])
     assert.ok(seen.includes(command), `as skills Spec descrevem ${command}`)
 })
 
@@ -202,8 +200,8 @@ test('todo prompt de correção copiado do painel começa com o marcador que a s
   const prompts = Object.keys(messages).filter(key => key.includes('In Prumo run {0}'))
   assert.equal(prompts.length, 4)
   for (const key of prompts) {
-    assert.match(key, /^Prumo · Spec (QA|Security) · (investigate findings|start review|start audit) · run \{0\}\n/)
-    assert.match(messages[key], /^Prumo · Spec (QA|Segurança) · (investigar achados|iniciar revisão|iniciar auditoria) · execução \{0\}\n/)
+    assert.match(key, /^Prumo · Spec (QA|Security) · (start review · run \{0\}|start audit · run \{0\}|corrections · run \{0\} · phase \{1\})\n/)
+    assert.match(messages[key], /^Prumo · Spec (QA|Segurança) · (iniciar revisão · execução \{0\}|iniciar auditoria · execução \{0\}|correções · execução \{0\} · fase \{1\})\n/)
   }
   const skill = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
   assert.match(skill.split('---')[1], /starts with "Prumo ·"/)

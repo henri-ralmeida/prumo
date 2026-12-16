@@ -4,7 +4,6 @@ import { hasCurrentTaskPlan, snapshotValue, usesCurrentPlanning } from './valida
 import { scopeConflicts } from './task-scope.mjs'
 import { openAuditAttempt } from './security-audit.mjs'
 import { openQaReview } from './qa-review.mjs'
-import { SPECIALIST_ROLES, runningInvestigation } from './specialist-findings.mjs'
 import { currentStageSkip } from './stage-skips.mjs'
 import { questionAnswerOrigin, USER_VERIFIED_ANSWERS } from './planning-context.mjs'
 
@@ -187,10 +186,6 @@ export function occupancy(state) {
   const auditors = audit ? [{ id: '@security-audit', state: 'auditing', agent: audit.agent }] : []
   const qa = openQaReview(state)
   const qaReviewers = qa ? [{ id: '@qa-review', state: 'qa-reviewing', agent: qa.agent }] : []
-  const investigators = SPECIALIST_ROLES.flatMap(role => {
-    const open = runningInvestigation(state, role)
-    return open ? [{ id: '@' + role + '-investigation', state: 'investigating', agent: open.agent }] : []
-  })
   const cap = state.plan.maxAgents ?? personalAgentLimit()
   return {
     executors,
@@ -199,7 +194,7 @@ export function occupancy(state) {
     phasePlanners,
     discussers: [...discussers, ...phaseDiscussers],
     auditors,
-    busy: [...executors, ...reviewers, ...planners, ...discussers, ...phaseAgents, ...auditors, ...qaReviewers, ...investigators],
+    busy: [...executors, ...reviewers, ...planners, ...discussers, ...phaseAgents, ...auditors, ...qaReviewers],
     maxExec: cap,
     cap,
   }

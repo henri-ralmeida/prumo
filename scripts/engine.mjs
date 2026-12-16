@@ -68,10 +68,6 @@
  *   node $ENGINE audit-enable --confirmed-by-user | audit-skip --reason <text> --confirmed-by-user
  *   node $ENGINE audit-start --agent <auditor> --environment <local URL> --confirmed-by-user
  *   node $ENGINE audit-finish --report <report.json> | audit-accept <finding> --reason <text> --confirmed-by-user | audit-status | audit-cvss <vector>
- *   node $ENGINE investigate-request --role qa|security --attempt <n> --findings <ids> --confirmed-by-user   (records the findings to prove; creates no task)
- *   node $ENGINE investigate-start --role qa|security --agent <name>   (then brief --role qa|security)
- *   node $ENGINE investigate-finish --role qa|security --report <report.json>
- *   node $ENGINE investigate-cancel --role qa|security --reason <text> --confirmed-by-user
  *   node $ENGINE audit-fix-plan [--out <file.json>] [--test-command <command>]   (proposes a fix phase for blocking findings; apply it with sync-plan --propose)
  *   node $ENGINE runs
  */
@@ -113,8 +109,7 @@ import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidence
 import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reportedUsageTotals, pauseRun, resumeRun, shellCommand, taskBrief, agentRoles, repeatedPlanQuestions, recordedPlanIdentity } from './run-metadata.mjs'
 import { scoreCvss4 } from './cvss4.mjs'
 import { refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
-import { cancelInvestigation, finishInvestigation, investigationBrief, requestInvestigation, startInvestigation } from './investigation.mjs'
-import { provenFinding } from './specialist-findings.mjs'
+import { proofCounts, provenFinding } from './specialist-findings.mjs'
 import { cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief, qaReviewView, QA_FINDING_TAG, startQaReview, verifyQaCorrectionPlan } from './qa-review.mjs'
 import { newCommandRecord, recordCommand } from './command-metrics.mjs'
 import { questionAnswerOrigin, USER_VERIFIED_ANSWERS, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
@@ -3664,9 +3659,6 @@ const commands = {
   brief() {
     const state = loadState(runName())
     const brief = tokens => shellCommand([process.execPath, fileURLToPath(import.meta.url), ...tokens, '--run', state.run])
-    // Once the report is finished, the same specialist role answers for proving its findings.
-    const investigation = ['qa', 'security'].includes(args.role) ? investigationBrief(state, args.role, brief) : null
-    if (investigation) return console.log(JSON.stringify(investigation, null, 2))
     if (args.role === 'security') return console.log(JSON.stringify(securityBrief(state, brief), null, 2))
     if (args.role === 'qa') return console.log(JSON.stringify(auditAction(() => qaReviewBrief(state)), null, 2))
     const task = getTask(state, args._[0])
@@ -5832,7 +5824,7 @@ const commands = {
     try { findings = validateAuditReport(report, state, attempt) } catch (error) { die(tr('invalid audit report: {0}', refusalText(error, tr))) }
     const counts = recordAuditReport(state, attempt, { report, findings, path: resolve(args.report), digest: createHash('sha256').update(bytes).digest('hex'), at: new Date().toISOString() })
     saveState(name, state)
-    emit(name, 'security_audit_finish', null, { attempt: attempt.n, result: attempt.result, counts, digest: attempt.report.digest })
+    emit(name, 'security_audit_finish', null, { attempt: attempt.n, result: attempt.result, counts, digest: attempt.report.digest, ...proofCounts(attempt) })
     log('[prumo] ' + tr('security audit {0} finished: {1}; findings {2}', attempt.n, attempt.result, JSON.stringify(counts)))
     printSecurityAuditNotice(state)
   },
@@ -5890,7 +5882,7 @@ const commands = {
     const report = readQaArtifact(args.report, 'qa-finish requires --report <report.json>')
     const attempt = auditAction(() => finishQaReview(state, report, new Date().toISOString()))
     saveState(name, state)
-    emit(name, 'qa_review_finish', null, { attempt: attempt.n, findings: attempt.report.findings.length })
+    emit(name, 'qa_review_finish', null, { attempt: attempt.n, findings: attempt.report.findings.length, ...proofCounts(attempt) })
     log('[prumo] ' + tr('Spec QA report is ready. Review the findings before choosing corrections.'))
   },
 
@@ -5911,45 +5903,6 @@ const commands = {
     outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'], translate: tr })), args.out)
   },
 
-  'investigate-request'() {
-    const name = runName(), state = loadState(name)
-    if (args['confirmed-by-user'] !== true) die(tr('investigate-request requires --confirmed-by-user'))
-    const { attempt, investigation } = auditAction(() => requestInvestigation(state, { role: args.role, attempt: args.attempt, findings: args.findings, at: new Date().toISOString() }))
-    saveState(name, state)
-    emit(name, 'investigation_request', null, { role: args.role, attempt: attempt.n, round: investigation.n, findings: investigation.selected })
-    log('[prumo] ' + tr('Findings selected for investigation: {0}. No task was created. Start it with investigate-start --role {1} --agent <name>.', investigation.selected.join(', '), args.role))
-  },
-
-  'investigate-start'() {
-    const name = runName(), state = loadState(name), occ = occupancy(state)
-    const { attempt, investigation } = auditAction(() => startInvestigation(state, { role: args.role, agent: args.agent, at: new Date().toISOString(), dispatchOwners,
-      used: occ.busy.length, cap: occ.cap }))
-    saveState(name, state)
-    emit(name, 'investigation_start', null, { role: args.role, attempt: attempt.n, round: investigation.n, agent: investigation.agent })
-    log('[prumo] ' + tr('Investigation started in {0}. Dispatch the independent agent with brief --role {1}.', JSON.stringify(investigation.directory), args.role))
-  },
-
-  'investigate-finish'() {
-    const name = runName(), state = loadState(name)
-    const report = readQaArtifact(args.report, 'investigate-finish requires --report <report.json>')
-    const { attempt, investigation } = auditAction(() => finishInvestigation(state, { role: args.role, report, at: new Date().toISOString() }))
-    saveState(name, state)
-    const ids = verdict => investigation.results.filter(item => item.verdict === verdict).map(item => item.id)
-    const proven = ids('proven'), inconclusive = ids('inconclusive')
-    emit(name, 'investigation_finish', null, { role: args.role, attempt: attempt.n, round: investigation.n, proven, falseAlarms: ids('false-alarm'), inconclusive })
-    log('[prumo] ' + tr('Investigation recorded. Proven: {0}; false alarms: {1}; inconclusive: {2}.', proven.join(', ') || '—', ids('false-alarm').join(', ') || '—', inconclusive.join(', ') || '—'))
-    if (inconclusive.length) log('[prumo] ' + tr('Ask the user about the inconclusive findings before creating corrections: investigate them again with what was missing, or leave them in the report.'))
-    if (proven.length) log('[prumo] ' + tr('Create the corrections of the proven findings with {0} --attempt {1} --out <file.json> and then sync-plan --plan <file.json> --propose {2} {1} --confirmed-by-user.',
-      args.role === 'qa' ? 'qa-fix-plan' : 'audit-fix-plan', attempt.n, args.role === 'qa' ? '--complete-qa' : '--complete-audit'))
-  },
-
-  'investigate-cancel'() {
-    const name = runName(), state = loadState(name)
-    if (args['confirmed-by-user'] !== true) die(tr('investigate-cancel requires --confirmed-by-user'))
-    const { attempt, investigation } = auditAction(() => cancelInvestigation(state, { role: args.role, reason: args.reason, at: new Date().toISOString() }))
-    saveState(name, state)
-    emit(name, 'investigation_cancel', null, { role: args.role, attempt: attempt.n, round: investigation.n, reason: investigation.cancellation.reason })
-  },
 }
 
 if (!cmd || !Object.hasOwn(commands, cmd)) {
@@ -6048,7 +6001,7 @@ function runCommand() {
   }
   if (BLOCKED_ACTIONS.has(cmd) && args.scope !== 'phase') assertExternalBlockAction(peekState(runName()), args._[0])
   const paused = !['init', 'runs'].includes(cmd) && runPaused(peekState(runName()))
-  if (paused && /^(?:begin-|plan-|finish-|skip-|redo-|discard-plan$|defer$|start$|review$|retry$|unblock$|activity-start$|audit-start$|qa-start$|investigate-start$|validate$|done$|progress$|review-progress$)/.test(cmd)) die('Run is paused; resume-run explicitly. External harness processes are not interrupted.')
+  if (paused && /^(?:begin-|plan-|finish-|skip-|redo-|discard-plan$|defer$|start$|review$|retry$|unblock$|activity-start$|audit-start$|qa-start$|validate$|done$|progress$|review-progress$)/.test(cmd)) die('Run is paused; resume-run explicitly. External harness processes are not interrupted.')
   return commands[cmd]()
 }
 try {

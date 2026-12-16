@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { investigate, proven } from './fixtures/investigation.mjs'
+import { falseAlarm, isolation, proven } from './fixtures/investigation.mjs'
 
 const engine = fileURLToPath(new URL('../scripts/engine.mjs', import.meta.url))
 const at = minute => new Date(Date.UTC(2026, 9, 7, 13, minute)).toISOString()
@@ -62,14 +62,12 @@ test('auditoria independente preserva 14 tarefas DONE e cria somente a correçã
   assert.equal(JSON.parse(f.cli(['audit-status'])).gate, false)
   assert.deepEqual(JSON.parse(f.cli(['brief', '--role', 'security'])).auditContract, proposal)
   f.cli(['audit-fix-plan'], 1)
-  f.cli(['audit-finish', '--report', f.reportFile(report([finding(), finding({ id: 'F2', severity: 'medium' })]))])
+  f.cli(['audit-finish', '--report', f.reportFile(report([finding({ proof: proven }), finding({ id: 'F2', severity: 'medium', proof: proven }), finding({ id: 'F3', severity: 'low', proof: falseAlarm })], { isolation }))])
   assert.ok(Object.values(f.read().tasks).every(task => task.state === 'done'))
   assert.equal(JSON.parse(f.cli(['audit-status'])).gate, false)
   assert.match(f.cli(['status']), /Delivery remains DONE/)
   const out = join(f.home, 'fixes.json')
-  assert.match(f.cli(['audit-fix-plan'], 1), /No finding was proven/)
-  assert.match(f.cli(['audit-fix-plan', '--attempt', '1', '--findings', 'F2'], 1), /Only proven findings/)
-  investigate({ home: f.home, ok: (...args) => f.cli(args), state: f.read }, 'security', 1, [proven('F1'), proven('F2')])
+  assert.match(f.cli(['audit-fix-plan', '--attempt', '1', '--findings', 'F3'], 1), /Only proven findings/)
   const all = JSON.parse(f.cli(['audit-fix-plan']))
   assert.equal(all.tasks.length, 16)
   for (const [attempt, findings] of [['2', 'F2'], ['1', 'F2,F2'], ['1', 'F99']])
@@ -101,7 +99,7 @@ test('auditoria independente preserva 14 tarefas DONE e cria somente a correçã
 test('recusar correções preserva o relatório concluído sem dizer que os testes foram pulados', t => {
   const f = fixture(t), contract = f.reportFile(JSON.parse(f.cli(['audit-propose', '--environment', ENV])), 'contract.json')
   start(f, ['--contract', contract])
-  f.cli(['audit-finish', '--report', f.reportFile(report([finding()]))])
+  f.cli(['audit-finish', '--report', f.reportFile(report([finding({ proof: proven })], { isolation }))])
   const output = f.cli(['audit-skip', '--reason', 'Avaliar depois', '--confirmed-by-user', '--lang', 'pt-BR'])
   assert.match(output, /auditoria de segurança concluída sem tarefas de correção/i)
   assert.equal(f.read().securityAudit.correctionDecision.choice, 'no-corrections')
@@ -533,10 +531,9 @@ test('a fix phase proposed for a phase-planned run follows the phase discussion 
   f.ok('validate', 'T1', '--ok', '--evidence', 'Delivery inspected independently', '--cwd', f.project); f.ok('done', 'T1')
   f.ok('audit-start', '--agent', 'auditor', '--environment', ENV, '--confirmed-by-user')
   const path = join(f.home, 'audit-report.json')
-  writeFileSync(path, JSON.stringify(report([finding({ taskRefs: ['T1'] })])))
+  writeFileSync(path, JSON.stringify(report([finding({ taskRefs: ['T1'], proof: proven })], { isolation })))
   f.ok('audit-finish', '--report', path)
   const out = join(f.home, 'fix-plan.json')
-  investigate(f, 'security', 1, [proven('F1')])
   f.ok('audit-fix-plan', '--out', out)
   f.ok('sync-plan', '--plan', out, '--propose', '--complete-audit', '1', '--confirmed-by-user')
   const proposed = f.state()
@@ -611,7 +608,7 @@ test('a varredura antecipada pedida pelo usuário gera relatório parcial sem tr
   assert.equal(running.partial, true); assert.equal(running.stateBefore, null)
   const brief = JSON.parse(f.cli(['brief', '--role', 'security']))
   assert.match(brief.partial, /early scan/); assert.deepEqual(brief.auditContract, JSON.parse(readFileSync(contract, 'utf8')))
-  f.cli(['audit-finish', '--report', f.reportFile(report([finding()]))])
+  f.cli(['audit-finish', '--report', f.reportFile(report([finding({ proof: proven })], { isolation }))])
   const audit = f.read().securityAudit
   assert.equal(audit.state, 'partial'); assert.equal(audit.attempts[0].result, 'partial')
   const status = JSON.parse(f.cli(['audit-status']))

@@ -308,6 +308,7 @@ Finding fields:
 - `cvss`: required for `medium` and above. `version` (`"4.0"`) and `vector` (base metrics `AV AC AT PR UI VC VI VA SC SI SA` in that order, then optional metrics in the official order); optionally `score` (0.0 to 10.0, one decimal; refused when it differs from the engine's calculation), `scoreSource` (accepted, ignored) and `environmental: { vector, score? }`. The environmental vector keeps the base metrics of `vector`. The engine adds `computedScore`.
 - `severityRationale`: one to three sentences, at most 1,000 characters. Required with `cvss.environmental`, and it must cite at least one of the finding's `taskRefs` as the card evidence.
 - `severityFloor` (optional): `{ class, evidence }` with a class from the floor table and a nonempty `evidence`; it requires `cvss`.
+- `proof`: required when the `brief` brings `investigation`, together with the top-level `isolation`. It says whether the isolated test proved the finding (`proven`), ruled it out (`false-alarm`) or could not decide (`inconclusive`), with the fields shown in `investigation.report`. A false alarm never blocks and never becomes a task.
 - `chainedWith` (optional): ids of other findings in this report whose proof the chained score relies on; requires `cvss`.
 
 No secrets, tokens or personal data anywhere in the report. Use placeholders such as `<fixture-token>`.
@@ -330,12 +331,11 @@ No secrets, tokens or personal data anywhere in the report. Use placeholders suc
    to `audit-propose` and `audit-start`. The brief tells the auditor to report unfinished areas as limits.
    Its report is partial: it blocks nothing, creates no correction tasks and the audit of the finished
    delivery is still offered when the graph closes. A pre-authorized audit stays scheduled.
-4. Present the finished findings in the main chat. The user selects the ones to prove in the **Spec Security**
-   card with **Investigate and copy**, or asks for them in the chat (`investigate-request`). An independent
-   agent proves each one in an isolated copy (`investigate-start`, `brief --role security`,
-   `investigate-finish`) as described in [spec-security](spec-security/SKILL.md). `audit-fix-plan --out
-   <fixes.json>` then proposes one task per proven finding, with its cause and regression test, and refuses
-   any other. It does not change state. Apply it with `sync-plan --plan <fixes.json> --propose --complete-audit
+4. Present the finished findings in the main chat. Each one already has the proof the auditor produced in an
+   isolated copy, as described in [spec-security](spec-security/SKILL.md). The user turns the proven ones into
+   corrections in the **Spec Security** card with **Create tasks and copy prompt**, which adds phase `FS` to the
+   same graph, or asks for them in the chat. `audit-fix-plan --out <fixes.json>` proposes one task per proven
+   finding, with its cause and regression test, and refuses any other. It does not change state. Apply it with `sync-plan --plan <fixes.json> --propose --complete-audit
    <attempt number> --confirmed-by-user`. The attempt number binds the decision to the finished report.
    New task creation and the correction decision are recorded together. Only this new work reactivates
    the demand; tasks use the existing filters and normal planning, execution, authorization and independent

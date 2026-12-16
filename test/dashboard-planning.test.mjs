@@ -38,7 +38,7 @@ test('auditoria independente abre painel sem criar cards nem filtros de tarefas'
   assert.equal(ui.nodes.get('#securityCards').innerHTML, '')
 })
 
-test('o clique registra os achados marcados para investigação e copia o prompt, sem criar tarefas', async () => {
+test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orquestrador', async () => {
   const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
   state.securityAuditView = { state: 'done', advisory: true, graphClosed: true,
     attempts: [{ n: 2, digest: 'relatorio', endedAt: '2026-01-01T00:00:00Z' }],
@@ -50,59 +50,30 @@ test('o clique registra os achados marcados para investigação e copia o prompt
   assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /data-security-select="F3"/)
   ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F2' }, checked: true } })")
   const button = ui.nodes.get('#copySecurityPrompt'), prompt = ui.nodes.get('#securityPrompt'), status = ui.nodes.get('#securityCopyStatus')
-  assert.equal(button.textContent, 'Investigar e copiar')
+  assert.equal(button.textContent, 'Criar tarefas e copiar prompt')
   assert.equal(button.disabled, false)
-  assert.equal(prompt.value, '', 'Não existe prompt antes da escolha registrada')
+  assert.equal(prompt.value, '', 'Não existe prompt antes de as tarefas existirem')
   const requests = [], copied = [], tags = ['security-finding:2:F2']
   const navigator = { clipboard: { writeText: async text => { copied.push(text) } } }
   ui.run("STATE.agentControlToken = 'controle'; tick = async () => {}")
   const reply = (ok, body) => async (url, options) => { requests.push({ url: String(url), ...options }); return { ok, json: async () => body } }
 
-  await ui.run("investigateAndCopy('security')", { navigator, fetch: reply(false, { error: 'A entrega mudou' }) })
+  await ui.run("createAndCopyCorrections('security')", { navigator, fetch: reply(false, { error: 'A entrega mudou' }) })
   assert.equal(status.textContent, 'A entrega mudou')
   assert.deepEqual(copied, [], 'Uma recusa não copia nada')
   assert.equal(button.disabled, false, 'A pessoa pode tentar de novo')
 
   requests.length = 0
-  await ui.run("investigateAndCopy('security')", { navigator, fetch: reply(true, { findings: ['F2'] }) })
-  assert.match(requests[0].url, /\/api\/investigations/)
+  await ui.run("createAndCopyCorrections('security')", { navigator, fetch: reply(true, { phase: 'FS', tasks: [{ id: 'T20', tags }] }) })
+  assert.match(requests[0].url, /\/api\/corrections/)
   assert.equal(requests[0].headers['X-Prumo-Control'], 'controle')
   assert.deepEqual(JSON.parse(requests[0].body), { role: 'security', attempt: 2, findings: ['F2'] })
-  assert.equal(status.textContent, 'Achados selecionados e prompt copiado')
-  assert.match(copied[0], /^Prumo · Spec Segurança · investigar achados · execução "entrega"\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
-  assert.match(copied[0], /relatório 2 do Spec Segurança: F2\./)
-  assert.match(copied[0], /investigate-start --role security/)
-  assert.match(copied[0], /crie tarefas só para os achados comprovados/)
-  assert.match(copied[0], /nem crie a mesma tarefa duas vezes/)
+  assert.equal(status.textContent, 'Tarefas criadas e prompt copiado')
+  assert.match(copied[0], /^Prumo · Spec Segurança · correções · execução "entrega" · fase FS\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
+  assert.match(copied[0], /T20 \(F2\)/)
+  assert.match(copied[0], /authorize --scope phase:FS --mode auto --confirmed-by-user/)
+  assert.match(copied[0], /Não as crie de novo/)
   assert.doesNotMatch(copied[0], /\{\d\}/)
-
-  const investigating = structuredClone(state), show = () => { ui.render(investigating); ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()") }
-  investigating.securityAuditView.investigation = { round: 1, selected: ['F2'], state: 'requested' }
-  show()
-  assert.equal(ui.nodes.get('#securitySub').textContent, 'aguardando o prompt no chat principal')
-  assert.equal(ui.run("selectedFindings('security').join()"), 'F2', 'A escolha registrada continua marcada e ainda pode mudar')
-  assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), false)
-  investigating.securityAuditView.investigation.state = 'running'
-  show()
-  assert.equal(ui.nodes.get('#securitySub').textContent, 'comprovando os achados')
-  assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), true, 'Para quem acompanha, é o próprio especialista trabalhando')
-  assert.match(ui.nodes.get('#hubPaths').innerHTML, /class="s-flow" data-role="security"/)
-  assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /type="checkbox"/)
-  assert.equal(button.textContent, 'Copiar prompt de novo')
-  investigating.securityAuditView.investigation.state = 'finished'
-  investigating.securityAuditView.findings[0].investigation = { verdict: 'false-alarm', tried: 'Pedido repetido', reason: 'A entrada <recusa>' }
-  show()
-  assert.match(ui.nodes.get('#securityCards').innerHTML, /Alarme falso[\s\S]*A entrada &lt;recusa&gt;/i)
-  assert.equal(ui.nodes.get('#securityPromptSection').hidden, true, 'Alarme falso não pede mais nada')
-  investigating.securityAuditView.findings[0].investigation = { verdict: 'proven', observed: 'x', cause: 'arquivo:1', affected: 'x', control: 'x', regression: 'x', steps: ['passo'], runs: 2 }
-  show()
-  assert.equal(ui.nodes.get('#securitySub').textContent, 'achados comprovados')
-  assert.equal(button.textContent, 'Copiar prompt de novo')
-  investigating.securityAuditView.investigation.state = 'cancelled'
-  delete investigating.securityAuditView.findings[0].investigation
-  show()
-  assert.match(ui.nodes.get('#securitySub').textContent, /relatório pronto/)
-  assert.equal(button.disabled, true, 'Depois de cancelar, a pessoa escolhe de novo')
 
   const correcting = structuredClone(state)
   correcting.plan.phases.push({ id: 'FS' })
@@ -117,11 +88,11 @@ test('o clique registra os achados marcados para investigação e copia o prompt
   const existing = prompt.value
   assert.equal(existing, copied[0], 'Copiar de novo entrega o mesmo prompt')
   requests.length = 0
-  await ui.run("investigateAndCopy('security')", { navigator, fetch: reply(false, {}) })
-  assert.deepEqual(requests, [], 'Clicar de novo só copia, sem registrar outra escolha')
+  await ui.run("createAndCopyCorrections('security')", { navigator, fetch: reply(false, {}) })
+  assert.deepEqual(requests, [], 'Clicar de novo só copia, sem criar tarefas')
   assert.equal(copied.at(-1), existing)
   prompt.select = () => { prompt.selected = true }
-  await ui.run("investigateAndCopy('security')", { navigator: {} })
+  await ui.run("createAndCopyCorrections('security')", { navigator: {} })
   assert.equal(prompt.selected, true)
   assert.match(status.textContent, /Selecione e copie o prompt manualmente/i)
 
@@ -130,6 +101,28 @@ test('o clique registra os achados marcados para investigação e copia o prompt
   ui.run('paintSecurityBoard()')
   assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), false)
   assert.equal(ui.nodes.get('#securityPromptSection').hidden, true)
+})
+
+test('o Spec aparece investigando enquanto roda, e ao terminar só os achados comprovados podem ser selecionados', () => {
+  const ui = dashboard('pt-BR'), state = createGuideDemoData('security'), proof = { steps: ['passo'], runs: 2, observed: 'x', control: 'x', cause: 'arquivo:1', affected: 'x', regression: 'x' }
+  const show = () => { ui.render(state); ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()") }
+  state.securityAuditView = { state: 'running', advisory: true, graphClosed: true, attempts: [{ n: 1 }], findings: [] }
+  show()
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), true)
+  assert.match(ui.nodes.get('#hubPaths').innerHTML, /class="s-flow" data-role="security"/)
+  assert.equal(ui.nodes.get('#securityPromptSection').hidden, true, 'Enquanto investiga, não há o que criar')
+  state.securityAuditView = { state: 'done', advisory: true, graphClosed: true, attempts: [{ n: 1, digest: 'relatorio', endedAt: '2026-01-01T00:00:00Z' }],
+    findings: [{ id: 'F1', title: 'Real', proof: { verdict: 'proven', ...proof } }, { id: 'F2', title: 'Suspeita', proof: { verdict: 'false-alarm', tried: 'Pedido repetido', reason: 'A entrada <recusa>' } },
+      { id: 'F3', title: 'Dúvida', proof: { verdict: 'inconclusive', tried: 'x', missing: 'Regra aprovada' } }] }
+  show()
+  const cards = ui.nodes.get('#securityCards').innerHTML
+  assert.deepEqual([...cards.matchAll(/data-security-select="(F\d)"/g)].map(match => match[1]), ['F1'])
+  assert.match(cards, /Alarme falso[\s\S]*A entrada &lt;recusa&gt;[\s\S]*Regra aprovada/i, 'O descartado diz o que protege, e o inconclusivo diz o que faltou')
+  assert.match(ui.nodes.get('#securityDescription').innerHTML, /Comprovados: 1 · Alarmes falsos: 1 · Inconclusivos: 1/)
+  state.securityAuditView.findings.shift()
+  show()
+  assert.equal(ui.nodes.get('#securityPromptSection').hidden, true, 'Sem achado comprovado não há tarefa a criar')
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
 })
 
 test('a auditoria que bloqueia a entrega traz os achados bloqueantes marcados e travados', () => {
@@ -752,8 +745,9 @@ test('cada ação do cabeçalho e da tela dividida tem ícone sem perder o texto
 
 test('o Orquestrador tem silhueta própria e a mesma tipografia dos outros papéis no painel e no guia', () => {
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
-  assert.equal(html.match(/class="orchestrator-frame"[^>]*><path d="M6 0H94L100 50 94 100H6L0 50Z"\/>/g)?.length, 2)
-  assert.match(css, /:is\(#orchNode, \.role-orchestrator\) \{\s*clip-path: polygon\(6% 0, 94% 0, 100% 50%, 94% 100%, 6% 100%, 0 50%\)/)
+  assert.equal(html.match(/data-lucide="network"(?:(?!<\/svg>).)*<\/svg><span class="specialist-frame"/g)?.length, 2, 'O octógono usa o mesmo contorno dos especialistas no quadro e no guia')
+  assert.match(css, /:is\(#orchNode, \.role-orchestrator\) > \.specialist-frame \{ --tl: 14px; --tr: 14px; --br: 14px; --bl: 14px; \}/)
+  assert.match(css, /\.specialist-frame::before \{[^}]*border: 1px solid var\(--edge\)/, 'Os lados retos são uma borda comum, para terem a mesma espessura em qualquer escala de tela')
   assert.doesNotMatch(css, /(#orchNode|role-orchestrator)[^{}]*\.(oh|os|ric)\b[^{}]*\{[^}]*(font-size|font-weight|width)/,
     'Nome, status e ícone do Orquestrador seguem as regras comuns dos cards')
 })
@@ -7769,7 +7763,6 @@ test('os seis ícones das entidades vêm da mesma biblioteca de traço, iguais n
     const drawings = new Set([...html.matchAll(new RegExp(`data-lucide="${name}" aria-hidden="true">([\\s\\S]*?)</svg>`, 'g'))].map(match => match[1]))
     assert.equal(drawings.size, 1, name)
   }
-  assert.match(html, /<svg class="orchestrator-frame" viewBox="0 0 100 100"/, 'o hexágono continua sendo o contorno do card do Orquestrador')
 })
 
 test('os ícones redesenhados pelo Lucide usam o desenho atual da biblioteca e o aviso da licença ISC acompanha a cópia', () => {
@@ -8176,12 +8169,11 @@ test('posição das validações no histórico é idêntica à contagem anterior
 
 test('o histórico conta a investigação em nome do especialista, sem expor o agente nem executar texto do evento', () => {
   const ui = dashboard('pt-BR'), sentence = input => ui.run('eventSentence(input)', { input }).replace(/<\/?b[^>]*>/g, '')
-  assert.equal(sentence({ type: 'investigation_request', role: 'qa', findings: ['Q1', 'Q2'] }), 'Spec QA recebeu achados para comprovar: Q1, Q2')
-  const started = sentence({ type: 'investigation_start', role: 'security', agent: 'nome-do-agente' })
-  assert.match(started, /^Spec Segurança começou a comprovar/)
+  const started = sentence({ type: 'security_audit_start', agent: 'nome-do-agente' })
+  assert.match(started, /^Spec Segurança começou a investigar/)
   assert.doesNotMatch(started, /nome-do-agente/)
-  assert.match(sentence({ type: 'investigation_finish', role: 'qa', proven: ['Q1'], falseAlarms: [], inconclusive: ['<img>'] }), /Comprovados: Q1; alarmes falsos: —; inconclusivos: &lt;img&gt;/)
-  assert.equal(sentence({ type: 'investigation_cancel', role: 'security' }), 'Spec Segurança parou de comprovar os achados')
+  assert.match(sentence({ type: 'qa_review_finish', proven: ['Q1'], falseAlarms: [], inconclusive: ['<img>'] }), /Comprovados: Q1; alarmes falsos: —; inconclusivos: &lt;img&gt;/)
+  assert.equal(sentence({ type: 'qa_review_finish', findings: 2 }), 'Spec QA terminou o relatório', 'Relatórios anteriores à comprovação continuam legíveis')
 })
 
 test('os dois Specs piscam desde o começo do plano e o convite oferece esperar a entrega ou verificar agora', async () => {

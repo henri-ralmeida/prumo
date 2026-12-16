@@ -137,7 +137,7 @@ Abra uma nova sessão depois de instalar. `doctor` distingue arquivos instalados
 
 ### Operações do dashboard
 
-Use **tela dividida** para acompanhar de duas a quatro demandas lado a lado, cada uma com seu seletor e filtros. O **Spec QA** e o **Spec Segurança** piscam no quadro desde o começo do plano: abra o card, escolha se ele roda quando a entrega terminar ou agora, e copie o prompt que o inicia. Após o relatório do **Spec Segurança** ficar pronto, selecione os achados e use **Investigar e copiar**. O **Spec QA** e o **Spec Segurança** funcionam do mesmo jeito e podem trabalhar juntos: cada um comprova seus achados em uma cópia isolada, e só os problemas reais viram tarefas de correção no mesmo grafo.
+Use **tela dividida** para acompanhar de duas a quatro demandas lado a lado, cada uma com seu seletor e filtros. O **Spec QA** e o **Spec Segurança** piscam no quadro desde o começo do plano: abra o card, escolha se ele roda quando a entrega terminar ou agora, e copie o prompt que o inicia. Os dois investigam a entrega e comprovam cada achado em uma cópia isolada própria, na mesma rodada, e podem trabalhar juntos. Quando o relatório ficar pronto, selecione os achados comprovados e use **Criar tarefas e copiar prompt**: eles viram tarefas de correção no mesmo grafo, e o prompt continua o trabalho no chat principal.
 
 ```sh
 prumo dashboard status
