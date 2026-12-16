@@ -53,6 +53,8 @@ const definitions = {
   'qa-propose': [0, 'environment out', 'allow-in-progress'], 'qa-start': [0, 'contract agent', 'confirmed-by-user'],
   'qa-finish': [0, 'report'], 'qa-cancel': [0, 'reason', 'confirmed-by-user'], 'qa-status': [0],
   'qa-fix-plan': [0, 'out test-command findings attempt'],
+  'investigate-request': [0, 'role attempt findings', 'confirmed-by-user'], 'investigate-start': [0, 'role agent'],
+  'investigate-finish': [0, 'role report'], 'investigate-cancel': [0, 'role reason', 'confirmed-by-user'],
 }
 
 const dispatchCommands = ['start', 'review', 'unblock', 'begin-discussion', 'begin-phase-discussion', 'plan-task', 'plan-phase', 'finish-phase-discussion', 'finish-phase-planning', 'audit-start']
@@ -122,13 +124,17 @@ const commandDescriptions = {
   'audit-accept': 'Accept a blocking finding with a justification',
   'audit-status': 'Show the security audit state and findings',
   'audit-cvss': 'Calculate the CVSS v4.0 score of a vector offline',
-  'audit-fix-plan': 'Propose a security phase for the selected findings',
+  'audit-fix-plan': 'Propose a security phase for the proven findings',
   'qa-propose': 'Prepare a contract for an optional whole-delivery quality review',
   'qa-start': 'Start a quality review with an independent Spec QA',
   'qa-finish': 'Record the evidence and findings of the quality review',
   'qa-cancel': 'Cancel the active quality review with explicit user consent',
   'qa-status': 'Show the quality review and recorded findings',
-  'qa-fix-plan': 'Propose a QA correction phase for the selected findings',
+  'qa-fix-plan': 'Propose a QA correction phase for the proven findings',
+  'investigate-request': 'Record the findings the user wants investigated',
+  'investigate-start': 'Start proving the selected findings in an isolated environment',
+  'investigate-finish': 'Record which findings were proven, false alarms or inconclusive',
+  'investigate-cancel': 'Cancel the investigation with explicit user consent',
 }
 
 export function engineGeneralHelp() {

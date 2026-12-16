@@ -6,6 +6,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
+import { investigate, proven } from './fixtures/investigation.mjs'
 
 const engine = fileURLToPath(new URL('../scripts/engine.mjs', import.meta.url))
 const at = minute => new Date(Date.UTC(2026, 9, 7, 13, minute)).toISOString()
@@ -66,6 +67,9 @@ test('auditoria independente preserva 14 tarefas DONE e cria somente a correçã
   assert.equal(JSON.parse(f.cli(['audit-status'])).gate, false)
   assert.match(f.cli(['status']), /Delivery remains DONE/)
   const out = join(f.home, 'fixes.json')
+  assert.match(f.cli(['audit-fix-plan'], 1), /No finding was proven/)
+  assert.match(f.cli(['audit-fix-plan', '--attempt', '1', '--findings', 'F2'], 1), /Only proven findings/)
+  investigate({ home: f.home, ok: (...args) => f.cli(args), state: f.read }, 'security', 1, [proven('F1'), proven('F2')])
   const all = JSON.parse(f.cli(['audit-fix-plan']))
   assert.equal(all.tasks.length, 16)
   for (const [attempt, findings] of [['2', 'F2'], ['1', 'F2,F2'], ['1', 'F99']])
@@ -532,6 +536,7 @@ test('a fix phase proposed for a phase-planned run follows the phase discussion 
   writeFileSync(path, JSON.stringify(report([finding({ taskRefs: ['T1'] })])))
   f.ok('audit-finish', '--report', path)
   const out = join(f.home, 'fix-plan.json')
+  investigate(f, 'security', 1, [proven('F1')])
   f.ok('audit-fix-plan', '--out', out)
   f.ok('sync-plan', '--plan', out, '--propose', '--complete-audit', '1', '--confirmed-by-user')
   const proposed = f.state()

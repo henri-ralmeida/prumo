@@ -72,13 +72,13 @@ export function createPrumoOnboarding({ root, launcher, document, window, transl
       { title: 'The executor', description: 'The Executor works on authorized tasks and records evidence.', target: 'executor' },
       { title: 'The reviewer', description: 'The Reviewer independently checks the result.', target: 'reviewer' },
       { title: 'Spec Security', description: 'After delivery, Spec Security reviews the approved scope with your consent. Open its shield beside the Orchestrator to see its status and report.', target: 'security' },
-      { title: 'Spec QA', description: 'Spec QA tests the whole delivery the way a user would. When the report is ready, tick the findings and use Create tasks and copy. The corrections enter phase FQA of the same plan, and each one is independently reviewed.', target: 'qa' },
+      { title: 'Spec QA', description: 'Spec QA tests the whole delivery the way a user would. When the report is ready, tick the findings and use Investigate and copy. Each finding is proven in an isolated copy, and only the real ones enter phase FQA as corrections.', target: 'qa' },
     ] },
     { title: 'Spec Entities', heading: 'Spec Entities', panel: 'roles', demos: [
       { title: 'What Spec entities are', description: 'Spec QA and Spec Security are independent specialists outside the build loop. You call them from your main chat; they inspect the delivery without changing code and record a report with evidence.', target: 'specs' },
       { title: 'Spec QA in practice', description: 'Spec QA turns the approved business scope into scenarios and checks them end to end. Ask for it after delivery, or earlier for a partial review of the work in progress.', target: 'qa' },
       { title: 'Spec Security in practice', description: 'Spec Security tests only the approved scope in a local environment and scores each finding with CVSS. An early scan on request is partial; the audit of the finished delivery is still offered.', target: 'security' },
-      { title: 'Reading their signals', description: 'A colored status means the report is ready. A pulsing card means there are findings to select: open it, tick them and use Create tasks and copy. Then paste the prompt in the Orchestrator chat. The card stays lit until those corrections finish.', target: 'signals' },
+      { title: 'Reading their signals', description: 'A colored status means the report is ready. A pulsing card means there are findings to select: open it, tick them and use Investigate and copy. Then paste the prompt in the main chat. The card stays lit while the findings are proven and until the corrections finish.', target: 'signals' },
     ] },
     { title: 'Explore this dashboard', heading: 'Dashboard', panel: 'board', demos: [
       { title: 'Phases and tasks', description: 'Phases organize the plan. Task IDs identify the work; their colors show the current state. Click a phase or a task.', target: 'board' },

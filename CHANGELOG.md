@@ -2,6 +2,29 @@
 
 Historical tag and commit corrections are documented in [Release history recovery](references/release-recovery.md).
 
+## 3.0.0 — 2026-12-16
+
+### Novo — Achados comprovados antes da correção
+
+- O Spec QA e o Spec Segurança agora comprovam cada achado selecionado em uma cópia isolada do código antes de qualquer coisa virar tarefa. Alarme falso não gera trabalho, e o relatório mostra o que protege o produto.
+- Cada correção parte de um problema comprovado: leva a causa, os passos que o reproduzem e o teste que precisa passar, e o executor e o revisor recebem a mesma prova.
+- Investigue achados do Spec QA e do Spec Segurança ao mesmo tempo. Cada um usa agente, pasta e dados próprios, e as correções de um não desatualizam mais o relatório do outro.
+
+### Novo — Iniciar os Specs pelo quadro
+
+- O Spec QA e o Spec Segurança piscam no quadro desde o começo do plano. Abra o card para ver o que ele faz, escolha entre esperar a entrega terminar e verificar agora, e copie o prompt que o inicia; nada roda antes do seu OK no chat.
+
+### Melhorado — Quadro e relatórios
+
+- Clique em qualquer uma das seis entidades do quadro para ler o que ela faz, quando entra e o que você recebe dela. O painel tem o formato e a cor do card e leva à tarefa em andamento.
+- Leia um achado por linha, com o texto na largura toda do painel, e veja no próprio achado a prova, o alarme falso ou o que faltou.
+- Veja as ligações do Spec QA e do Spec Segurança nas próprias cores, com o fluxo pontilhado enquanto eles trabalham, comprovam achados ou aguardam correções.
+
+### Mudou — O que saber ao atualizar
+
+- Relatórios novos exigem prova antes de criar correções. Relatórios já registrados, suas tarefas e seus aceites continuam funcionando como antes.
+- O botão do relatório agora é Investigar e copiar. As tarefas de correção aparecem depois da prova, não mais no clique.
+
 ## 2.12.1 — 2026-11-10
 
 - Selecione achados no relatório do Spec Segurança e copie um prompt para propor, com aceite explícito, uma fase de correção no mesmo grafo.

@@ -21,6 +21,8 @@ An early review needs the user's explicit request, because unfinished work produ
 
 ## Agree on the scope (Orchestrator)
 
+The request can come from the chat or from the Spec QA card, whose prompt starts with `Prumo · Spec QA · start review`. The prompt is the request, not the approval: the steps below still apply. When it says to wait for the last task, keep the request and begin as soon as the delivery closes, without asking again whether to run it.
+
 1. Select the run and run `qa-propose --environment "<isolated test environment>" --out qa-contract.json`, adding `--allow-in-progress` for an early review and naming the revision or build in the environment description. Read the business scope, exploration decisions, acceptance criteria, validation receipts, skipped tasks and dispensed stages. Treat skipped work and waivers as evidence of the user's decision only, not as verified behavior.
 2. Turn the proposed scenarios into a testable map. Preserve the approved snapshot and cover every task in the proposed scenarios. Add cross-task journeys that individual task validations missed. For each scenario, state the actor, business rule, fixture, and observable expected result. Ask about material ambiguity before claiming a defect.
 3. Show the exact contract and the test environment in the main chat and wait for explicit approval. Then run `qa-start --contract qa-contract.json --agent <name> --confirmed-by-user`; the contract already carries the early-review flag. Dispatch an agent that took no part in delivering the work, give it `brief --role qa --run <run>` and this reference, and carry `--run` and the workspace through every command.
@@ -110,11 +112,75 @@ Record it with `qa-finish --report qa-report.json`. If the engine refuses it, fi
 - **Early review.** The dashboard shows it as a partial report. Explain its limits, and that it becomes historical once the graph changes. Do not propose correction tasks from it; offer the final review after delivery instead.
 - **Final review.** Present the findings and limitations. If the delivery changed during QA, explain which scope was invalidated and, with the user's consent, run `qa-cancel --reason "<reason>" --confirmed-by-user` before proposing a fresh review.
 
-## Route selected corrections (Orchestrator)
+## Prove the selected findings before correcting (Orchestrator)
 
-In the Spec QA card, the user ticks findings and chooses **Create tasks and copy**. The click accepts exactly that selection and creates one task per finding in phase `FQA` (`FQA2` in the next round); nothing is authorized or started until the user pastes the prompt in the main chat.
+A report is a well-founded suspicion. Before it becomes work, a second step proves each finding in an isolated environment, so the team corrects real problems and false alarms stop here. For the user this is still Spec QA working: use that name in the chat and do not present another role.
 
-1. When the prompt arrives, do not create the tasks again. Compare each task with its finding using `qa-status` and `show-contract <task>`: expected behavior, functional check and independent review. If anything is missing or different, stop and tell the user.
-2. If everything matches, run `authorize --scope phase:FQA --mode auto --confirmed-by-user` with the phase named in the prompt, and carry it through planning, execution and independent review. Ask only what any other auto phase asks. During planning, resolve write scope, repository boundaries and dependencies using the approved correction scope.
-3. When the user asks for corrections in the chat instead, run `qa-fix-plan --attempt <n> --findings Q1,Q2 --out qa-corrections.json` and present the exact selection. Without `--test-command "<approved check>"`, the corrections reuse the functional check of the last finished task. After explicit approval, run `sync-plan --plan qa-corrections.json --propose --complete-qa <n> --confirmed-by-user`.
-4. During planning, confirm that the defect still occurs. If it does not, change nothing: block the task with the evidence and ask the user whether to skip it. For each correction, show evidence of the defect before the change and the expected result after it, and recheck an unaffected control. Only the approved corrections reopen the demand. If the user declines corrections, keep the report and leave the delivery complete.
+In the Spec QA card, the user ticks findings and chooses **Investigate and copy**. The click records the selection and creates no task. It also accepts, in advance, the corrections of the findings that are proven.
+
+1. When the prompt arrives, read `qa-status` and continue from where it stopped. When the user asks in the chat instead, record the exact selection with `investigate-request --role qa --attempt <n> --findings <ids> --confirmed-by-user`.
+2. Run `investigate-start --role qa --agent <name>` and dispatch a new agent at the planner level (the planner's model and effort, shown as `modelPreference`). It investigates and does not plan. The engine refuses anyone who executed, reviewed or planned the run or wrote the report. Give it `brief --role qa` and the next section.
+3. Spec Security can be reviewing, proving or correcting at the same time. Each one has its own agent, folder and ports, and the corrections of one do not make the report of the other outdated. Dispatch both in parallel when there are free slots.
+4. When the investigation is recorded, act on each verdict:
+
+| Verdict | What happens |
+| --- | --- |
+| `proven` | Becomes a correction task, with the cause and the test it has to pass. |
+| `false-alarm` | Creates no task. The card shows what protects the product. |
+| `inconclusive` | Creates no task. Tell the user what was missing and ask whether to investigate it again or leave it in the report. |
+
+## Prove a finding (Spec QA agent)
+
+The `brief` brings the findings, the isolated folder, the rules and the report format. Work as someone who has to convince a skeptical reader, not as someone confirming a report.
+
+- **Isolate.** Copy the delivered code, including uncommitted changes, to `isolation.directory` and run everything there with invented data, your own ports and your own database. Nothing runs in the original checkout or in the folder of the other Spec.
+- **Check the ground.** Confirm that normal use works in the copy. A broken environment proves nothing.
+- **Reproduce twice.** Start from a clean state each time. Once may be chance or a leftover of another check.
+- **Compare with a control.** A nearby case that must work has to work. If it also fails, the problem is the environment or the test.
+- **Find the cause.** Follow the execution to the file and line, then confirm by changing one factor in the copy.
+- **Measure the reach.** Say who is affected, when, and what they lose.
+- **Challenge it.** Look for another explanation: old data, cache, time, configuration, a test mistake, or a rule nobody approved.
+- **Define the regression test.** It fails today because of the problem and passes after the correction.
+
+A preference or an unrequested improvement is not a defect. When the rule itself is ambiguous, the verdict is `inconclusive` and the missing piece is the decision.
+
+Reading the code suggests a cause and never proves a finding. When it can be neither proven nor ruled out, record `inconclusive`; do not choose by probability. Record the result with `investigate-finish --role qa --report investigation.json`, then stop what you started. Whoever records the verdicts removes only that isolated folder afterwards. Problems outside the selected findings go in the report `summary`, without a verdict, so the user can decide about them. If the investigation has to be abandoned, the Orchestrator uses `investigate-cancel --role qa --reason "<reason>" --confirmed-by-user` after the user agrees.
+
+Example report:
+
+```json
+{
+  "attempt": 1,
+  "round": 1,
+  "summary": "The duplicated notification is real and comes from the retry path.",
+  "isolation": "Copy of revision a1b2c3d with the uncommitted changes, port 4310, new empty database, two invented reservations.",
+  "results": [
+    {
+      "id": "Q1",
+      "verdict": "proven",
+      "steps": [
+        "Confirm reservation book-demo-1",
+        "Send the same confirmation again",
+        "Count the messages in the test outbox"
+      ],
+      "runs": 2,
+      "observed": "Two messages for one reservation in both runs.",
+      "control": "A new reservation confirmed once sent one message.",
+      "cause": "src/confirm.js:42 sends the message before checking whether the reservation was already confirmed.",
+      "affected": "Anyone whose confirmation is retried after a slow response receives a duplicated message.",
+      "regression": "Confirming the same reservation twice leaves one message in the outbox."
+    }
+  ]
+}
+```
+
+## Correct what was proven (Orchestrator)
+
+1. Run `qa-fix-plan --attempt <n> --out corrections.json`. Without `--findings`, it takes every proven finding; the engine refuses any finding without proof. Without `--test-command "<approved check>"`, the corrections reuse the functional check of the last finished task.
+2. Apply it with `sync-plan --plan corrections.json --propose --complete-qa <n> --confirmed-by-user`. The tasks enter phase `FQA` (`FQA2` in the next round). If the other Spec added tasks in the meantime and the engine refuses the proposal, generate it again.
+3. Compare each task with its proof using `show-contract <task>`. If something is missing or different, stop and tell the user. If everything matches, run `authorize --scope phase:FQA --mode auto --confirmed-by-user` with the phase that was created, and carry it through planning, execution and independent review, asking only what any other auto phase asks. `brief <task> --role executor` and `brief <task> --role reviewer` include the proof as `provenFinding`.
+4. The executor first turns the proof into a test that fails because of the problem, then corrects the cause and shows it passing with the control still working. If the problem no longer occurs, change nothing: block the task with the evidence and ask the user whether to skip it.
+5. Only the approved corrections reopen the demand. If the user declines corrections, keep the report and leave the delivery complete.
+6. At the end, tell the user for each finding: the verdict, the proof in one sentence and, when corrected, what changed.
+
+Reports recorded before this step existed keep their direct path: the corrections of the selected findings can still be proposed with `--findings <ids>`, and confirming the problem becomes the first step of each task.

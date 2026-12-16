@@ -137,7 +137,7 @@ Open a new session after installation. `doctor` distinguishes installed files, c
 
 ### Dashboard operations
 
-Use **Split screen** to monitor two to four runs side by side, each with its own run selector and filters. Open the **Spec Security** report when it is ready, select findings, and copy the correction prompt to the Orchestrator. The new security phase stays in the same graph and requires your explicit approval.
+Use **Split screen** to monitor two to four runs side by side, each with its own run selector and filters. **Spec QA** and **Spec Security** pulse on the board from the beginning of the plan: open the card, choose whether it runs when the delivery is finished or now, and copy the prompt that starts it. Open the **Spec Security** report when it is ready, select findings, and use **Investigate and copy**. **Spec QA** and **Spec Security** work the same way and can run together: each one proves its findings in its own isolated copy, and only the real problems become correction tasks in the same graph.
 
 ```sh
 prumo dashboard status

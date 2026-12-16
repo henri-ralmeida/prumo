@@ -60,14 +60,14 @@ test('cards preservam o título completo e seleção de QA fica vinculada ao rel
   let request
   sandbox.fetch = async (url, options) => {
     request = JSON.parse(options.body)
-    return { ok: true, json: async () => ({ phase: 'FQA', tasks: [{ id: 'T2', tags: ['qa-finding:1:Q1'] }] }) }
+    return { ok: true, json: async () => ({ findings: request.findings }) }
   }
-  await ui.run('createAndCopyCorrections("qa")')
-  assert.deepEqual(request, { role: 'qa', attempt: 1, findings: ['Q1'] }, 'Só o achado marcado do relatório atual vira tarefa')
-  assert.match(sandbox.copied, /^Prumo · (Spec QA corrections|correções Spec QA) · \S+ "agenda" · \S+ FQA\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
-  assert.match(sandbox.copied, /"agenda".*"demo".*T2 \(Q1\)/)
-  assert.doesNotMatch(sandbox.copied, /Q2|Q99/)
-  await ui.run('navigator.clipboard.writeText = async () => { throw new Error("unavailable") }; createAndCopyCorrections("qa")')
+  await ui.run('investigateAndCopy("qa")')
+  assert.deepEqual(request, { role: 'qa', attempt: 1, findings: ['Q1'] }, 'Só o achado marcado do relatório atual é investigado')
+  assert.match(sandbox.copied, /^Prumo · Spec QA · (investigate findings|investigar achados) · \S+ "agenda"\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
+  assert.match(sandbox.copied, /"agenda".*"demo".*Q1/)
+  assert.doesNotMatch(sandbox.copied, /Q2|Q99|\{\d\}/)
+  await ui.run('navigator.clipboard.writeText = async () => { throw new Error("unavailable") }; investigateAndCopy("qa")')
   assert.equal(nodes.get('#qaPrompt').selected, true)
   ui.run('STATE_RUN_KEY = "demo\\0outra-agenda"; paintQaReview()')
   assert.equal(nodes.get('#copyQaPrompt').disabled, true)
@@ -76,6 +76,6 @@ test('cards preservam o título completo e seleção de QA fica vinculada ao rel
   assert.equal(nodes.get('#qaPromptSection').hidden, true)
   assert.doesNotMatch(nodes.get('#qaReviewContent').innerHTML, /type="checkbox"/)
   request = null
-  await ui.run('createAndCopyCorrections("qa")')
-  assert.equal(request, null, 'Um relatório desatualizado não cria correções')
+  await ui.run('investigateAndCopy("qa")')
+  assert.equal(request, null, 'Um relatório desatualizado não inicia investigação')
 })

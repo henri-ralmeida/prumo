@@ -1,4 +1,37 @@
 {
+  "3.0.0": {
+    "en": [
+      {
+        "title": "Added — Findings are proven before they are corrected",
+        "items": [
+          "Spec QA and Spec Security now prove each selected finding in an isolated copy of the code before anything becomes a task. False alarms create no work, and the report shows what protects the product",
+          "Each correction starts from a proven problem: it carries the cause, the steps that reproduce it and the test it has to pass, and the executor and the reviewer receive the same proof",
+          "Investigate Spec QA and Spec Security findings at the same time. Each one uses its own agent, folder and data, and the corrections of one no longer make the report of the other outdated"
+        ]
+      },
+      {
+        "title": "Added — Starting the Specs from the board",
+        "items": [
+          "Spec QA and Spec Security pulse on the board from the beginning of the plan. Open the card to see what it does, choose between waiting for the delivery and checking now, and copy the prompt that starts it; nothing runs before your OK in the chat"
+        ]
+      },
+      {
+        "title": "Improved — Board and reports",
+        "items": [
+          "Click any of the six entities on the board to read what it does, when it acts and what you get from it. The panel has the shape and the color of its card, and takes you to the task in progress",
+          "Read one finding per line, with the text using the full width of the panel, and see the proof, the false alarm or what was missing in the finding itself",
+          "See the Spec QA and Spec Security connections in their own colors, with the dashed flow while they work, prove findings or wait for corrections"
+        ]
+      },
+      {
+        "title": "Changed — What to know when updating",
+        "items": [
+          "New reports require proof before corrections are created. Reports already recorded, their tasks and their approvals keep working as before",
+          "The report button now says Investigate and copy. The correction tasks appear after the proof, no longer at the click"
+        ]
+      }
+    ]
+  },
   "2.12.1": {
     "en": [
       {

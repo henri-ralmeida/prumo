@@ -147,11 +147,11 @@ agent state before selecting exactly one current flow:
 | `failed` | Classify unchanged-contract correction versus an explicit contract change before retrying | review.md |
 | `blocked` | Resolve or wait for the recorded blocker; never route around it | recovery.md |
 | Every task terminal | Close-out and results flow (§6) | — |
-| Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: check the phase it names, then continue it in auto mode | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
+| Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: `start review`/`start audit` starts the Spec after the user approves its contract; `investigate findings` proves the selected findings, then corrects only the proven ones | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
 
-A dashboard prompt starts with `Prumo · … corrections · run … · phase …`. The user's click already accepted the selected findings and created their tasks in phase `FQA` or `FS` (later `FQA2`, `FS2`): never create them again.
-Check each task against its finding. If anything is missing or different, stop and tell the user. If everything matches, run `authorize --scope phase:<phase> --mode auto --confirmed-by-user`
-and carry the phase through planning, execution and independent review, asking only what any other auto phase asks.
+A start prompt asks for the review but approves no contract: show it and wait for the user. An `investigate findings` prompt goes further: the user's click recorded the selected findings and already accepted the corrections of those that are proven; it created no task.
+Dispatch an independent planner-level agent with `investigate-start --role <qa|security> --agent <name>` to prove them in an isolated copy. Only proven findings become tasks, in phase `FQA` or `FS`.
+Spec QA and Spec Security can run at the same time without invalidating each other. Read the linked skill before acting; it has the proof rules, the commands and what to do with false alarms.
 
 Persisted state wins over conversational recollection. Never route a task to an executor merely because
 the user requested implementation or because a plan file exists: its current discussion, planning,
@@ -453,15 +453,15 @@ One acceptance authorizes `audit-start --contract <contract.json> --agent <indep
 --environment <accepted local URL> --confirmed-by-user`; the flag records the consent already received.
 The audit is independent of task cards and task filters. It does not add a numbered task or reopen
 delivery. Never create corrections before `audit-finish --report <report.json>` succeeds.
-Present the finished findings in the main chat and ask whether to create correction tasks in this graph.
-Only after acceptance, prepare `audit-fix-plan --out <fixes.json>` and apply the chosen correction
-contracts with `sync-plan --plan <fixes.json> --propose --complete-audit <attempt> --confirmed-by-user`.
+Present the finished findings in the main chat and ask which ones to investigate. Only findings proven in an
+isolated environment become tasks: after the proof, prepare `audit-fix-plan --out <fixes.json>` and apply it
+with `sync-plan --plan <fixes.json> --propose --complete-audit <attempt> --confirmed-by-user`.
 Only these tasks reactivate the demand; they follow the normal planning, execution, authorization and
 independent review controls until everything is DONE again. Record existing consent through the usual
 commands without asking for the same approval again. If the user declines corrections, keep the findings;
 `audit-skip --reason <text> --confirmed-by-user` records that decision without implicitly accepting risks.
 Historical audits without the advisory flag retain their existing gates and re-audit requirements.
-Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility. For a requested quality review across the entire delivery, use [spec-qa](references/spec-qa/SKILL.md). Present the QA scope before starting the review, and let the user select findings in the Spec QA card and create their corrections there.
+Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility. For a requested quality review across the entire delivery, use [spec-qa](references/spec-qa/SKILL.md). Present the QA scope before starting the review, and let the user select in the Spec QA card the findings to prove and correct.
 
 When the user explicitly requests QA before delivery, propose a snapshot with `qa-propose --allow-in-progress` and show the scope and isolated environment for approval. Partial reports record what is verifiable on that snapshot. A review of the completed delivery is required before findings can become correction tasks.
 

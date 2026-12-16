@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { fixture } from './fixtures/approved-graph.mjs'
+import { proven, record } from './fixtures/investigation.mjs'
 
 const server = fileURLToPath(new URL('../scripts/serve.mjs', import.meta.url))
-const ENV = 'http://localhost:3000'
 
 async function dashboard(f, use) {
   const child = spawn(process.execPath, [server, '--port', '0'], { cwd: f.project, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -24,7 +24,7 @@ async function dashboard(f, use) {
   const state = async () => (await fetch(origin + '/api/state')).json()
   const token = (await state()).agentControlToken
   const create = async (body, headers = {}) => {
-    const response = await fetch(origin + '/api/corrections', { method: 'POST', body: JSON.stringify(body),
+    const response = await fetch(origin + '/api/investigations', { method: 'POST', body: JSON.stringify(body),
       headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Prumo-Control': token, ...headers } })
     return { status: response.status, body: await response.json() }
   }
@@ -54,7 +54,7 @@ function qaReport(f, name, ids) {
   }))
 }
 
-test('o clique no painel cria as correções do Spec QA na fase FQA sem autorizar nem iniciar a execução', { timeout: 180000 }, async t => {
+test('o clique no painel só registra os achados a investigar, e a correção nasce depois da prova', { timeout: 240000 }, async t => {
   const f = fixture(t)
   delivered(f)
   qaReport(f, 'first', ['Q1', 'Q2'])
@@ -67,53 +67,28 @@ test('o clique no painel cria as correções do Spec QA na fase FQA sem autoriza
     assert.equal((await ui.create(invalid)).status, 400)
   const unknown = await ui.create({ ...request, findings: ['Q9'] })
   assert.equal(unknown.status, 409)
-  assert.match(unknown.body.error, /Q|achados/)
+  assert.match(unknown.body.error, /achados abertos/)
   assert.deepEqual(f.state(), before, 'Uma recusa não altera o plano')
 
-  const created = await ui.create(request)
-  assert.equal(created.status, 200, JSON.stringify(created.body))
+  const requested = await ui.create(request)
+  assert.equal(requested.status, 200, JSON.stringify(requested.body))
+  assert.deepEqual(requested.body, { findings: ['Q2'] })
+  assert.deepEqual(f.state().tasks, before.tasks, 'O clique não cria tarefa')
+  assert.deepEqual((await ui.state()).qaReviewView.investigation.selected, ['Q2'])
+  f.ok('investigate-start', '--role', 'qa', '--agent', 'prover')
+  assert.equal((await ui.create(request)).status, 409, 'Repetir o clique não reinicia a investigação')
+  record(f, 'qa', 1, [proven('Q2')])
+  const out = join(f.home, 'fixes.json')
+  f.ok('qa-fix-plan', '--attempt', '1', '--out', out, '--lang', 'pt-BR')
+  f.ok('sync-plan', '--plan', out, '--propose', '--complete-qa', '1', '--confirmed-by-user')
   const state = await ui.state()
-  assert.deepEqual(state.plan.phases.map(({ id, title }) => [id, title]), [['FQA', 'Correções de QA']], 'A fase nasce no idioma do painel')
-  assert.deepEqual(Object.keys(state.tasks), ['T1', 'T2'])
-  assert.equal(state.tasks.T2.phase, 'FQA')
-  assert.equal(state.tasks.T2.state, 'pending')
-  assert.equal(state.tasks.T2.requireReview, true)
-  assert.match(state.tasks.T2.summary, /confirme que o problema ainda acontece/, 'Um alarme falso para antes de alterar o código')
-  assert.equal(state.tasks.T2.executionAuthorization, undefined)
+  assert.deepEqual(state.plan.phases.map(({ id, title }) => [id, title]), [['FQA', 'Correções de QA']])
+  assert.match(state.tasks.T2.summary, /Causa comprovada: src\/flow\.js:10/)
+  assert.match(state.tasks.T2.summary, /confirme que o problema ainda acontece/)
   assert.equal(state.qaReviewView.state, 'corrections')
-  assert.equal((await ui.create(request)).status, 409, 'Repetir o clique não duplica as tarefas')
-  assert.equal(Object.keys(f.state().tasks).length, 2)
   f.rejects(/exact user acceptance/, 'start', 'T2', '--agent', 'fixer')
   f.ok('authorize', '--scope', 'phase:FQA', '--mode', 'auto', '--confirmed-by-user')
   assert.equal(f.state().tasks.T2.executionAuthorization.mode, 'auto')
-
-  })
-})
-
-test('o clique no painel cria as correções do Spec Segurança na fase FS', { timeout: 120000 }, async t => {
-  const f = fixture(t)
-  delivered(f)
-  const contract = join(f.home, 'audit-contract.json')
-  f.ok('audit-propose', '--environment', ENV, '--out', contract)
-  f.ok('audit-start', '--contract', contract, '--agent', 'auditor', '--environment', ENV, '--confirmed-by-user')
-  const finding = { severity: 'low', title: 'Missing header', cwe: 'CWE-693', taskRefs: ['T1'], attackPath: 'Inspect the response',
-    evidence: 'Header absent', reproduction: 'Read the response', remediation: 'Send the header' }
-  f.ok('audit-finish', '--report', file(f, 'audit-report.json', { summary: 'Local audit completed', environment: ENV,
-    findings: [{ id: 'F1', ...finding }, { id: 'F2', ...finding }] }))
-  await dashboard(f, async ui => {
-  assert.equal((await ui.create({ role: 'security', attempt: 2, findings: ['F1'] })).status, 409)
-  const created = await ui.create({ role: 'security', attempt: 1, findings: ['F1'] })
-  assert.equal(created.status, 200, JSON.stringify(created.body))
-  const state = f.state()
-  assert.deepEqual(state.plan.phases.map(({ id, title }) => [id, title]), [['FS', 'Correções de segurança']])
-  assert.equal(state.tasks.T2.title, 'Corrigir Missing header (CWE-693)')
-  assert.match(state.tasks.T2.summary, /confirme que o problema ainda acontece/, 'Um alarme falso para antes de alterar o código')
-  assert.equal(state.tasks.T2.phase, 'FS')
-  assert.deepEqual(state.securityAudit.correctionDecision.tasks, ['T2'])
-  assert.deepEqual((await ui.state()).securityAuditView.findings.map(item => item.fixTask ?? null), ['T2', null], 'O achado mostra a tarefa que o corrige')
-  const plans = join(f.root, '.specs', 'graph', 'plans')
-  assert.ok(existsSync(plans))
-  assert.equal(readdirSync(plans).length, 1, 'Só a proposta aplicada fica guardada')
   })
 })
 

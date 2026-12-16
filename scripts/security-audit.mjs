@@ -2,6 +2,7 @@ import { planTaskFromState } from './validation.mjs'
 import { scopeConflicts, isSafeTouch } from './task-scope.mjs'
 import { parseCvss4, scoreCvss4, Cvss4Error, CVSS4_BASE_METRICS } from './cvss4.mjs'
 import { businessContract } from './contract-drift.mjs'
+import { deliveredTasks, deliveryClosed, investigationResults, investigationView, isProven, requiresProof, runningInvestigation } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -211,10 +212,12 @@ function findingResolution(state, attempt, finding) {
 export function securityAuditView(state) {
   const audit = state.securityAudit
   if (!audit) return null
-  const closed = graphClosed(state), attempts = audit.attempts ?? []
-  const last = attempts.at(-1), finished = attempts.findLast(item => item.endedAt)
+  const attempts = audit.attempts ?? [], last = attempts.at(-1)
+  // Quality corrections added after this report do not reopen the delivery it audited.
+  const closed = last?.endedAt && !last.partial ? deliveryClosed(state, 'security', last.taskIds) : graphClosed(state)
+  const proofs = investigationResults(last), finished = attempts.findLast(item => item.endedAt)
   const effective = audit.state === 'blocked' && !closed ? 'pending-recheck' : audit.state
-  const findings = (last?.report?.findings ?? []).map(finding => ({ ...finding, ...findingResolution(state, last, finding) }))
+  const findings = (last?.report?.findings ?? []).map(finding => ({ ...finding, ...findingResolution(state, last, finding), ...(proofs.has(finding.id) ? { investigation: proofs.get(finding.id) } : {}) }))
   // A new attempt starts without findings; the previous blocking ones are what it must revalidate.
   const previousBlocking = (finished?.report?.findings ?? []).filter(isBlocking).map(finding => {
     const { resolution, fixTask } = findingResolution(state, finished, finding)
@@ -227,7 +230,7 @@ export function securityAuditView(state) {
     ...(audit.advisory === true ? { advisory: true } : {}),
     ...(last?.partial ? { partial: true } : {}),
     attempts: attempts.map(item => ({ n: item.n, ...(item.partial ? { partial: true } : {}), agent: item.agent, environment: item.environment, startedAt: item.startedAt, endedAt: item.endedAt ?? null, result: item.result ?? null, digest: item.report?.digest ?? null, counts: auditCounts(item.report?.findings) })),
-    correctionDecision: audit.correctionDecision ?? null,
+    correctionDecision: audit.correctionDecision ?? null, investigation: investigationView(last),
     ...(last?.report ? { coverage: last.report.coverage ?? null } : {}),
     counts: auditCounts(findings), blocking: blockingFindings(last).map(finding => finding.id), findings, previousBlocking,
   }
@@ -288,6 +291,8 @@ export function auditAgentsInUse(state, dispatchOwners) {
   return names
 }
 
+const hasUndecidedFindings = audit => Boolean(audit.attempts?.at(-1)?.report?.findings.some(finding => !finding.accepted)) && audit.correctionDecision?.attempt !== audit.attempts.at(-1).n
+
 /** Records that the finished graph needs a security-audit decision; legacy runs without the block are never asked retroactively. */
 export function markAuditDecisionIfClosed(state, at = new Date().toISOString()) {
   if (!graphClosed(state)) return
@@ -295,7 +300,9 @@ export function markAuditDecisionIfClosed(state, at = new Date().toISOString()) 
   if (!audit) state.securityAudit = { state: 'awaiting-decision', advisory: true, announcedAt: at }
   // An early scan does not cover the finished delivery, so the user is asked about the final audit.
   else if (audit.state === 'partial') state.securityAudit = { ...audit, state: 'awaiting-decision', advisory: true, announcedAt: at }
-  // Work added after a passed audit was never audited, so the user is asked again without blocking.
+  // Work added after a passed audit was never audited, so the user is asked again without blocking. Quality corrections wait:
+  // a new question now would hide findings the user has not decided yet.
+  else if (audit.state === 'done' && hasUndecidedFindings(audit) && deliveredTasks(state, 'security', audit.attempts.at(-1).taskIds).every(task => audit.attempts.at(-1).taskIds?.includes(task.id))) return
   else if (audit.state === 'done' && audit.attempts?.at(-1) && Object.keys(state.tasks).some(id => !audit.attempts.at(-1).taskIds?.includes(id)))
     state.securityAudit = { ...audit, state: 'awaiting-decision', announcedAt: at }
 }
@@ -329,13 +336,15 @@ export function startAudit(state, { agent, environment, contract, at, dispatchOw
     if (!allowInProgress) throw new AuditError('the security audit starts only when every task is done or skipped')
   }
   if (audit?.state === 'running') throw new AuditError('security audit is already running')
+  if (runningInvestigation(state, 'security')) throw new AuditError('The findings of the last report are still being investigated; finish or cancel the investigation first')
   if (audit?.state === 'done' && !partial) throw new AuditError('security audit is already done')
-  if (auditAgentsInUse(state, dispatchOwners).has(agent.trim().toLowerCase())) throw new AuditError('{0} already executed, reviewed or planned a task; the auditor must be independent', agent)
+  if (auditAgentsInUse(state, dispatchOwners).has(agent.trim().toLowerCase()) || runningInvestigation(state, 'qa')?.agent.trim().toLowerCase() === agent.trim().toLowerCase()) throw new AuditError('{0} already executed, reviewed or planned a task; the auditor must be independent', agent)
   if (used >= cap) throw new AuditError('no agent slot available for the auditor ({0}/{1} in use)', used, cap)
   const origin = isLocalAuditEnvironment(environment) ?? (() => { throw new AuditError('the audit environment must be a local host (localhost, 127.0.0.1, [::1], *.localhost or *.test)') })()
   const acceptedContract = contract ?? audit?.contract
   if (acceptedContract) validateAuditContract(state, acceptedContract, origin)
   const attempt = { n: (audit?.attempts?.length ?? 0) + 1, agent, environment: origin, startedAt: at, confirmedByUser: true, taskIds: Object.keys(state.tasks), reportSchema: REPORT_SCHEMA,
+    ...(acceptedContract || audit?.advisory === true ? { proofRequired: true } : {}),
     ...(acceptedContract ? { contract: structuredClone(acceptedContract) } : {}),
     ...(partial ? { partial: true, stateBefore: audit?.state ?? null } : {}) }
   // The contract of an early scan stays on its attempt: the finished delivery needs its own approved contract.
@@ -384,7 +393,7 @@ export function auditNotices(state) {
   if (view.advisory && view.state === 'awaiting-decision') return [['Delivery is DONE. Offer an optional independent audit: explain its importance, prepare audit-propose --environment <local URL>, show the complete business contract and ask the user before audit-start --contract <file.json> --agent <auditor> --environment <local URL> --confirmed-by-user.']]
   if (view.advisory && !openAuditAttempt(state) && state.securityAudit.attempts?.at(-1)?.endedAt) {
     if (state.securityAudit.correctionDecision?.attempt === state.securityAudit.attempts.at(-1).n || !view.findings.some(item => !item.accepted)) return []
-    return [['Delivery remains DONE. The audit report is finished. Present its findings and ask in the main chat whether to create correction tasks in this graph. Only after acceptance apply audit-fix-plan with sync-plan --propose --complete-audit {0} --confirmed-by-user. Declining corrections does not accept risks implicitly.', state.securityAudit.attempts.at(-1).n]]
+    return [['Delivery remains DONE. The audit report is finished. Present its findings and ask in the main chat which ones to investigate. Only findings proven in an isolated environment become correction tasks: record the selection with investigate-request --role security --attempt {0} --findings <ids> --confirmed-by-user. Declining corrections does not accept risks implicitly.', state.securityAudit.attempts.at(-1).n]]
   }
   if (view.state === 'running') return [['security audit running (auditor {0}); finish it with audit-finish --report <report.json>', state.securityAudit.attempts.at(-1).agent]]
   if (view.state === 'pending-recheck') return [['security audit: tasks were reopened after blocking findings; finish the work, then run {0} again to revalidate', START_COMMAND]]
@@ -418,14 +427,23 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
   const blocking = advisory ? attempt.report.findings.filter(item => !item.accepted) : blockingFindings(attempt)
   if (!blocking.length) throw new AuditError('the last security audit has no blocking finding left to fix')
   let pending = blocking.filter(finding => !findingFixTask(state, attempt.n, finding.id))
+  const proofs = investigationResults(attempt), proofNeeded = requiresProof(attempt)
+  if (proofNeeded && findings === undefined) {
+    // Without an explicit choice, the corrections are the findings whose problem was proven.
+    pending = pending.filter(finding => isProven(attempt, finding.id))
+    if (!pending.length) throw new AuditError('No finding was proven, so there is nothing to correct')
+    if (advisory) { findings = pending.map(finding => finding.id).join(','); selectedAttempt ??= String(attempt.n) }
+  }
   const selecting = findings !== undefined || selectedAttempt !== undefined
   if (selecting) {
     const ids = typeof findings === 'string' ? findings.split(',').map(id => id.trim()) : []
     const available = new Set(pending.map(item => item.id))
-    if (!advisory || !graphClosed(state) || String(attempt.n) !== selectedAttempt || !ids.length ||
+    if (!advisory || !deliveryClosed(state, 'security', attempt.taskIds) || String(attempt.n) !== selectedAttempt || !ids.length ||
         new Set(ids).size !== ids.length || ids.some(id => !available.has(id)))
       throw new AuditError('Select unique open findings from the current finished audit')
     pending = pending.filter(item => ids.includes(item.id))
+    const unproven = proofNeeded ? ids.filter(id => !isProven(attempt, id)) : []
+    if (unproven.length) throw new AuditError('Only proven findings become corrections; investigate first: {0}', unproven.join(', '))
   }
   if (!pending.length) throw new AuditError('fix tasks for security audit {0} already exist: {1}', attempt.n, blocking.map(finding => `${finding.id}=${findingFixTask(state, attempt.n, finding.id)}`).join(', '))
   const run = testCommand ?? lastFunctionalCheck(state)
@@ -441,6 +459,7 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
     const refs = finding.taskRefs.map(ref => state.tasks[Object.hasOwn(aliases, ref) ? aliases[ref] : ref]).filter(Boolean)
     const project = refs.find(task => task.touches?.some(isSafeTouch))?.project
     const touches = [...new Set(refs.filter(task => task.project === project).flatMap(task => task.touches ?? []).filter(isSafeTouch))]
+    const proof = proofs.get(finding.id)
     const fix = {
       id: 'T' + next++, phase: phaseId, title: translate('Fix {0} ({1})', finding.title, finding.cwe), deps: [],
       summary: `Correct "${finding.title}" (${finding.cwe}, ${finding.severity}) so the attack path no longer works: ${finding.attackPath}`,
@@ -448,14 +467,14 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
       validation: [{ kind: 'functional', run, expect: `All tests pass, including a regression test that reproduces the attack path of finding ${finding.id} (${finding.cwe}) and fails without the fix` }],
       ...(selecting ? {
         requireReview: true,
-        summary: translate('Correct the recorded issue {0} ({1}, {2}) within the approved scope.', finding.id, finding.cwe, translate(finding.severity)) + ' ' + translate(CONFIRM_BEFORE_FIX),
+        summary: translate('Correct the recorded issue {0} ({1}, {2}) within the approved scope.', finding.id, finding.cwe, translate(finding.severity)) + ' ' + (proof ? translate('Proven cause: {0}', proof.cause).replace(/[.\s]+$/, '') + '. ' : '') + translate(CONFIRM_BEFORE_FIX),
         validationSummary: translate('Independently review the correction and run safe regression checks against the expected behavior.'),
-        validation: [{ kind: 'functional', run, expect: translate('The corrected behavior and existing functional checks pass') }],
+        validation: [{ kind: 'functional', run, expect: proof ? translate('A test that fails without the correction passes: {0}', proof.regression) : translate('The corrected behavior and existing functional checks pass') }],
       } : {}),
       tags: [findingTag(attempt.n, finding.id), 'security-fix'], touches, writeScope: touches.length ? 'files' : 'unknown',
       ...(project === undefined ? {} : { project }),
       // Advisory copy for the user's review; sync-plan does not persist it. The link that counts is the tag above.
-      securityFinding: { audit: attempt.n, id: finding.id, severity: finding.severity, cwe: finding.cwe, evidence: finding.evidence, reproduction: finding.reproduction, remediation: finding.remediation, ...Object.fromEntries(['cvss', 'severityRationale', 'severityFloor', 'wstg', 'location', 'lgpd'].filter(key => finding[key] !== undefined).map(key => [key, finding[key]])) },
+      securityFinding: { audit: attempt.n, id: finding.id, severity: finding.severity, cwe: finding.cwe, evidence: finding.evidence, reproduction: finding.reproduction, remediation: finding.remediation, ...(proof ? { proof } : {}), ...Object.fromEntries(['cvss', 'severityRationale', 'severityFloor', 'wstg', 'location', 'lgpd'].filter(key => finding[key] !== undefined).map(key => [key, finding[key]])) },
     }
     // Findings that touch the same files cannot run in parallel; the later one waits for the earlier one.
     fix.deps = fixes.filter(other => scopeConflicts(other, fix, state.plan.cwd).paths.length).map(other => other.id)
@@ -526,6 +545,8 @@ export function completeAuditCorrections(state, before, added, { attempt, confir
   const findings = report.report.findings.filter(item => !item.accepted)
   if (added.some(id => !findings.some(item => state.tasks[id].tags?.includes(findingTag(report.n, item.id)))))
     throw new AuditError('Every correction task must reference a finding from the finished audit')
+  const unproven = requiresProof(report) ? findings.filter(item => !isProven(report, item.id) && added.some(id => state.tasks[id].tags?.includes(findingTag(report.n, item.id)))) : []
+  if (unproven.length) throw new AuditError('Only proven findings become corrections; investigate first: {0}', unproven.map(item => item.id).join(', '))
   state.securityAudit.state = 'done'
   state.securityAudit.correctionDecision = { choice: 'corrections-created', attempt: report.n, tasks: [...added], confirmedByUser: true, at }
 }

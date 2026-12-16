@@ -38,7 +38,7 @@ test('auditoria independente abre painel sem criar cards nem filtros de tarefas'
   assert.equal(ui.nodes.get('#securityCards').innerHTML, '')
 })
 
-test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orquestrador', async () => {
+test('o clique registra os achados marcados para investigação e copia o prompt, sem criar tarefas', async () => {
   const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
   state.securityAuditView = { state: 'done', advisory: true, graphClosed: true,
     attempts: [{ n: 2, digest: 'relatorio', endedAt: '2026-01-01T00:00:00Z' }],
@@ -50,30 +50,59 @@ test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orqu
   assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /data-security-select="F3"/)
   ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F2' }, checked: true } })")
   const button = ui.nodes.get('#copySecurityPrompt'), prompt = ui.nodes.get('#securityPrompt'), status = ui.nodes.get('#securityCopyStatus')
-  assert.equal(button.textContent, 'Criar tarefas e copiar')
+  assert.equal(button.textContent, 'Investigar e copiar')
   assert.equal(button.disabled, false)
-  assert.equal(prompt.value, '', 'Não existe prompt antes de as tarefas existirem')
+  assert.equal(prompt.value, '', 'Não existe prompt antes da escolha registrada')
   const requests = [], copied = [], tags = ['security-finding:2:F2']
   const navigator = { clipboard: { writeText: async text => { copied.push(text) } } }
   ui.run("STATE.agentControlToken = 'controle'; tick = async () => {}")
   const reply = (ok, body) => async (url, options) => { requests.push({ url: String(url), ...options }); return { ok, json: async () => body } }
 
-  await ui.run("createAndCopyCorrections('security')", { navigator, fetch: reply(false, { error: 'A entrega mudou' }) })
+  await ui.run("investigateAndCopy('security')", { navigator, fetch: reply(false, { error: 'A entrega mudou' }) })
   assert.equal(status.textContent, 'A entrega mudou')
   assert.deepEqual(copied, [], 'Uma recusa não copia nada')
   assert.equal(button.disabled, false, 'A pessoa pode tentar de novo')
 
   requests.length = 0
-  await ui.run("createAndCopyCorrections('security')", { navigator, fetch: reply(true, { phase: 'FS', tasks: [{ id: 'T20', tags }] }) })
-  assert.match(requests[0].url, /\/api\/corrections/)
+  await ui.run("investigateAndCopy('security')", { navigator, fetch: reply(true, { findings: ['F2'] }) })
+  assert.match(requests[0].url, /\/api\/investigations/)
   assert.equal(requests[0].headers['X-Prumo-Control'], 'controle')
   assert.deepEqual(JSON.parse(requests[0].body), { role: 'security', attempt: 2, findings: ['F2'] })
-  assert.equal(status.textContent, 'Tarefas criadas e prompt copiado')
-  assert.match(copied[0], /^Prumo · correções Spec Segurança · execução "entrega" · fase FS\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
-  assert.match(copied[0], /T20 \(F2\)/)
-  assert.match(copied[0], /authorize --scope phase:FS --mode auto --confirmed-by-user/)
-  assert.match(copied[0], /pare e me avise/)
-  assert.match(copied[0], /Não crie as tarefas de novo/)
+  assert.equal(status.textContent, 'Achados selecionados e prompt copiado')
+  assert.match(copied[0], /^Prumo · Spec Segurança · investigar achados · execução "entrega"\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
+  assert.match(copied[0], /relatório 2 do Spec Segurança: F2\./)
+  assert.match(copied[0], /investigate-start --role security/)
+  assert.match(copied[0], /crie tarefas só para os achados comprovados/)
+  assert.match(copied[0], /nem crie a mesma tarefa duas vezes/)
+  assert.doesNotMatch(copied[0], /\{\d\}/)
+
+  const investigating = structuredClone(state), show = () => { ui.render(investigating); ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()") }
+  investigating.securityAuditView.investigation = { round: 1, selected: ['F2'], state: 'requested' }
+  show()
+  assert.equal(ui.nodes.get('#securitySub').textContent, 'aguardando o prompt no chat principal')
+  assert.equal(ui.run("selectedFindings('security').join()"), 'F2', 'A escolha registrada continua marcada e ainda pode mudar')
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), false)
+  investigating.securityAuditView.investigation.state = 'running'
+  show()
+  assert.equal(ui.nodes.get('#securitySub').textContent, 'comprovando os achados')
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), true, 'Para quem acompanha, é o próprio especialista trabalhando')
+  assert.match(ui.nodes.get('#hubPaths').innerHTML, /class="s-flow" data-role="security"/)
+  assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /type="checkbox"/)
+  assert.equal(button.textContent, 'Copiar prompt de novo')
+  investigating.securityAuditView.investigation.state = 'finished'
+  investigating.securityAuditView.findings[0].investigation = { verdict: 'false-alarm', tried: 'Pedido repetido', reason: 'A entrada <recusa>' }
+  show()
+  assert.match(ui.nodes.get('#securityCards').innerHTML, /Alarme falso[\s\S]*A entrada &lt;recusa&gt;/i)
+  assert.equal(ui.nodes.get('#securityPromptSection').hidden, true, 'Alarme falso não pede mais nada')
+  investigating.securityAuditView.findings[0].investigation = { verdict: 'proven', observed: 'x', cause: 'arquivo:1', affected: 'x', control: 'x', regression: 'x', steps: ['passo'], runs: 2 }
+  show()
+  assert.equal(ui.nodes.get('#securitySub').textContent, 'achados comprovados')
+  assert.equal(button.textContent, 'Copiar prompt de novo')
+  investigating.securityAuditView.investigation.state = 'cancelled'
+  delete investigating.securityAuditView.findings[0].investigation
+  show()
+  assert.match(ui.nodes.get('#securitySub').textContent, /relatório pronto/)
+  assert.equal(button.disabled, true, 'Depois de cancelar, a pessoa escolhe de novo')
 
   const correcting = structuredClone(state)
   correcting.plan.phases.push({ id: 'FS' })
@@ -88,11 +117,11 @@ test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orqu
   const existing = prompt.value
   assert.equal(existing, copied[0], 'Copiar de novo entrega o mesmo prompt')
   requests.length = 0
-  await ui.run("createAndCopyCorrections('security')", { navigator, fetch: reply(false, {}) })
-  assert.deepEqual(requests, [], 'Clicar de novo só copia, sem criar tarefas')
+  await ui.run("investigateAndCopy('security')", { navigator, fetch: reply(false, {}) })
+  assert.deepEqual(requests, [], 'Clicar de novo só copia, sem registrar outra escolha')
   assert.equal(copied.at(-1), existing)
   prompt.select = () => { prompt.selected = true }
-  await ui.run("createAndCopyCorrections('security')", { navigator: {} })
+  await ui.run("investigateAndCopy('security')", { navigator: {} })
   assert.equal(prompt.selected, true)
   assert.match(status.textContent, /Selecione e copie o prompt manualmente/i)
 
@@ -3431,38 +3460,42 @@ test('entidades ativas abrem a primeira tarefa atual, inclusive oculta pelo filt
     T3: task('T3', 'running'), T4: task('T4', 'reviewing'),
   } }
   ui.render(state)
-  for (const [selector, id] of [['#planNode', 'T1'], ['#execNode', 'T2'], ['#revNode', 'T4']]) {
-    const node = ui.nodes.get(selector)
-    assert.equal(node.getAttribute('role'), 'button')
-    assert.equal(node.getAttribute('tabindex'), '0')
+  for (const [role, id] of [['planner', 'T1'], ['executor', 'T2'], ['reviewer', 'T4']]) {
+    const dialog = ui.run("$('#' + role + 'Dialog')", { role })
+    let opens = 0
+    dialog.showModal = () => { opens++; dialog.open = true }
+    dialog.close = () => { dialog.open = false }
+    ui.run(`openEntity('${role}'); openEntity('${role}')`)
+    assert.equal(opens, 1, 'clicar de novo mantém o mesmo resumo aberto')
+    assert.match(ui.nodes.get(`#${role}Work`).innerHTML, new RegExp(`jumpTo\\('${id}'\\)`))
     ui.run("setFilter('done')")
-    node.onclick()
+    ui.run(`jumpTo('${id}')`)
     assert.equal(ui.run('POP.id'), id)
     assert.equal(ui.run('FILTER'), 'all')
-    node.onclick()
-    assert.equal(ui.run('POP.id'), id, 'clicar novamente mantém a tarefa aberta')
-    ui.render(state)
-    node.onclick()
-    assert.equal(ui.run('POP.id'), id, 'renderizações não acumulam ações')
+    assert.equal(dialog.open, false, 'ir para a tarefa fecha o resumo')
+    let prevented = 0
+    for (const key of ['Enter', ' ', 'Escape']) {
+      dialog.open = false
+      ui.run(`entityKey(event, '${role}')`, { event: { key, preventDefault() { prevented++ } } })
+    }
+    assert.deepEqual([opens, prevented], [3, 2])
   }
-  assert.equal(ui.nodes.get('#orchNode').getAttribute('role'), null)
-  assert.equal(ui.nodes.get('#orchNode').onclick, undefined)
-  let prevented = 0
-  ui.nodes.get('#execNode').onkeydown({ key: ' ', preventDefault() { prevented++ } })
-  assert.equal(ui.run('POP.id'), 'T2')
-  ui.nodes.get('#revNode').onkeydown({ key: 'Enter', preventDefault() { prevented++ } })
-  assert.equal(ui.run('POP.id'), 'T4')
-  ui.nodes.get('#planNode').onkeydown({ key: 'Escape', preventDefault() { prevented++ } })
-  assert.equal(ui.run('POP.id'), 'T4')
-  assert.equal(prevented, 2)
+  for (const role of ['planner', 'executor', 'reviewer']) ui.run(`openEntity('${role}')`)
   for (const task of Object.values(state.tasks)) task.state = 'done'
   ui.render(state)
-  for (const selector of ['#planNode', '#execNode', '#revNode']) {
-    const node = ui.nodes.get(selector)
-    assert.equal(node.onclick, null)
-    assert.equal(node.onkeydown, null)
-    assert.equal(node.getAttribute('tabindex'), null)
-    assert.equal(node.getAttribute('role'), null)
+  for (const role of ['planner', 'executor', 'reviewer']) assert.equal(ui.nodes.get(`#${role}Work`).innerHTML, '', 'sem trabalho em andamento, o resumo aberto deixa de oferecer a tarefa')
+})
+
+test('as seis entidades são clicáveis e explicam o que fazem, quando entram e o que entregam', () => {
+  for (const [node, dialog] of [['orchNode', 'orchestrator'], ['planNode', 'planner'], ['execNode', 'executor'], ['revNode', 'reviewer'], ['qaNode', 'qa'], ['securityNode', 'security']]) {
+    const card = html.match(new RegExp(`<(?:div|button)[^>]*id="${node}"[^>]*>`))[0]
+    assert.match(card, /onclick="open/)
+    assert.match(card, /^<button|role="button" tabindex="0"/)
+    assert.match(card, new RegExp(`aria-haspopup="dialog"[^>]*aria-controls="${dialog}Dialog"|aria-controls="${dialog}Dialog"`))
+    const body = html.match(new RegExp(`<dialog id="${dialog}Dialog"[\\s\\S]*?</dialog>`))[0]
+    assert.match(body, new RegExp(`aria-labelledby="${dialog}Title"`))
+    for (const fact of ['When it acts', 'What you get']) assert.ok(body.includes(`data-i18n="${fact}"`), `${dialog}: ${fact}`)
+    for (const [, key] of body.matchAll(/<d[td] data-i18n="([^"]+)"/g)) assert.ok(messages[key], `sem tradução: ${key}`)
   }
 })
 
@@ -3474,10 +3507,9 @@ test('planejador segue o primeiro alvo válido da fase e resolve identificadores
   taskIdAliases: { antigo: 'T2' }, phaseWorkflows: { F1: {
     id: 'F1', state: 'planning', planningAttempts: [{ targets: ['ausente', 'antigo', 'T1'] }],
   } } })
-  ui.nodes.get('#planNode').onclick()
-  assert.equal(ui.run('POP.id'), 'T2')
+  assert.equal(ui.run('entityWork.planner.join()'), 'T2,T1')
   ui.run("showRunLoading('outro')")
-  assert.equal(ui.nodes.get('#planNode').onclick, null, 'trocar de plano limpa o alvo anterior')
+  assert.equal(ui.run('entityWork.planner.length'), 0, 'trocar de plano limpa o alvo anterior')
 })
 
 test('somente clique seleciona cards; hover e arraste não mudam a seleção', () => {
@@ -8140,4 +8172,55 @@ test('posição das validações no histórico é idêntica à contagem anterior
   const html = ui.nodes.get('#events').innerHTML
   assert.ok(html.indexOf('Falhou depois') < html.indexOf('Falhou primeiro'), 'cada linha mostra o resumo da sua ocorrência')
   for (const e of events) assert.equal(ui.run('eventDetail(e, events)', { e, events }), ui.run('eventDetail(e, events, validationOccurrences(events))', { e, events }))
+})
+
+test('o histórico conta a investigação em nome do especialista, sem expor o agente nem executar texto do evento', () => {
+  const ui = dashboard('pt-BR'), sentence = input => ui.run('eventSentence(input)', { input }).replace(/<\/?b[^>]*>/g, '')
+  assert.equal(sentence({ type: 'investigation_request', role: 'qa', findings: ['Q1', 'Q2'] }), 'Spec QA recebeu achados para comprovar: Q1, Q2')
+  const started = sentence({ type: 'investigation_start', role: 'security', agent: 'nome-do-agente' })
+  assert.match(started, /^Spec Segurança começou a comprovar/)
+  assert.doesNotMatch(started, /nome-do-agente/)
+  assert.match(sentence({ type: 'investigation_finish', role: 'qa', proven: ['Q1'], falseAlarms: [], inconclusive: ['<img>'] }), /Comprovados: Q1; alarmes falsos: —; inconclusivos: &lt;img&gt;/)
+  assert.equal(sentence({ type: 'investigation_cancel', role: 'security' }), 'Spec Segurança parou de comprovar os achados')
+})
+
+test('os dois Specs piscam desde o começo do plano e o convite oferece esperar a entrega ou verificar agora', async () => {
+  const ui = dashboard('pt-BR'), copied = []
+  const navigator = { clipboard: { writeText: async text => { copied.push(text) } } }
+  const task = state => ({ T1: { id: 'T1', title: 'Entrega', phase: 'F1', state, deps: [], attempts: [], touches: [], validation: [], validations: [], notes: [] } })
+  const show = (state, extra = {}) => { ui.render({ run: 'entrega', plan: { name: 'Entrega', phases: [{ id: 'F1', title: 'Fase' }] }, tasks: task(state), qaReviewView: { state: state === 'done' ? 'available' : 'idle' }, ...extra }); ui.run("STATE_RUN_KEY = '\\0entrega'; CURRENT_RUN = 'entrega'; syncQaCard(STATE.qaReviewView); syncSecurityCard(STATE.securityAuditView)") }
+  const pulsing = role => ui.nodes.get(`#${role}Node`).classList.contains('start-ready')
+  for (const id of ['#qaDialog', '#securityDialog']) Object.assign(ui.run('$(id)', { id }), { showModal() { this.open = true } })
+  const open = role => ui.run(role === 'qa' ? 'openQaReview()' : 'openSecurity()')
+  for (const [role, name, command] of [['qa', 'Spec QA', 'qa-propose'], ['security', 'Spec Segurança', 'audit-propose']]) {
+    show('pending')
+    assert.equal(pulsing(role), true, 'O convite aparece antes mesmo da primeira entrega')
+    open(role)
+    assert.equal(pulsing(role), false, 'Depois de visto, o card para de piscar')
+    show('pending')
+    assert.equal(pulsing(role), false, 'A atualização da tela não volta a chamar atenção')
+    assert.match(ui.nodes.get(`#${role}StartTitle`).innerHTML, new RegExp(`Quer iniciar o <b[^>]*>${name}</b>\\?`))
+    assert.equal(ui.nodes.get(`#${role}StartWhen`).hidden, false)
+    await ui.run(`copyStartPrompt('${role}')`, { navigator })
+    assert.match(copied.at(-1), new RegExp(`^Prumo · ${name} · iniciar (revisão|auditoria) · execução "entrega"\\n`))
+    assert.match(copied.at(-1), /não comece agora[\s\S]*assim que a última tarefa terminar/)
+    assert.doesNotMatch(copied.at(-1), /--allow-in-progress|\{\d\}/)
+    ui.run(`chooseStart('${role}', 'now')`)
+    await ui.run(`copyStartPrompt('${role}')`, { navigator })
+    assert.match(copied.at(-1), new RegExp(`${command}[^\\n]*--allow-in-progress`))
+    show('done')
+    assert.equal(pulsing(role), true, 'Quando a entrega termina, o convite volta a chamar atenção')
+    open(role)
+    assert.equal(ui.nodes.get(`#${role}StartWhen`).hidden, true, 'Com a entrega pronta não há o que escolher')
+    await ui.run(`copyStartPrompt('${role}')`, { navigator })
+    assert.match(copied.at(-1), /esta é a verificação final/)
+    assert.match(copied.at(-1), /nada começa antes dele/)
+    assert.doesNotMatch(copied.at(-1), /--allow-in-progress/)
+    assert.match(ui.nodes.get(`#${role}StartStatus`).textContent, /cole no chat principal/)
+  }
+  show('done', { qaReviewView: { state: 'running', attempt: 1 }, securityAuditView: { state: 'skipped', graphClosed: true, attempts: [], findings: [] } })
+  ui.run('paintQaReview(); paintSecurityBoard()')
+  assert.equal(ui.nodes.get('#qaStartSection').hidden, true, 'Uma revisão em andamento não pode ser iniciada de novo')
+  assert.equal(pulsing('security'), false, 'Quem dispensou a auditoria não é chamado de novo')
+  assert.equal(ui.nodes.get('#securityStartSection').hidden, false, 'A pessoa ainda pode mudar de ideia')
 })

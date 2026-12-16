@@ -330,11 +330,12 @@ No secrets, tokens or personal data anywhere in the report. Use placeholders suc
    to `audit-propose` and `audit-start`. The brief tells the auditor to report unfinished areas as limits.
    Its report is partial: it blocks nothing, creates no correction tasks and the audit of the finished
    delivery is still offered when the graph closes. A pre-authorized audit stays scheduled.
-4. Present the finished findings in the main chat. The user can create corrections from the **Spec Security**
-   card with **Create tasks and copy**, which adds phase `FS` to the same graph, or ask for them in the chat.
-   `audit-fix-plan --out <fixes.json>` proposes one task per unaccepted finding, including medium/low/info,
-   with source scope and regression criteria. It does not change state. Keep only corrections the user
-   chooses, show their contracts and apply `sync-plan --plan <fixes.json> --propose --complete-audit
+4. Present the finished findings in the main chat. The user selects the ones to prove in the **Spec Security**
+   card with **Investigate and copy**, or asks for them in the chat (`investigate-request`). An independent
+   agent proves each one in an isolated copy (`investigate-start`, `brief --role security`,
+   `investigate-finish`) as described in [spec-security](spec-security/SKILL.md). `audit-fix-plan --out
+   <fixes.json>` then proposes one task per proven finding, with its cause and regression test, and refuses
+   any other. It does not change state. Apply it with `sync-plan --plan <fixes.json> --propose --complete-audit
    <attempt number> --confirmed-by-user`. The attempt number binds the decision to the finished report.
    New task creation and the correction decision are recorded together. Only this new work reactivates
    the demand; tasks use the existing filters and normal planning, execution, authorization and independent

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief,
   qaReviewView, startQaReview, verifyQaCorrectionPlan } from '../scripts/qa-review.mjs'
 import { occupancy } from '../scripts/execution-readiness.mjs'
+import { proven } from './fixtures/investigation.mjs'
 
 const at = '2026-12-08T14:00:00.000Z'
 const opts = { agent: 'qa', at, dispatchOwners: () => [], used: 0, cap: 2 }
@@ -15,6 +16,7 @@ const artifact = state => proposeQaReview(state, ' Agenda de teste ')
 const finding = { id: 'Q1', severity: 'medium', scenarios: ['delivery-T1'], title: 'Corrigir a confirmação',
   observed: 'Duas confirmações', expected: 'Uma confirmação', evidence: 'Duas mensagens para o mesmo pedido sintético' }
 const params = { attempt: '1', findings: 'Q1', testCommand: 'node --test' }
+const prove = (state, ...ids) => { state.qaReview.attempts[0].investigations = [{ n: 1, selected: ids, startedAt: at, endedAt: at, results: ids.map(proven) }] }
 const approved = { proposed: true, confirmed: true, dryRun: false }
 
 test('QA exige escopo válido, cobertura do trabalho entregue e agente independente', () => {
@@ -76,7 +78,10 @@ test('QA recusa evidência incompleta, resultado obsoleto e achado sem cenário 
   assert.throws(() => finishQaReview(state, report, at), /no running/)
   assert.equal(qaReviewView(state).state, 'ready')
   assert.throws(() => qaCorrectionPlan(state, { ...params, attempt: '2' }), /current finished/)
-  assert.throws(() => qaCorrectionPlan(state, { ...params, findings: undefined }), /unique findings/)
+  assert.throws(() => qaCorrectionPlan(state, { ...params, findings: undefined }), /No finding was proven/)
+  assert.throws(() => qaCorrectionPlan(state, params), /Only proven findings/)
+  prove(state, 'Q1')
+  assert.throws(() => qaCorrectionPlan(state, { ...params, findings: 5 }), /unique findings/)
   assert.throws(() => qaCorrectionPlan(state, { ...params, testCommand: ' ' }), /trusted functional/)
   state.removedTasks = { T3: {} }
   state.taskIdAliases = { T4: 'T1' }
@@ -108,6 +113,7 @@ test('QA carrega decisões de negócio, usa o projeto do achado e preserva o rel
     results: contract.scenarios.map(({ id }) => ({ id, outcome: 'fail', evidence: 'Dados sintéticos conferidos' })),
     findings: [finding, { ...finding, id: 'Q2', scenarios: ['delivery-T1', 'delivery-T3'] }],
   }, at)
+  prove(state, 'Q1', 'Q2')
   const proposal = qaCorrectionPlan(state, { ...params, findings: 'Q1,Q2' })
   assert.equal(proposal.phases.at(-1).id, 'FQA')
   assert.equal(proposal.tasks.at(-2).project, 'agenda')

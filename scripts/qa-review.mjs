@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { businessContract } from './contract-drift.mjs'
 import { AuditError, CONFIRM_BEFORE_FIX, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
+import { deliveredTasks, deliveryClosed, investigationResults, investigationView, isProven, requiresProof, runningInvestigation } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { planTaskFromState } from './validation.mjs'
 
@@ -12,13 +13,16 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
 const jsonValue = value => JSON.parse(JSON.stringify(value))
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
-function delivery(state) {
+function delivery(state, approved) {
+  // A report keeps describing the delivery it approved when only the security corrections of that delivery were added afterwards.
+  const tasks = approved ? deliveredTasks(state, 'qa', approved.tasks.map(task => task.id)) : Object.values(state.tasks)
+  const added = new Set(Object.values(state.tasks).filter(task => !tasks.includes(task)).map(task => task.phase))
   return jsonValue({
     run: state.run,
     context: businessContract(state.plan, {}).plan,
     project: state.plan.cwd,
-    phases: state.plan.phases ?? [],
-    tasks: Object.values(state.tasks).map(task => {
+    phases: (state.plan.phases ?? []).filter(phase => !added.has(phase.id) || approved.phases.some(item => item.id === phase.id)),
+    tasks: tasks.map(task => {
       const review = task.validations?.at(-1)
       return {
         ...businessContract(state.plan, task).task,
@@ -31,6 +35,9 @@ function delivery(state) {
     }),
   })
 }
+
+const isCurrent = (state, attempt) => attempt.contract.delivery === digest(delivery(state, attempt.contract.scope))
+const isClosed = (state, attempt) => deliveryClosed(state, 'qa', attempt.contract.scope.tasks.map(task => task.id))
 
 export function openQaReview(state) {
   const attempt = state.qaReview?.attempts?.at(-1)
@@ -56,9 +63,10 @@ export function proposeQaReview(state, environment, { allowInProgress = false } 
 
 export function startQaReview(state, contract, { agent, at, dispatchOwners, used, cap }) {
   if (openQaReview(state)) throw new AuditError('Spec QA is already reviewing this delivery')
+  if (runningInvestigation(state, 'qa')) throw new AuditError('The findings of the last report are still being investigated; finish or cancel the investigation first')
   if (!hasText(agent)) throw new AuditError('qa-start requires --agent <name>')
   const normalized = agent.trim().toLowerCase()
-  if (auditAgentsInUse(state, dispatchOwners).has(normalized) || openAuditAttempt(state)?.agent?.trim().toLowerCase() === normalized)
+  if (auditAgentsInUse(state, dispatchOwners).has(normalized) || [openAuditAttempt(state), runningInvestigation(state, 'security')].some(item => item?.agent?.trim().toLowerCase() === normalized))
     throw new AuditError('Spec QA requires an independent agent; {0} already worked on the delivery or is running its security review', agent)
   if (used >= cap) throw new AuditError('no agent slot available for Spec QA ({0}/{1} in use)', used, cap)
   const current = proposeQaReview(state, contract?.environment, { allowInProgress: contract?.partial === true })
@@ -79,7 +87,7 @@ export function startQaReview(state, contract, { agent, at, dispatchOwners, used
   })
   if (covered.size !== delivered.size) throw new AuditError('Spec QA contract requires approved scenarios for the whole delivery')
   const attempts = state.qaReview?.attempts ?? []
-  const attempt = { n: attempts.length + 1, agent: agent.trim(), startedAt: at, confirmedByUser: true, contract: { ...current, scenarios } }
+  const attempt = { n: attempts.length + 1, agent: agent.trim(), startedAt: at, confirmedByUser: true, proofRequired: true, contract: { ...current, scenarios } }
   state.qaReview = { attempts: [...attempts, attempt] }
   return attempt
 }
@@ -94,7 +102,7 @@ export function qaReviewBrief(state) {
 export function finishQaReview(state, report, at) {
   const attempt = openQaReview(state)
   if (!attempt) throw new AuditError('There is no running Spec QA review')
-  if (!attempt.contract.partial && attempt.contract.delivery !== digest(delivery(state)))
+  if (!attempt.contract.partial && !isCurrent(state, attempt))
     throw new AuditError('Delivery changed during the QA review; cancel it and approve a new contract')
   if (!isRecord(report) || report.attempt !== attempt.n || report.delivery !== attempt.contract.delivery || !hasText(report.summary) ||
       !Array.isArray(report.results) || !Array.isArray(report.findings))
@@ -142,16 +150,18 @@ export function qaReviewView(state) {
       ...(attempt.contract.partial ? { partial: true } : {}) }
     return { state: graphClosed(state) ? 'available' : 'idle' }
   }
-  const current = attempt.contract.delivery === digest(delivery(state))
+  const current = isCurrent(state, attempt) && (attempt.contract.partial || isClosed(state, attempt))
+  const proofs = investigationResults(attempt)
   const corrections = attempt.corrections
   const scenarios = new Map(attempt.contract.scenarios.map(item => [item.id, item]))
   return {
     state: corrections ? 'corrections' : !current ? 'outdated' : attempt.contract.partial ? 'partial' : 'ready',
     attempt: attempt.n, agent: attempt.agent, finishedAt: attempt.endedAt, environment: attempt.contract.environment,
-    summary: attempt.report.summary,
+    summary: attempt.report.summary, investigation: investigationView(attempt),
     results: attempt.report.results.map(result => ({ ...scenarios.get(result.id), ...result })),
     findings: attempt.report.findings.map(finding => ({
       ...finding,
+      ...(proofs.has(finding.id) ? { investigation: proofs.get(finding.id) } : {}),
       correctionTask: corrections?.findings.includes(finding.id)
         ? Object.values(state.tasks).find(task => task.tags?.includes(tagFor(attempt.n, finding.id)))?.id ?? null : null,
     })),
@@ -161,12 +171,18 @@ export function qaReviewView(state) {
 export function qaCorrectionPlan(state, { attempt: selected, findings: list, testCommand, translate = text => text }) {
   const attempt = state.qaReview?.attempts?.at(-1)
   if (!attempt?.report || attempt.corrections || String(attempt.n) !== String(selected) ||
-      !graphClosed(state) || attempt.contract.delivery !== digest(delivery(state)))
+      !isClosed(state, attempt) || !isCurrent(state, attempt))
     throw new AuditError('Select findings from the current finished QA review before creating corrections')
-  const ids = typeof list === 'string' ? list.split(',').map(id => id.trim()) : []
+  const proofs = investigationResults(attempt)
+  // Without an explicit choice, the corrections are the findings whose problem was proven.
+  const proven = attempt.report.findings.filter(item => isProven(attempt, item.id)).map(item => item.id)
+  if (list === undefined && requiresProof(attempt) && !proven.length) throw new AuditError('No finding was proven, so there is nothing to correct')
+  const ids = list === undefined && requiresProof(attempt) ? proven : typeof list === 'string' ? list.split(',').map(id => id.trim()) : []
   const findings = attempt.report.findings.filter(item => ids.includes(item.id))
   if (!ids.length || ids.length !== findings.length || new Set(ids).size !== ids.length)
     throw new AuditError('Select unique findings recorded in the QA report')
+  const unproven = requiresProof(attempt) ? ids.filter(id => !proven.includes(id)) : []
+  if (unproven.length) throw new AuditError('Only proven findings become corrections; investigate first: {0}', unproven.join(', '))
   testCommand ??= lastFunctionalCheck(state)
   if (!hasText(testCommand)) throw new AuditError('Provide a trusted functional check with --test-command')
   const plan = state.plan
@@ -180,11 +196,12 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
     const references = attempt.contract.scenarios.filter(item => finding.scenarios.includes(item.id)).flatMap(item => item.tasks)
     const projects = new Set(references.map(id => state.tasks[id].project))
     const project = projects.size === 1 ? [...projects][0] : undefined
+    const proof = proofs.get(finding.id)
     return {
       id: 'T' + next++, phase: phaseId, title: finding.title, deps: [], requireReview: true,
-      summary: finding.observed + ' → ' + finding.expected.replace(/[.\s]+$/, '') + '. ' + translate(CONFIRM_BEFORE_FIX),
+      summary: finding.observed + ' → ' + finding.expected.replace(/[.\s]+$/, '') + '. ' + (proof ? translate('Proven cause: {0}', proof.cause).replace(/[.\s]+$/, '') + '. ' : '') + translate(CONFIRM_BEFORE_FIX),
       validationSummary: finding.expected,
-      validation: [{ kind: 'functional', run: testCommand.trim(), expect: finding.expected }],
+      validation: [{ kind: 'functional', run: testCommand.trim(), expect: proof ? translate('A test that fails without the correction passes: {0}', proof.regression) : finding.expected }],
       tags: [tagFor(attempt.n, finding.id), 'qa-fix'], touches: [], writeScope: 'unknown',
       ...(project === undefined ? {} : { project }),
     }
