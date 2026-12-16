@@ -21,8 +21,8 @@ Use the recorded report to explain the impact, available evidence and recommende
 
 ## Route selected corrections
 
-The user can select open findings in the dashboard after a finished report. The copied prompt requests a proposal, not a change.
+In the Spec Security card, the user ticks open findings of a finished report and chooses **Create tasks and copy**. The click accepts exactly that selection and creates one task per finding in phase `FS` (`FS2` in the next round); nothing is authorized or started until the user pastes the prompt in the main chat.
 
-1. Verify the workspace and run, then generate the proposal with `audit-fix-plan --attempt <attempt> --findings <ids> --out <file>`. Propose only the selected findings and explain the applicable validation and independent review.
-2. The delivery remains complete while the proposal is open. Once the user explicitly accepts it, run `sync-plan --plan <file> --propose --complete-audit <attempt> --confirmed-by-user` on the same graph. Route the new phase through normal planning, execution and independent review.
+1. When the prompt arrives, do not create the tasks again. Compare each task with its finding using `audit-status` and `show-contract <task>`: safe functional check and independent review. If anything is missing or different, stop and tell the user. If everything matches, run `authorize --scope phase:FS --mode auto --confirmed-by-user` with the phase named in the prompt, and carry it through planning, execution and independent review, asking only what any other auto phase asks.
+2. When the user asks for corrections in the chat instead, generate the proposal with `audit-fix-plan --attempt <attempt> --findings <ids> --out <file>` and explain the applicable validation and independent review. The delivery remains complete while the proposal is open. After explicit acceptance, run `sync-plan --plan <file> --propose --complete-audit <attempt> --confirmed-by-user` on the same graph.
 3. Keep findings outside the selected set in the report. If the user declines corrections, keep the report and record the decision with `audit-skip --reason <text> --confirmed-by-user`; it adds no tasks and accepts no risk. Only when the user explicitly accepts the risk of a critical or high finding, record it with `audit-accept <finding> --reason <text> --confirmed-by-user`.

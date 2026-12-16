@@ -13,10 +13,11 @@ specialist lenses) is in [security-audit-playbook.md](security-audit-playbook.md
 the vulnerability analysis phase.
 
 The dashboard and interactive guide place the ethical hacker beside the orchestrator, directly above
-the reviewer. Its gray, solid connection indicates inactivity. Only a running audit uses its highlight
-color and a dashed, animated connection, so activity remains distinguishable from availability.
+the reviewer. Its gray, solid connection indicates inactivity. A running audit, or a correction task created
+from its findings that is not finished yet, uses its highlight color and a dashed, animated connection, so
+activity remains distinguishable from availability.
 
-Click **Ethical hacker** beside the Orchestrator, then **Audit overview**, to inspect recorded attempts,
+Click **Spec Security** beside the Orchestrator to inspect recorded attempts,
 findings, evidence, reproduction and remediation on the same page. Close the panel to return to the graph.
 The task filters apply only to delivery and correction tasks. The guide demonstrates the independent audit
 with disposable data; its connection is inactive while another entity is being demonstrated. Active
@@ -315,12 +316,13 @@ No secrets, tokens or personal data anywhere in the report. Use placeholders suc
    --scope run --role security --agent <name>` and close it with `activity-stop` using the same flags.
 3. `audit-finish --report <report.json>` validates and records the report and digest. Findings retain their
    scores and critical/high classification, but the delivery remains DONE. Do not create correction tasks
-   while the auditor is still working. Open **Audit overview** for evidence and recorded findings.
+   while the auditor is still working. Open the **Spec Security** card for evidence and recorded findings.
    When the user explicitly asks for an early scan before every task is done, add `--allow-in-progress`
    to `audit-propose` and `audit-start`. The brief tells the auditor to report unfinished areas as limits.
    Its report is partial: it blocks nothing, creates no correction tasks and the audit of the finished
    delivery is still offered when the graph closes. A pre-authorized audit stays scheduled.
-4. Present the finished findings in the main chat and ask whether to create corrections in the same graph.
+4. Present the finished findings in the main chat. The user can create corrections from the **Spec Security**
+   card with **Create tasks and copy**, which adds phase `FS` to the same graph, or ask for them in the chat.
    `audit-fix-plan --out <fixes.json>` proposes one task per unaccepted finding, including medium/low/info,
    with source scope and regression criteria. It does not change state. Keep only corrections the user
    chooses, show their contracts and apply `sync-plan --plan <fixes.json> --propose --complete-audit

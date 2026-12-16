@@ -93,7 +93,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { findRoot, inside, storageHome, personalAgentLimit, savePersonalAgentLimit } from './storage.mjs'
-import { log, errorLog, tr } from './i18n.mjs'
+import { createTranslator, messages, log, errorLog, tr } from './i18n.mjs'
 import {
   auditSyncPlan, contractChanges, displayIdentifier, formatContractChange,
   sanitizeChanges, sanitizeDiagnostics, sanitizeTaskIds,
@@ -1338,7 +1338,7 @@ function readPlan(planPath, state) {
   const identifierProblem = taskIdentifierProblem(identifierTasks, state ? [...Object.keys(state.tasks), ...Object.keys(state.removedTasks ?? {})] : undefined, state?.tasks,
     { phases: plan.phases ?? [], existingPhases: (state?.plan.phases ?? []).map(phase => phase.id), reservedIds: Object.keys(state?.taskIdAliases ?? {}) })
   if (identifierProblem) die(tr(identifierProblem.message, ...identifierProblem.values))
-  const phaseProblem = phaseIdentifierProblem(plan.phases ?? [], (state?.plan.phases ?? []).map(phase => phase.id))
+  const phaseProblem = phaseIdentifierProblem(plan.phases ?? [], (state?.plan.phases ?? []).map(phase => phase.id), plan.tasks)
   if (phaseProblem) die(tr(phaseProblem.message, ...phaseProblem.values))
   return { plan, source }
 }
@@ -3351,6 +3351,7 @@ const commands = {
     printOriginalPlansAfterRenumber(state, source)
     const qa = auditAction(() => verifyQaCorrectionPlan(state, plan, args['complete-qa'], {
       proposed: args.propose === true, confirmed: args['confirmed-by-user'] === true, dryRun: args['dry-run'] === true,
+      languages: ['en', 'pt-BR'].map(lang => createTranslator(messages, lang)),
     }))
     const phaseOrder = phaseOrderChange(state, plan)
     if (phaseOrder) {
@@ -5839,7 +5840,7 @@ const commands = {
   'audit-fix-plan'() {
     const state = loadState(runName())
     let plan
-    try { plan = securityFixPlan(state, typeof args['test-command'] === 'string' && args['test-command'].trim() ? args['test-command'].trim() : undefined, { findings: args.findings, attempt: args.attempt }) } catch (error) {
+    try { plan = securityFixPlan(state, typeof args['test-command'] === 'string' && args['test-command'].trim() ? args['test-command'].trim() : undefined, { findings: args.findings, attempt: args.attempt, translate: tr }) } catch (error) {
       die(tr('audit-fix-plan: {0}', refusalText(error, tr)))
     }
     const created = plan.tasks.filter(item => item.securityFinding)
@@ -5896,7 +5897,7 @@ const commands = {
 
   'qa-fix-plan'() {
     const state = loadState(runName())
-    outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'] })), args.out)
+    outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'], translate: tr })), args.out)
   },
 }
 

@@ -88,12 +88,26 @@ export function taskIdentifierProblem(tasks, existingIds, existingTasks, { phase
   return null
 }
 
+// As correções dos especialistas ficam em fases próprias: FQA e FS na primeira rodada, FQA2 e FS2 na seguinte.
+export function specialistPhaseId(prefix, existingIds = []) {
+  let round = 1
+  const id = () => prefix + (round === 1 ? '' : round)
+  while (existingIds.includes(id())) round++
+  return id()
+}
+
+const SPECIALIST_PHASES = { FQA: /^qa-finding:\d+:/, FS: /^security-finding:\d+:/ }
+
 // Fases novas seguem a ordem do plano; fases legadas já persistidas continuam legíveis.
-export function phaseIdentifierProblem(phases, existingIds = []) {
+export function phaseIdentifierProblem(phases, existingIds = [], tasks = []) {
   const existing = new Set(existingIds)
   let next = Math.max(0, ...existingIds.filter(id => /^F[1-9]\d*$/.test(id)).map(id => Number(id.slice(1)))) + 1
   for (const phase of phases) {
     if (existing.has(phase.id)) continue
+    const prefix = Object.keys(SPECIALIST_PHASES).find(name => phase.id === specialistPhaseId(name, existingIds))
+    const members = tasks.filter(task => task.phase === phase.id)
+    // O nome reservado só vale para correções vinculadas a achados do especialista correspondente.
+    if (prefix && members.length && members.every(task => task.tags?.some(tag => SPECIALIST_PHASES[prefix].test(tag)))) continue
     const expected = 'F' + next++
     if (phase.id !== expected) return problem('New phase {0} must use the next sequential identifier {1}', phase.id, expected)
   }

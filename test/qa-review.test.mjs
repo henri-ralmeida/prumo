@@ -197,10 +197,10 @@ test('todo prompt de correção copiado do painel começa com o marcador que a s
   // O marcador faz o chat principal acionar o Prumo; prompt e skill precisam usar o mesmo texto.
   const messages = JSON.parse(readFileSync(new URL('../scripts/messages.json', import.meta.url), 'utf8'))
   const prompts = Object.keys(messages).filter(key => key.includes('In Prumo run {0}'))
-  assert.equal(prompts.length, 3)
+  assert.equal(prompts.length, 2)
   for (const key of prompts) {
-    assert.match(key, /^Prumo · Spec (QA|Security) corrections · run \{0\} · (review|audit) \{1\}\n/)
-    assert.match(messages[key], /^Prumo · correções Spec (QA|Segurança) · execução \{0\} · (revisão|auditoria) \{1\}\n/)
+    assert.match(key, /^Prumo · Spec (QA|Security) corrections · run \{0\} · phase \{1\}\n/)
+    assert.match(messages[key], /^Prumo · correções Spec (QA|Segurança) · execução \{0\} · fase \{1\}\n/)
   }
   const skill = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
   assert.match(skill.split('---')[1], /starts with "Prumo ·"/)

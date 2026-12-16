@@ -54,20 +54,27 @@ test('cards preservam o título completo e seleção de QA fica vinculada ao rel
   assert.equal(nodes.get('#copyQaPrompt').disabled, true)
   const select = (id, checked) => ui.run('updateQaSelection({ target: { dataset: { qaFinding: id }, checked } })', { id, checked })
   select('Q1', true); select('Q99', true); select('Q2', true); select('Q2', false)
-  const prompt = nodes.get('#qaPrompt').value
-  assert.match(prompt, /qa-fix-plan --attempt 1 --findings Q1/)
-  assert.match(prompt, /^Prumo · (Spec QA corrections|correções Spec QA) · \S+ "agenda" · \S+ 1\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
-  assert.match(prompt, /"agenda".*"demo"/)
-  assert.doesNotMatch(prompt, /Q2|Q99/)
-  await ui.run('copyQaPrompt()')
-  assert.equal(sandbox.copied, prompt)
-  await ui.run('navigator.clipboard.writeText = async () => { throw new Error("unavailable") }; copyQaPrompt()')
+  assert.equal(nodes.get('#copyQaPrompt').disabled, false)
+  ui.run('tick = async () => {}')
+  let request
+  sandbox.fetch = async (url, options) => {
+    request = JSON.parse(options.body)
+    return { ok: true, json: async () => ({ phase: 'FQA', tasks: [{ id: 'T2', tags: ['qa-finding:1:Q1'] }] }) }
+  }
+  await ui.run('createAndCopyCorrections("qa")')
+  assert.deepEqual(request, { role: 'qa', attempt: 1, findings: ['Q1'] }, 'Só o achado marcado do relatório atual vira tarefa')
+  assert.match(sandbox.copied, /^Prumo · (Spec QA corrections|correções Spec QA) · \S+ "agenda" · \S+ FQA\n/, 'O marcador inicial faz o chat principal reconhecer o pedido do Prumo')
+  assert.match(sandbox.copied, /"agenda".*"demo".*T2 \(Q1\)/)
+  assert.doesNotMatch(sandbox.copied, /Q2|Q99/)
+  await ui.run('navigator.clipboard.writeText = async () => { throw new Error("unavailable") }; createAndCopyCorrections("qa")')
   assert.equal(nodes.get('#qaPrompt').selected, true)
   ui.run('STATE_RUN_KEY = "demo\\0outra-agenda"; paintQaReview()')
-  assert.equal(nodes.get('#qaPrompt').value, '')
+  assert.equal(nodes.get('#copyQaPrompt').disabled, true)
   state.qaReviewView.state = 'outdated'
   ui.run('paintQaReview()')
   assert.equal(nodes.get('#qaPromptSection').hidden, true)
   assert.doesNotMatch(nodes.get('#qaReviewContent').innerHTML, /type="checkbox"/)
-  await ui.run('copyQaPrompt()')
+  request = null
+  await ui.run('createAndCopyCorrections("qa")')
+  assert.equal(request, null, 'Um relatório desatualizado não cria correções')
 })

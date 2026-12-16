@@ -2,6 +2,7 @@ import { planTaskFromState } from './validation.mjs'
 import { scopeConflicts, isSafeTouch } from './task-scope.mjs'
 import { parseCvss4, scoreCvss4, Cvss4Error, CVSS4_BASE_METRICS } from './cvss4.mjs'
 import { businessContract } from './contract-drift.mjs'
+import { specialistPhaseId } from './task-identifiers.mjs'
 import { isDeepStrictEqual } from 'node:util'
 
 /** A refusal carries its message template and values so the engine can translate it without parsing text. */
@@ -186,10 +187,12 @@ export function findingFixTask(state, attempt, id) {
   const tag = findingTag(attempt, id)
   return Object.values(state.tasks ?? {}).find(task => task.tags?.includes(tag))?.id ?? null
 }
-/** Blocking findings are accepted, linked to a fix task (delivered or skipped) or still open; other severities carry no resolution. */
+const fillTemplate = (text, ...values) => text.replace(/\{(\d+)\}/g, (_, index) => values[index])
+
+/** Blocking findings are accepted, linked to a fix task (delivered or skipped) or still open; other severities only show the fix task the user chose to create. */
 function findingResolution(state, attempt, finding) {
-  if (!isBlocking(finding)) return {}
   const fixTask = findingFixTask(state, attempt?.n, finding.id)
+  if (!isBlocking(finding) && !fixTask) return {}
   const resolution = finding.accepted ? 'accepted' : !fixTask ? 'open' : state.tasks[fixTask].state === 'skipped' ? 'fix-skipped' : 'fix-task'
   return { resolution, fixTask }
 }
@@ -395,7 +398,7 @@ export function auditGateNotice(state) {
  * of the last finished audit. The proposal is inert until the user accepts it through the existing contract acceptance.
  * Generated titles and summaries are English: they become contract text that must not change with the language of a later command.
  */
-export function securityFixPlan(state, testCommand, { findings, attempt: selectedAttempt } = {}) {
+export function securityFixPlan(state, testCommand, { findings, attempt: selectedAttempt, translate = fillTemplate } = {}) {
   const audit = state.securityAudit, attempt = audit?.attempts?.findLast(item => item.endedAt)
   const advisory = audit?.advisory === true && ['blocked', 'done'].includes(audit.state) && audit.correctionDecision?.attempt !== attempt?.n
   if (!attempt || !advisory && audit.state !== 'blocked') throw new AuditError('there is no blocked security audit with a finished attempt')
@@ -412,12 +415,12 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
     pending = pending.filter(item => ids.includes(item.id))
   }
   if (!pending.length) throw new AuditError('fix tasks for security audit {0} already exist: {1}', attempt.n, blocking.map(finding => `${finding.id}=${findingFixTask(state, attempt.n, finding.id)}`).join(', '))
-  const run = testCommand ?? Object.values(state.tasks).findLast(task => task.state === 'done' && Array.isArray(task.validation) && task.validation.some(step => step.kind === 'functional'))?.validation.findLast(step => step.kind === 'functional').run
+  const run = testCommand ?? lastFunctionalCheck(state)
   if (!run) throw new AuditError('no functional validation command can be derived from the plan; pass --test-command <command>')
   const numbers = pattern => id => Number(pattern.exec(id)?.[1] ?? 0)
   const ids = [...Object.keys(state.tasks), ...Object.keys(state.removedTasks ?? {}), ...Object.keys(advisory ? {} : state.taskIdAliases ?? {})]
   let next = Math.max(0, ...ids.map(numbers(/^T(\d+)/i))) + 1
-  const phaseId = 'F' + (Math.max(0, ...(state.plan.phases ?? []).map(phase => phase.id).map(numbers(/^F(\d+)$/))) + 1)
+  const phaseId = specialistPhaseId('FS', (state.plan.phases ?? []).map(phase => phase.id))
   const aliases = state.taskIdAliases ?? {}
   const fixes = []
   for (const finding of pending) {
@@ -426,15 +429,15 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
     const project = refs.find(task => task.touches?.some(isSafeTouch))?.project
     const touches = [...new Set(refs.filter(task => task.project === project).flatMap(task => task.touches ?? []).filter(isSafeTouch))]
     const fix = {
-      id: 'T' + next++, phase: phaseId, title: `Fix ${finding.title} (${finding.cwe})`, deps: [],
+      id: 'T' + next++, phase: phaseId, title: translate('Fix {0} ({1})', finding.title, finding.cwe), deps: [],
       summary: `Correct "${finding.title}" (${finding.cwe}, ${finding.severity}) so the attack path no longer works: ${finding.attackPath}`,
       validationSummary: `The reproduction no longer works, a regression test reproducing the attack path fails before the fix and passes after it, and the existing tests stay green. Remediation advice: ${finding.remediation}`,
       validation: [{ kind: 'functional', run, expect: `All tests pass, including a regression test that reproduces the attack path of finding ${finding.id} (${finding.cwe}) and fails without the fix` }],
       ...(selecting ? {
         requireReview: true,
-        summary: `Correct the recorded issue ${finding.id} (${finding.cwe}, ${finding.severity}) within the approved scope.`,
-        validationSummary: 'Independently review the correction and run safe regression checks against the expected behavior.',
-        validation: [{ kind: 'functional', run, expect: 'The corrected behavior and existing functional checks pass' }],
+        summary: translate('Correct the recorded issue {0} ({1}, {2}) within the approved scope.', finding.id, finding.cwe, translate(finding.severity)),
+        validationSummary: translate('Independently review the correction and run safe regression checks against the expected behavior.'),
+        validation: [{ kind: 'functional', run, expect: translate('The corrected behavior and existing functional checks pass') }],
       } : {}),
       tags: [findingTag(attempt.n, finding.id), 'security-fix'], touches, writeScope: touches.length ? 'files' : 'unknown',
       ...(project === undefined ? {} : { project }),
@@ -448,12 +451,17 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
   const existing = Object.values(state.tasks).map(task => ({ ...planTaskFromState(task), ...Object.fromEntries(['label', 'summary', 'validationSummary', 'timeCondition', 'manualEstimate'].filter(key => task[key] !== undefined).map(key => [key, task[key]])) }))
   return {
     name: state.plan.name, description: state.plan.description ?? '',
-    phases: [...(state.plan.phases ?? []), { id: phaseId, title: advisory ? 'Security corrections' : `Security fixes (audit #${attempt.n})` }],
+    phases: [...(state.plan.phases ?? []), { id: phaseId, title: advisory ? translate('Security corrections') : translate('Security fixes (audit #{0})', attempt.n) }],
     maxParallel: state.plan.maxParallel, maxExecutors: state.plan.maxExecutors, requireReview: state.plan.requireReview,
     ...(state.plan.scopePolicy === undefined ? {} : { scopePolicy: state.plan.scopePolicy }),
     ...(state.plan.rolePreferences === undefined ? {} : { rolePreferences: state.plan.rolePreferences }),
     tasks: [...existing, ...fixes],
   }
+}
+
+/** The functional check of the last finished task: the correction is validated the way the delivery already was. */
+export function lastFunctionalCheck(state) {
+  return Object.values(state.tasks).findLast(task => task.state === 'done' && Array.isArray(task.validation) && task.validation.some(step => step.kind === 'functional'))?.validation.findLast(step => step.kind === 'functional').run
 }
 
 function auditScope(state) {

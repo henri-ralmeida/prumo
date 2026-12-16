@@ -309,14 +309,14 @@ test('securityFixPlan appends one phase with a task per blocking finding and kee
     { T5: { id: 'T5', phase: 'F1', title: 'Lib', state: 'done', deps: ['T1'], touches: ['lib', '../escape', '/abs', 'C:/win', 7], project: '/other', tags: [] } })
   state.removedTasks = { T7: {} }; state.taskIdAliases = { T8: 'T5' }
   const plan = securityFixPlan(state)
-  assert.deepEqual(plan.phases, [{ id: 'F1', title: 'Build' }, { id: 'F2', title: 'Security fixes (audit #1)' }])
+  assert.deepEqual(plan.phases, [{ id: 'F1', title: 'Build' }, { id: 'FS', title: 'Security fixes (audit #1)' }])
   assert.deepEqual(plan.tasks.map(item => item.id), ['T1', 'T5', 'T9', 'T10'])
   assert.deepEqual([plan.name, plan.description, plan.maxParallel, plan.maxExecutors, plan.requireReview], ['approved', 'Approved delivery', 2, 2, true])
   assert.equal(Object.hasOwn(plan, 'scopePolicy'), false); assert.equal(Object.hasOwn(plan, 'rolePreferences'), false)
   const [existing] = plan.tasks
   assert.deepEqual([existing.summary, existing.label, existing.touches], ['Invoice delivery', 'Invoices', ['src/invoices']])
   const [first, second] = plan.tasks.slice(2)
-  assert.equal(first.title, 'Fix IDOR (CWE-639)'); assert.equal(first.phase, 'F2')
+  assert.equal(first.title, 'Fix IDOR (CWE-639)'); assert.equal(first.phase, 'FS')
   assert.deepEqual(first.tags, [findingTag(1, 'A'), 'security-fix']); assert.deepEqual(first.deps, [])
   assert.deepEqual([first.touches, first.writeScope, first.project], [['src/invoices'], 'files', undefined])
   assert.deepEqual([second.touches, second.writeScope, second.project], [['lib'], 'files', '/other'])
@@ -473,7 +473,7 @@ test('functions tolerate states that omit optional collections', () => {
   const minimal = { run: 'r', plan: { name: 'n' }, tasks: { T1: { id: 'T1', state: 'done', title: 'One', deps: [], validation: [{ kind: 'functional', run: 'node --test', expect: 'ok' }] } },
     securityAudit: { state: 'blocked', attempts: [{ n: 1, endedAt: 'e', report: { findings: [finding()] } }] } }
   const plan = securityFixPlan(minimal)
-  assert.deepEqual([plan.description, plan.phases, plan.tasks.at(-1).id, plan.tasks.at(-1).touches], ['', [{ id: 'F1', title: 'Security fixes (audit #1)' }], 'T2', []])
+  assert.deepEqual([plan.description, plan.phases, plan.tasks.at(-1).id, plan.tasks.at(-1).touches], ['', [{ id: 'FS', title: 'Security fixes (audit #1)' }], 'T2', []])
 })
 
 test('refusals are translated through their template while other errors keep their text', () => {

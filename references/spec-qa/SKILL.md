@@ -112,7 +112,9 @@ Record it with `qa-finish --report qa-report.json`. If the engine refuses it, fi
 
 ## Route selected corrections (Orchestrator)
 
-1. The user selects findings in the Spec QA card and copies the prompt to the main chat. Selection prepares a proposal, not approval. Ask for the trusted functional regression command if the scope leaves it unclear.
-2. Run `qa-fix-plan --attempt <n> --findings Q1,Q2 --test-command "<approved check>" --out qa-corrections.json`. Present the exact finding selection and phase. Explain the regression criteria and any remaining test environment limitations.
-3. After explicit approval of that proposal, run `sync-plan --plan qa-corrections.json --propose --complete-qa <n> --confirmed-by-user`. Use the normal contract, planning, execution and independent review workflow. During planning, resolve write scope, repository boundaries and dependencies using the approved correction scope.
+In the Spec QA card, the user ticks findings and chooses **Create tasks and copy**. The click accepts exactly that selection and creates one task per finding in phase `FQA` (`FQA2` in the next round); nothing is authorized or started until the user pastes the prompt in the main chat.
+
+1. When the prompt arrives, do not create the tasks again. Compare each task with its finding using `qa-status` and `show-contract <task>`: expected behavior, functional check and independent review. If anything is missing or different, stop and tell the user.
+2. If everything matches, run `authorize --scope phase:FQA --mode auto --confirmed-by-user` with the phase named in the prompt, and carry it through planning, execution and independent review. Ask only what any other auto phase asks. During planning, resolve write scope, repository boundaries and dependencies using the approved correction scope.
+3. When the user asks for corrections in the chat instead, run `qa-fix-plan --attempt <n> --findings Q1,Q2 --out qa-corrections.json` and present the exact selection. Without `--test-command "<approved check>"`, the corrections reuse the functional check of the last finished task. After explicit approval, run `sync-plan --plan qa-corrections.json --propose --complete-qa <n> --confirmed-by-user`.
 4. For each correction, show evidence of the defect before the change and the expected result after it, and recheck an unaffected control. Only the approved corrections reopen the demand. If the user declines corrections, keep the report and leave the delivery complete.

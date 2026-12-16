@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { businessContract } from './contract-drift.mjs'
-import { AuditError, auditAgentsInUse, graphClosed, openAuditAttempt } from './security-audit.mjs'
+import { AuditError, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
+import { specialistPhaseId } from './task-identifiers.mjs'
 import { planTaskFromState } from './validation.mjs'
 
 export const QA_FINDING_TAG = /^qa-finding:\d+:/
@@ -157,7 +158,7 @@ export function qaReviewView(state) {
   }
 }
 
-export function qaCorrectionPlan(state, { attempt: selected, findings: list, testCommand }) {
+export function qaCorrectionPlan(state, { attempt: selected, findings: list, testCommand, translate = text => text }) {
   const attempt = state.qaReview?.attempts?.at(-1)
   if (!attempt?.report || attempt.corrections || String(attempt.n) !== String(selected) ||
       !graphClosed(state) || attempt.contract.delivery !== digest(delivery(state)))
@@ -166,13 +167,14 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
   const findings = attempt.report.findings.filter(item => ids.includes(item.id))
   if (!ids.length || ids.length !== findings.length || new Set(ids).size !== ids.length)
     throw new AuditError('Select unique findings recorded in the QA report')
+  testCommand ??= lastFunctionalCheck(state)
   if (!hasText(testCommand)) throw new AuditError('Provide a trusted functional check with --test-command')
   const plan = state.plan
   const phases = plan.phases ?? []
   const taskIds = [...Object.keys(state.tasks), ...Object.keys(state.removedTasks ?? {})]
   const number = (id, pattern) => Number(pattern.exec(id)?.[1] ?? 0)
   let next = Math.max(0, ...taskIds.map(id => number(id, /^T(\d+)/i))) + 1
-  const phaseId = 'F' + (Math.max(0, ...phases.map(phase => number(phase.id, /^F(\d+)$/i))) + 1)
+  const phaseId = specialistPhaseId('FQA', phases.map(phase => phase.id))
   const fixes = findings.map(finding => {
     while (Object.hasOwn(state.taskIdAliases ?? {}, 'T' + next)) next++
     const references = attempt.contract.scenarios.filter(item => finding.scenarios.includes(item.id)).flatMap(item => item.tasks)
@@ -195,20 +197,21 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
   return jsonValue({
     name: plan.name, description: plan.description, maxParallel: plan.maxParallel, maxExecutors: plan.maxExecutors,
     requireReview: plan.requireReview, scopePolicy: plan.scopePolicy, rolePreferences: plan.rolePreferences,
-    phases: [...phases, { id: phaseId, title: 'QA corrections' }],
+    phases: [...phases, { id: phaseId, title: translate('QA corrections') }],
     tasks: [...existing, ...fixes],
     qaCorrections: { attempt: attempt.n, findings: findings.map(item => item.id).join(','), testCommand: testCommand.trim(),
       reportDigest: digest(attempt.report), delivery: attempt.contract.delivery },
   })
 }
 
-export function verifyQaCorrectionPlan(state, candidate, selected, { proposed, confirmed, dryRun }) {
+export function verifyQaCorrectionPlan(state, candidate, selected, { proposed, confirmed, dryRun, languages = [text => text] }) {
   const marker = candidate.qaCorrections
   const addsQaTask = candidate.tasks.some(task => !Object.hasOwn(state.tasks, task.id) && task.tags?.some(tag => QA_FINDING_TAG.test(tag)))
   if (!addsQaTask && selected === undefined) return null
   if (!marker || !proposed || (!dryRun && (!confirmed || String(marker.attempt) !== selected)))
     throw new AuditError('QA corrections require the proposed plan and explicit consent: sync-plan --propose --complete-qa <attempt> --confirmed-by-user')
-  if (!isDeepStrictEqual(candidate, qaCorrectionPlan(state, marker)))
+  // The proposal may have been written in another supported language; only the phase title depends on it.
+  if (!languages.some(translate => isDeepStrictEqual(candidate, qaCorrectionPlan(state, { ...marker, translate }))))
     throw new AuditError('The QA correction proposal changed; regenerate it and show the exact selection to the user')
   return marker
 }

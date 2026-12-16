@@ -109,7 +109,7 @@ test('QA carrega decisões de negócio, usa o projeto do achado e preserva o rel
     findings: [finding, { ...finding, id: 'Q2', scenarios: ['delivery-T1', 'delivery-T3'] }],
   }, at)
   const proposal = qaCorrectionPlan(state, { ...params, findings: 'Q1,Q2' })
-  assert.equal(proposal.phases.at(-1).id, 'F1')
+  assert.equal(proposal.phases.at(-1).id, 'FQA')
   assert.equal(proposal.tasks.at(-2).project, 'agenda')
   assert.equal(proposal.tasks.at(-1).project, undefined)
   state.qaReview.attempts[0].corrections = { findings: ['Q1'] }

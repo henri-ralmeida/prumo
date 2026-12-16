@@ -147,12 +147,11 @@ agent state before selecting exactly one current flow:
 | `failed` | Classify unchanged-contract correction versus an explicit contract change before retrying | review.md |
 | `blocked` | Resolve or wait for the recorded blocker; never route around it | recovery.md |
 | Every task terminal | Close-out and results flow (§6) | — |
-| Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: follow its run, workspace, attempt and findings exactly | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
+| Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: check the phase it names, then continue it in auto mode | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
 
-A dashboard prompt starts with `Prumo · … corrections · run … · …`: it selects the run and workspace and
-asks for a correction proposal. Show the proposal; the copy is not approval, since its tasks do not exist yet.
-One explicit approval of the exact proposal accepts its tasks: carry each through planning, execution and
-independent review without asking for the same approval again, unless the proposal changes.
+A dashboard prompt starts with `Prumo · … corrections · run … · phase …`. The user's click already accepted the selected findings and created their tasks in phase `FQA` or `FS` (later `FQA2`, `FS2`): never create them again.
+Check each task against its finding. If anything is missing or different, stop and tell the user. If everything matches, run `authorize --scope phase:<phase> --mode auto --confirmed-by-user`
+and carry the phase through planning, execution and independent review, asking only what any other auto phase asks.
 
 Persisted state wins over conversational recollection. Never route a task to an executor merely because
 the user requested implementation or because a plan file exists: its current discussion, planning,
@@ -462,7 +461,7 @@ independent review controls until everything is DONE again. Record existing cons
 commands without asking for the same approval again. If the user declines corrections, keep the findings;
 `audit-skip --reason <text> --confirmed-by-user` records that decision without implicitly accepting risks.
 Historical audits without the advisory flag retain their existing gates and re-audit requirements.
-Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility. For a requested quality review across the entire delivery, use [spec-qa](references/spec-qa/SKILL.md). Present the QA scope before starting the review, and let the user select findings in the Spec QA card and approve the proposed corrections in the main chat.
+Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility. For a requested quality review across the entire delivery, use [spec-qa](references/spec-qa/SKILL.md). Present the QA scope before starting the review, and let the user select findings in the Spec QA card and create their corrections there.
 
 When the user explicitly requests QA before delivery, propose a snapshot with `qa-propose --allow-in-progress` and show the scope and isolated environment for approval. Partial reports record what is verifiable on that snapshot. A review of the completed delivery is required before findings can become correction tasks.
 

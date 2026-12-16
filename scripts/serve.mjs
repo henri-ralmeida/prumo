@@ -11,7 +11,7 @@ import { eventLogPath } from './task-renumber.mjs'
  */
 import { createServer } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync, existsSync, readdirSync, statSync, fstatSync, openSync, readSync, closeSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync, statSync, fstatSync, openSync, readSync, closeSync, mkdirSync, rmSync } from 'node:fs'
 import { execFile, execFileSync } from 'node:child_process'
 import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -609,6 +609,42 @@ const diagnostic = GLOBAL ? dashboardDiagnostics({ version: VERSION, port: PORT 
 diagnostic('startup', { node: process.version, platform: process.platform })
 const EMPTY_STATE = { plan: { name: '', phases: [] }, tasks: {}, derived: {}, empty: true }
 
+const engineCommand = (target, ...args) => new Promise((resolve, reject) => execFile(process.execPath, [ENGINE, ...args, '--run', target.run],
+  { cwd: target.root, env: { ...process.env, PRUMO_ROOT: target.root, GRAPH_ROOT: target.root, PRUMO_LANG: LANG }, windowsHide: true, timeout: 30000 },
+  (error, stdout, stderr) => error ? reject(new Error((stderr || stdout || error.message).trim())) : resolve()))
+
+/* O clique do usuário no painel é o aceite dos achados marcados: cria as tarefas no plano pelos mesmos comandos do motor,
+   com as mesmas recusas, e não autoriza nem inicia a execução. */
+async function createCorrections(res, selected, body) {
+  let role, attempt, findings
+  try { ({ role, attempt, findings } = JSON.parse(body)) } catch { return json(res, 400, { error: 'invalid JSON' }) }
+  if (!['qa', 'security'].includes(role) || !Number.isSafeInteger(attempt) || attempt < 1 || !Array.isArray(findings) || !findings.length ||
+      !findings.every(id => typeof id === 'string' && /^[A-Za-z][\w.-]*$/.test(id)))
+    return json(res, 400, { error: 'role, attempt and findings are required' })
+  const statePath = join(selected.graphDir, selected.run, 'state.json')
+  const plans = join(selected.graphDir, 'plans'), file = join(plans, `${selected.run}-${role}-${attempt}-${randomUUID()}.plan.json`)
+  try {
+    const state = JSON.parse(readFileSync(statePath, 'utf8'))
+    mkdirSync(plans, { recursive: true })
+    const choice = ['--attempt', String(attempt), '--findings', findings.join(',')]
+    if (role === 'qa') {
+      await engineCommand(selected, 'qa-fix-plan', ...choice, '--out', file)
+      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', '--complete-qa', String(attempt), '--confirmed-by-user')
+    } else {
+      // A auditoria antiga, que bloqueia a entrega, corrige todos os achados bloqueantes e não aceita seleção.
+      const advisory = state.securityAudit?.advisory === true
+      await engineCommand(selected, 'audit-fix-plan', ...(advisory ? choice : []), '--out', file)
+      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', ...(advisory ? ['--complete-audit', String(attempt), '--confirmed-by-user'] : []))
+    }
+    const { tasks } = JSON.parse(readFileSync(statePath, 'utf8'))
+    const created = Object.values(tasks).filter(task => !Object.hasOwn(state.tasks, task.id))
+    json(res, 200, { phase: created[0].phase, tasks: created.map(({ id, tags }) => ({ id, tags })) })
+  } catch (error) {
+    rmSync(file, { force: true })
+    json(res, 409, { error: error.message })
+  }
+}
+
 const server = createServer((req, res) => {
   try {
   const url = new URL(req.url, `http://localhost:${PORT}`)
@@ -628,7 +664,7 @@ const server = createServer((req, res) => {
   const selected = selectedGraph(url)
   const run = selected?.run
 
-  if (url.pathname === '/api/agent-limit') {
+  if (['/api/agent-limit', '/api/corrections'].includes(url.pathname)) {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST required' })
     const origin = req.headers.origin
     let source, host
@@ -646,6 +682,7 @@ const server = createServer((req, res) => {
     req.on('data', chunk => { if (!oversized) { body += chunk; if (Buffer.byteLength(body) > 2048) { oversized = true; body = '' } } })
     req.on('end', async () => {
       if (oversized) return json(res, 413, { error: 'request too large' })
+      if (url.pathname === '/api/corrections') return createCorrections(res, selected, body)
       let max, allRuns
       try { const value = JSON.parse(body); max = value.maxAgents; allRuns = value.allRuns ?? false } catch { return json(res, 400, { error: 'invalid JSON' }) }
       if (!Number.isSafeInteger(max) || max < 1) return json(res, 400, { error: 'maxAgents must be a positive integer' })
