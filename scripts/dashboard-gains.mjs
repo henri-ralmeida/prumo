@@ -243,6 +243,30 @@ export function renderLockedSelect(id, role, doubts, tr, esc) {
 }
 
 /** A classification that teaches: underlined, it opens a plain-language explanation of what it means. */
+/* Só o comprovado pede correção. Alarme falso e inconclusivo têm seção, cor e selo próprios, para ninguém os tomar por mais um item a corrigir. */
+export function verdictLook() {
+  return {
+    inconclusive: { label: 'Inconclusive', heading: 'Inconclusive: there is nothing to select', note: 'It was not possible to confirm or rule out. It only becomes a correction if it is proven.', icon: '<path d="M4.4 4.6a1.7 1.7 0 1 1 2.5 1.5c-.6.3-.9.6-.9 1.2M6 9.1v.1"/>' },
+    'false-alarm': { label: 'False alarm', heading: 'False alarms: nothing to correct', note: 'Checked, and the system is already right. They stay here only as a record.', icon: '<path d="M3 6.2l2 2 4-4.4"/>' },
+  }
+}
+export function verdictClass(finding) {
+  return Object.hasOwn(verdictLook(), finding.proof?.verdict ?? '') ? ` verdict-${finding.proof.verdict}` : ''
+}
+export function renderVerdictBadge(finding, tr, esc) {
+  if (!verdictClass(finding)) return ''
+  const { label, icon } = verdictLook()[finding.proof.verdict]
+  return `<span class="verdict-badge"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>${esc(tr(label))}</span>`
+}
+/** Splits the cards by what the reader has to do with them: correct, answer or just know. */
+export function renderFindingGroups(findings, card, heading, tr, esc) {
+  const grid = list => `<div class="security-card-grid finding-card-grid">${list.map(card).join('')}</div>`
+  const main = findings.filter(finding => !verdictClass(finding))
+  return (main.length ? `<h3>${esc(tr(heading))}</h3>${grid(main)}` : '') + Object.entries(verdictLook()).map(([verdict, look]) => {
+    const list = findings.filter(finding => finding.proof?.verdict === verdict)
+    return list.length ? `<section class="verdict-group verdict-${verdict}"><h3>${esc(tr(look.heading))}</h3><p class="verdict-note">${esc(tr(look.note))}</p>${grid(list)}</section>` : ''
+  }).join('')
+}
 export function renderTerm(kind, value, label, esc) {
   return `<button type="button" class="term" aria-haspopup="dialog" data-term="${esc(kind)}" data-value="${esc(value)}" onclick="showTerm(this)">${esc(label)}</button>`
 }
@@ -313,8 +337,8 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection, floor
     const meta = [finding.cwe ? renderTerm('cwe', finding.cwe, finding.cwe, esc) : esc(tr('Not recorded')), ...scores,
       ...(finding.severityFloor?.class ? [floor(finding.severityFloor.class)] : []),
       ...(finding.lgpd ?? []).map(article => renderTerm('lgpd', article, `LGPD ${article}`, esc)), ...(finding.taskRefs?.length ? [esc(finding.taskRefs.join(', '))] : [])].join(' · ')
-    return `<article class="security-card security-finding finding-card" data-audit-finding="${esc(finding.id)}">
-      <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${renderTerm('severity', severity, tr(severity), esc)}</span></div>
+    return `<article class="security-card security-finding finding-card${verdictClass(finding)}" data-audit-finding="${esc(finding.id)}">
+      <div class="security-card-heading"><b>${esc(finding.id)}</b>${renderVerdictBadge(finding, tr, esc)}${finding.proof?.verdict === 'false-alarm' ? '' : `<span class="sev sev-${severity}">${renderTerm('severity', severity, tr(severity), esc)}</span>`}</div>
       <h4 class="finding-title">${esc(finding.title)}</h4>${finding.proof && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`}
       ${!revalidating && selection?.eligible.has(finding.id) ? selection.doubts?.size ? renderLockedSelect(finding.id, 'security', [...selection.doubts], tr, esc) : `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${meta}</p>
@@ -328,8 +352,8 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection, floor
     : `<p class="security-empty">${esc(tr(view.coverage ? 'The auditor recorded nothing left to check.' : 'This report does not say what was left unchecked.'))}</p>`
   const checkedList = view.coverage ? `<details><summary>${esc(tr('Checked areas ({0})', view.coverage.checked.length))}</summary><ul>${view.coverage.checked.map(item => `<li>${esc(item)}</li>`).join('')}</ul></details>` : ''
   const coverage = view.coverage === undefined ? '' : `<section class="security-card-section security-coverage"><h3>${esc(tr('Not checked'))}</h3>${gapList}${checkedList}</section>`
-  const findingCards = findings.map(finding => findingCard(finding, false)).join('') + previous.map(finding => findingCard(finding, true)).join('')
-  return `<section class="security-card-section"><h3>${esc(tr('Recorded findings'))}</h3>${findingCards ? `<div class="security-card-grid finding-card-grid">${findingCards}</div>` : `<p class="security-empty">${esc(tr(view.state === 'running' ? empty : 'No findings recorded.'))}</p>`}</section>${coverage}
+  const findingCards = renderFindingGroups([...findings, ...previous], finding => findingCard(finding, !findings.includes(finding)), 'Recorded findings', tr, esc)
+  return `<section class="security-card-section">${findingCards || `<h3>${esc(tr('Recorded findings'))}</h3><p class="security-empty">${esc(tr(view.state === 'running' ? empty : 'No findings recorded.'))}</p>`}</section>${coverage}
     <details class="security-card-section"><summary>${esc(tr('Audit attempts'))}</summary>${attempts.length ? `<div class="security-card-grid">${attemptCards}</div>` : `<p class="security-empty">${esc(tr('Not recorded'))}</p>`}</details>`
 }
 

@@ -2770,6 +2770,7 @@
   "Select the proven findings and use Create tasks and copy prompt. Each correction carries the cause, the steps that reproduce the problem and the test it has to pass, and the executor and the reviewer receive the same proof": "Selecione os achados comprovados e use Criar tarefas e copiar prompt. Cada correção leva a causa, os passos que reproduzem o problema e o teste que precisa passar, e o executor e o revisor recebem a mesma prova",
   "Run Spec QA and Spec Security at the same time. Each one uses its own agent, folder and data, and the corrections of one no longer make the report of the other outdated": "Rode o Spec QA e o Spec Segurança ao mesmo tempo. Cada um usa agente, pasta e dados próprios, e as correções de um não desatualizam mais o relatório do outro",
   "Spec QA can also test in staging when you approve it in the contract, with a test account and only the records you allow. Production stays out, and Spec Security keeps attacking only the isolated copy": "O Spec QA também pode testar em homologação quando você aprova no contrato, com conta de teste e só os registros que você permitir. Produção fica de fora, e o Spec Segurança continua atacando apenas a cópia isolada",
+  "Spec reports separate what needs a correction from inconclusive points and false alarms, each with its own section, color and badge": "Os relatórios dos Specs separam o que precisa de correção dos pontos inconclusivos e dos alarmes falsos, cada um com seção, cor e selo próprios",
   "Spec QA and Spec Security pulse on the board from the beginning of the plan. Open the card to see what it does, choose between waiting for the delivery and checking now, and copy the prompt that starts it; nothing runs before your OK in the chat": "O Spec QA e o Spec Segurança piscam no quadro desde o começo do plano. Abra o card para ver o que ele faz, escolha entre esperar a entrega terminar e verificar agora, e copie o prompt que o inicia; nada roda antes do seu OK no chat",
   "Improved — Board and reports": "Melhorado — Quadro e relatórios",
   "Read one finding per line, with the text using the full width of the panel, and see the proof, the false alarm or what was missing in the finding itself": "Leia um achado por linha, com o texto na largura toda do painel, e veja no próprio achado a prova, o alarme falso ou o que faltou",
@@ -2833,5 +2834,9 @@
   "Why it is not a problem:": "Por que não é um problema:",
   "What was missing:": "O que faltou:",
   "In this system:": "Neste sistema:",
-  "In general:": "Em geral:"
+  "In general:": "Em geral:",
+  "Inconclusive: there is nothing to select": "Inconclusivos: não há o que selecionar",
+  "It was not possible to confirm or rule out. It only becomes a correction if it is proven.": "Não foi possível confirmar nem descartar. Só vira correção se for comprovado.",
+  "False alarms: nothing to correct": "Alarmes falsos: nada a corrigir",
+  "Checked, and the system is already right. They stay here only as a record.": "Foram verificados e o sistema já está certo. Ficam aqui só como registro."
 }

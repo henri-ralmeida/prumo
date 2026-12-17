@@ -128,7 +128,10 @@ test('o Spec aparece investigando enquanto roda, e ao terminar só os achados co
   const cards = ui.nodes.get('#securityCards').innerHTML
   assert.match(cards, /Deixado de lado por você<\/dt><dd>Sem regra &lt;ainda&gt;/)
   assert.deepEqual([...cards.matchAll(/data-security-select="(F\d)"/g)].map(match => match[1]), ['F1'])
-  assert.match(cards, /Alarme falso[\s\S]*A entrada &lt;recusa&gt;[\s\S]*Regra aprovada/i, 'O descartado diz o que protege, e o inconclusivo diz o que faltou')
+  assert.match(cards, /Inconclusivos: não há o que selecionar[\s\S]*verdict-inconclusive"[\s\S]*Regra aprovada[\s\S]*Alarmes falsos: nada a corrigir[\s\S]*verdict-false-alarm"[\s\S]*A entrada &lt;recusa&gt;/, 'O inconclusivo diz o que faltou, e o descartado diz o que protege, cada um na própria seção')
+  assert.ok(cards.indexOf('data-security-select=') < cards.indexOf('verdict-group'), 'O que pode ser corrigido vem antes e separado')
+  assert.doesNotMatch(cards.slice(cards.indexOf('verdict-group')), /type="checkbox"/, 'Alarme falso e inconclusivo não têm o que selecionar')
+  assert.doesNotMatch(cards.slice(cards.indexOf('verdict-group verdict-false-alarm')), /data-term="severity"/, 'O que não é problema não tem gravidade')
   assert.match(ui.nodes.get('#securityDescription').innerHTML, /Comprovados: 1 · Alarmes falsos: 1 · Inconclusivos: 1/)
   delete state.securityAuditView.findings[2].proof.setAside
   state.securityAuditView.findings.shift()
@@ -242,8 +245,12 @@ test('clicar em uma classificação mostra o significado dela em português, com
   ui.render({ ...createGuideDemoData('security'), securityAuditView: { state: 'done', attempts: [], findings: [{ id: 'F9', proof: { verdict: 'proven', steps: ['Enviar preço zero'], observed: 'O pedido foi aceito' } }] } })
   ui.run('showTerm(button)', { button, innerWidth: 400, innerHeight: 800 })
   assert.match(panel.innerHTML, /Entender a CWE-602[\s\S]*Como foi encontrado aqui[\s\S]*Enviar preço zero[\s\S]*O pedido foi aceito/, 'A explicação conta o que foi visto neste sistema')
+  assert.match(panel.innerHTML, /panel-x[^>]*[\s\S]*aria-label="Fechar"/)
+  assert.equal(panel.className, 'lock-panel term-panel')
+  ui.run('showTerm(button)', { button: { ...button, dataset: { term: 'severity', value: 'medium' } }, innerWidth: 400, innerHeight: 800 })
+  assert.equal(panel.className, 'lock-panel term-panel sev-medium', 'A explicação usa a cor da gravidade em que a pessoa clicou')
   ui.run('showTerm(button)', { button: { dataset: { term: 'floor', value: 'desconhecido' } } })
-  assert.equal(opened, 2, 'Sem explicação, nada abre')
+  assert.equal(opened, 3, 'Sem explicação, nada abre')
 })
 
 test('a auditoria que bloqueia a entrega traz os achados bloqueantes marcados e travados', () => {
