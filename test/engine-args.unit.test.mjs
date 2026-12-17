@@ -12,7 +12,7 @@ const commands = ['init', 'migrate', 'sync-plan', 'reorder-phases', 'status', 'r
   'begin-phase-discussion', 'skip-phase-discussion', 'finish-phase-discussion', 'plan-phase', 'skip-phase-planning', 'finish-phase-planning',
   'begin-discussion', 'skip-discussion', 'finish-discussion', 'plan-task', 'skip-planning', 'finish-planning', 'start', 'progress',
   'review', 'review-progress', 'refresh-contract', 'validate', 'done', 'fail', 'retry', 'block', 'unblock', 'skip', 'note',
-  'pause-replanning', 'set-agent-limit', 'audit-enable', 'audit-skip', 'audit-start', 'audit-finish', 'audit-accept', 'audit-status', 'audit-fix-plan', 'audit-cvss']
+  'pause-replanning', 'set-agent-limit', 'audit-enable', 'audit-skip', 'audit-start', 'audit-finish', 'audit-accept', 'audit-status', 'audit-fix-plan', 'audit-cvss', 'audit-weakness']
 
 test('reaproveitamento explícito é limitado ao fechamento do planejamento de fase', () => {
   assert.deepEqual(parseEngineArgs('finish-phase-planning', ['F1', '--plan-dir', 'plans', '--reuse-unchanged-plans']),

@@ -247,6 +247,22 @@ export function renderTerm(kind, value, label, esc) {
   return `<button type="button" class="term" aria-haspopup="dialog" data-term="${esc(kind)}" data-value="${esc(value)}" onclick="showTerm(this)">${esc(label)}</button>`
 }
 
+/** The explanation of a weakness in layers: one sentence first, and a single disclosure that holds the questions, including how it was found in this system. */
+export function renderWeaknessHelp(help, finding, tr, esc) {
+  const [what, example, harm, prevention] = help.sections.map(([, text]) => text), proof = finding?.proof
+  const part = (label, body) => `<details><summary>${esc(tr(label))}</summary><div>${body}</div></details>`
+  const note = (label, text) => text ? `<p><b>${esc(tr(label))}</b> ${esc(text)}</p>` : ''
+  const steps = proof?.steps?.length ? `<ol>${proof.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : ''
+  const found = !proof ? finding?.evidence ? part('How it was found here', `<p>${esc(finding.evidence)}</p>`) : ''
+    : proof.verdict === 'proven' ? part('How it was found here', steps + note('What happened:', proof.observed) + note('Nearby case that worked:', proof.control))
+      : part('How it was checked here', note('What was tested:', proof.tried) + note('Why it is not a problem:', proof.reason) + note('What was missing:', proof.missing))
+  // Um alarme falso não tem o que corrigir neste sistema; só a orientação geral continua útil.
+  const local = proof && proof.verdict !== 'proven' ? '' : finding?.remediation
+  return `<p class="term-lead">${esc(help.lead ?? example)}</p><details class="term-more"><summary>${esc(tr('Understand {0}', help.code))}</summary>
+    ${part('What it is', `<p>${esc(what)}</p>${help.lead ? `<p>${esc(example)}</p>` : ''}`)}${found}${part('What it can cause', `<p>${esc(harm)}</p>`)}
+    ${part('How to solve it', local ? note('In this system:', local) + note('In general:', prevention) : `<p>${esc(prevention)}</p>`)}</details>`
+}
+
 /** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. Without an action, returns only the content, for a section that already has its own buttons. */
 export function renderFindingOverview(findings, severities, learn, action, tr, esc) {
   const proven = findings.filter(finding => !finding.proof || finding.proof.verdict === 'proven')

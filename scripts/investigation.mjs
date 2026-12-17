@@ -64,6 +64,7 @@ const COMMON_RULES = [
 const ROLE_RULES = {
   qa: ['Follow the journey of the person who uses the product, from the entry to the saved result, and check the rule that was approved. A different taste or an unrequested improvement is not a defect.'],
   security: ['Attack only the approved local environment and your isolated copy, with the smallest safe demonstration that shows the impact. Nothing destructive, no load or denial of service, and no data leaves this machine.',
+    'Before recording a weakness, run audit-weakness <CWE-id> and follow its card: every condition of confirmOnlyIf was observed, nothing in notThisIf applies and minimumProof was collected. If a condition could not be observed, the verdict is inconclusive. If the card of a neighbor in confusedWith fits better, use that code. Test data and a local copy are how this investigation works, so they never rule out a weakness by themselves. When the control named in minimumProof does not exist in this system, use the nearest legitimate case that works.',
     'Check the protections along the whole path (authentication, authorization, validation, framework and configuration) before concluding: a protection that really stops the attack makes it a false alarm.'],
 }
 const STEPS = [

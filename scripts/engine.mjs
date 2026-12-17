@@ -67,7 +67,7 @@
  *   node $ENGINE note <task> --text "<text>"
  *   node $ENGINE audit-enable --confirmed-by-user | audit-skip --reason <text> --confirmed-by-user
  *   node $ENGINE audit-start --agent <auditor> --environment <local URL> --confirmed-by-user
- *   node $ENGINE audit-finish --report <report.json> | audit-accept <finding> --reason <text> --confirmed-by-user | audit-status | audit-cvss <vector>
+ *   node $ENGINE audit-finish --report <report.json> | audit-accept <finding> --reason <text> --confirmed-by-user | audit-status | audit-cvss <vector> | audit-weakness <CWE-id>
  *   node $ENGINE audit-fix-plan [--out <file.json>] [--test-command <command>]   (proposes a fix phase for blocking findings; apply it with sync-plan --propose)
  *   node $ENGINE runs
  */
@@ -110,6 +110,7 @@ import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reported
 import { scoreCvss4 } from './cvss4.mjs'
 import { settleAuditFinding, refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
 import { openDoubts, openTasks, proofCounts, provenFinding } from './specialist-findings.mjs'
+import { weaknessCard } from './weakness-criteria.mjs'
 import { settleQaFinding, cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief, qaReviewView, QA_FINDING_TAG, startQaReview, verifyQaCorrectionPlan } from './qa-review.mjs'
 import { newCommandRecord, recordCommand } from './command-metrics.mjs'
 import { questionAnswerOrigin, USER_VERIFIED_ANSWERS, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
@@ -160,6 +161,14 @@ if (cmd === 'audit-cvss') {
   try { console.log(JSON.stringify({ vector, ...scoreCvss4(vector) }, null, 2)) } catch (error) {
     die(tr('audit-cvss: {0}', refusalText(error, tr)))
   }
+  process.exit(0)
+}
+
+// Read-only and offline too: what has to be observed before a weakness is recorded, and what is often mistaken for it.
+if (cmd === 'audit-weakness') {
+  try { args = parseEngineArgs(cmd, rest) } catch (error) { die(error.message) }
+  const code = args._[0] ?? die(tr('audit-weakness <CWE-id>'))
+  console.log(JSON.stringify(weaknessCard(code) ?? die(tr('audit-weakness: {0} is not a weakness of the official list', code)), null, 2))
   process.exit(0)
 }
 
@@ -3670,8 +3679,8 @@ const commands = {
     if (args.role === 'security') return console.log(JSON.stringify(securityBrief(state, brief), null, 2))
     if (args.role === 'qa') return console.log(JSON.stringify(auditAction(() => qaReviewBrief(state)), null, 2))
     const task = getTask(state, args._[0])
-    const proven = provenFinding(state, task)
-    console.log(JSON.stringify({ ...taskBrief(state, task, args.role, brief, reviewDenominator(task)), ...(proven ? { provenFinding: proven } : {}) }, null, 2))
+    const proven = provenFinding(state, task), weakness = proven?.finding.cwe && weaknessCard(proven.finding.cwe)
+    console.log(JSON.stringify({ ...taskBrief(state, task, args.role, brief, reviewDenominator(task)), ...(proven ? { provenFinding: { ...proven, ...(weakness ? { weakness } : {}) } } : {}) }, null, 2))
   },
   'set-role'() {
     const name = runName(), state = loadState(name)

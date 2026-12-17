@@ -300,7 +300,7 @@ Finding fields:
 - `id`: unique, `F` followed by a number; never a task-like id such as `T3`.
 - `severity`: `critical|high|medium|low|info`. It matches the band of the final score, unless a valid `severityFloor` lifts it to `high`.
 - `title`, `attackPath`, `evidence`, `reproduction`, `remediation`: required, nonempty, structured so a fix task can be created from them.
-- `cwe`: the most specific weakness, such as `CWE-639`. Boundary between two common ones: a price or other business parameter the server trusts from the client is `CWE-602` (client-side enforcement of server-side security); assigning client-supplied values to object fields in bulk (role, owner) is `CWE-915`.
+- `cwe`: the most specific weakness, such as `CWE-639`. Before choosing it, run `audit-weakness CWE-639` (read-only, no run needed) and check the finding against the card: `confirmOnlyIf` lists what must have been observed, `notThisIf` what is often mistaken for it, `confusedWith` the neighboring codes and `minimumProof` the evidence to record. A condition that could not be observed makes the finding `inconclusive`. A card without these fields brings the official definition: confirm each element of it the same way. Boundary between two common ones: a price or other business parameter the server trusts from the client is `CWE-602` (client-side enforcement of server-side security); assigning client-supplied values to object fields in bulk (role, owner) is `CWE-915`.
 - `taskRefs`: existing tasks; empty for a finding that belongs to no single task.
 - `location` (optional): `file:line`, route or both, at most 300 characters.
 - `wstg` (optional, recommended): unique ids like `WSTG-ATHZ-04`; the engine checks the format only.

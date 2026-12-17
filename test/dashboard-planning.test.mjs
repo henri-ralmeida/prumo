@@ -233,14 +233,17 @@ test('marcar todas escolhe só o que pode virar correção, espera as dúvidas e
 test('clicar em uma classificação mostra o significado dela em português, com o nome oficial e o link', () => {
   const ui = dashboard('pt-BR')
   ui.render(createGuideDemoData('security'))
-  const button = { dataset: { term: 'cwe', value: 'CWE-602' }, getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 0 }) }, panel = ui.run("$('#termHelp')")
+  const button = { dataset: { term: 'cwe', value: 'CWE-602' }, closest: () => ({ dataset: { auditFinding: 'F9' } }), getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 0 }) }, panel = ui.run("$('#termHelp')")
   let opened = 0
   panel.showPopover = () => { opened++ }
   panel.getBoundingClientRect = () => ({ width: 10, height: 10 })
   ui.run('showTerm(button)', { button, innerWidth: 400, innerHeight: 800 })
-  assert.match(panel.innerHTML, /Regra de segurança aplicada só na tela[\s\S]*Client-Side Enforcement[\s\S]*Como evitar[\s\S]*definitions\/602\.html" target="_blank" rel="noopener noreferrer"/)
+  assert.match(panel.innerHTML, /Regra de segurança aplicada só na tela[\s\S]*Client-Side Enforcement[\s\S]*Como resolver[\s\S]*definitions\/602\.html" target="_blank" rel="noopener noreferrer"/)
+  ui.render({ ...createGuideDemoData('security'), securityAuditView: { state: 'done', attempts: [], findings: [{ id: 'F9', proof: { verdict: 'proven', steps: ['Enviar preço zero'], observed: 'O pedido foi aceito' } }] } })
+  ui.run('showTerm(button)', { button, innerWidth: 400, innerHeight: 800 })
+  assert.match(panel.innerHTML, /Entender a CWE-602[\s\S]*Como foi encontrado aqui[\s\S]*Enviar preço zero[\s\S]*O pedido foi aceito/, 'A explicação conta o que foi visto neste sistema')
   ui.run('showTerm(button)', { button: { dataset: { term: 'floor', value: 'desconhecido' } } })
-  assert.equal(opened, 1, 'Sem explicação, nada abre')
+  assert.equal(opened, 2, 'Sem explicação, nada abre')
 })
 
 test('a auditoria que bloqueia a entrega traz os achados bloqueantes marcados e travados', () => {

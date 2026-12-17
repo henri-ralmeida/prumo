@@ -84,6 +84,7 @@ test('o Spec investiga na própria rodada: sem prova não há relatório, e só 
   assert.match(T2.summary, /Proven cause: src\/flow\.js:10/)
   assert.match(T2.validation[0].expect, /fails without the correction passes: The retry keeps a single result/)
   assert.equal(read(f, 'brief', 'T2', '--role', 'executor').provenFinding.proof.control, 'A nearby request worked')
+  assert.equal(read(f, 'brief', 'T2', '--role', 'executor').provenFinding.weakness, undefined, 'A divergência de QA não tem ficha de falha de segurança')
 })
 
 test('QA e Segurança investigam e corrigem ao mesmo tempo sem invalidar um ao outro', { timeout: 300000 }, t => {
@@ -93,6 +94,10 @@ test('QA e Segurança investigam e corrigem ao mesmo tempo sem invalidar um ao o
 
   security.finish({ F1: proven, F2: falseAlarm })
   correct(f, 'security', 'security-fixes.json')
+  for (const role of ['executor', 'reviewer']) {
+    const { weakness } = read(f, 'brief', 'T2', '--role', role).provenFinding
+    assert.ok(weakness.code === 'CWE-693' && weakness.definition && weakness.confirmOnlyIf, 'Quem corrige e quem revisa recebem a ficha, para fechar o problema certo')
+  }
   f.ok('authorize', '--scope', 'phase:FS', '--mode', 'auto', '--confirmed-by-user')
   const accepted = f.state().tasks.T2.executionAuthorization
   qa.finish({ Q1: proven })

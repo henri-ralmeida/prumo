@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { renderWeaknessHelp } from '../scripts/dashboard-gains.mjs'
+import { WEAKNESS_CRITERIA, WEAKNESS_DEFINITIONS, weaknessCard } from '../scripts/weakness-criteria.mjs'
 import { GLOSSARY_NOTICE, SECURITY_GLOSSARY as glossary, explainClassification } from '../scripts/security-glossary.mjs'
 import { AUDIT_SEVERITIES, SEVERITY_FLOOR_CLASSES } from '../scripts/security-audit.mjs'
 import { messages } from '../scripts/i18n.mjs'
@@ -69,4 +73,53 @@ test('gravidade, nota, agravante e cada artigo da LGPD aceitos no relatório tê
   assert.match(explain('lgpd', 'art. 46').sections[0][1], /medidas de segurança/)
   assert.match(explain('cvss', 'CVSS-B 5.3').sections[1][1], /nota base/)
   assert.match(explain('cvss', 'CVSS-BE 5.3').sections[1][1], /ajustada ao seu sistema/)
+})
+
+test('a pessoa lê uma comparação simples, e uma única seta guarda o restante, com o que foi visto neste sistema', () => {
+  const help = explain('cwe', 'CWE-639'), tr = (text, value) => text.replace('{0}', value), esc = text => String(text).replaceAll('<', '&lt;')
+  assert.ok(help.lead && help.lead !== help.sections[1][1])
+  const show = finding => renderWeaknessHelp(help, finding, tr, esc)
+  const proven = show({ remediation: 'Conferir o dono', proof: { verdict: 'proven', steps: ['Criar <b>'], observed: 'Devolveu', control: 'Recusou' } })
+  assert.ok(proven.indexOf(help.lead) < proven.indexOf('<details'), 'A comparação aparece sem abrir nada')
+  assert.equal(proven.match(/<details/g).length, 5)
+  assert.equal(proven.match(/<details[^>]* open/), null, 'Nada começa aberto, para a explicação não ficar extensa')
+  assert.ok(proven.includes('Understand CWE-639') && proven.includes('How it was found here') && proven.includes('Conferir o dono'))
+  assert.ok(proven.includes('Criar &lt;b>'), 'Texto do relatório nunca vira código da página')
+  const falseAlarm = show({ remediation: 'Nada', proof: { verdict: 'false-alarm', tried: 'Tentou', reason: 'Recusa' } })
+  assert.ok(falseAlarm.includes('How it was checked here') && !falseAlarm.includes('In this system:'), 'Alarme falso não recebe correção')
+  assert.equal(show(undefined).match(/<details/g).length, 4, 'Sem achado, não inventa como foi encontrado')
+  assert.ok(renderWeaknessHelp({ ...help, lead: undefined }, undefined, tr, esc).includes(`term-lead">${esc(help.sections[1][1])}`))
+})
+
+test('cada comparação pertence a uma falha do dicionário e existe nos dois idiomas', () => {
+  const all = [...codes(glossary.types), ...codes(glossary.retired)]
+  for (const [id, pair] of Object.entries(glossary.analogies)) assert.ok(all.includes(id) && pair.length === 2 && pair.every(text => text.trim()), `CWE-${id}`)
+  for (const at of [0, 1]) assert.equal(new Set(Object.values(glossary.analogies).map(pair => pair[at])).size, Object.keys(glossary.analogies).length, 'Duas falhas não podem ter a mesma comparação')
+})
+
+test('a ficha da falha diz ao auditor o que observar, e uma falha sem critérios próprios exige cada ponto da definição', () => {
+  const card = weaknessCard('CWE-639')
+  for (const key of ['name', 'definition', 'confirmOnlyIf', 'notThisIf', 'confusedWith', 'minimumProof', 'whenInDoubt', 'source']) assert.ok(card[key]?.trim(), key)
+  const all = [...codes(glossary.types), ...codes(glossary.retired)]
+  for (const id of codes(glossary.types)) assert.ok(WEAKNESS_DEFINITIONS[id]?.trim(), `CWE-${id} sem definição oficial`)
+  for (const [id, lines] of Object.entries(WEAKNESS_CRITERIA)) {
+    assert.ok(all.includes(id) && lines.length === 5 && lines.every(text => text.trim()), `CWE-${id}`)
+    for (const [, near] of lines[2].matchAll(/CWE-(\d+)/g)) assert.ok(all.includes(near) && near !== id, `CWE-${id} aponta para CWE-${near}`)
+  }
+  const rare = weaknessCard('CWE-1319')
+  assert.match(rare.confirmOnlyIf, /Every element of the definition was observed/)
+  assert.equal(rare.notThisIf, undefined)
+  for (const value of ['CWE-99999', '639', 'CWE-0639', 'constructor', undefined]) assert.equal(weaknessCard(value), null)
+})
+
+test('audit-weakness mostra a ficha sem execução aberta e recusa um código fora da lista', () => {
+  const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/engine.mjs', import.meta.url)), 'audit-weakness', ...args], { encoding: 'utf8', env: { ...process.env, PRUMO_LANG: 'en', PRUMO_RUN: '' } })
+  const ok = run('CWE-639')
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.deepEqual(JSON.parse(ok.stdout), weaknessCard('CWE-639'))
+  const unknown = run('CWE-99999')
+  assert.equal(unknown.status, 1)
+  assert.match(unknown.stderr, /CWE-99999 is not a weakness of the official list/)
+  assert.equal(run().status, 1)
+  assert.match(run('--bogus').stderr, /Unknown option --bogus/)
 })
