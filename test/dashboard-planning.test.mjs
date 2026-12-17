@@ -191,6 +191,8 @@ test('marcar todas escolhe só o que pode virar correção, espera as dúvidas e
     const html = ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML
     const count = severity => html.match(new RegExp('<li class="sev-' + severity + '[^"]*"><b>(\\d+)'))?.[1]
     assert.deepEqual(['critical', 'high', 'medium', 'low'].map(count), ['0', '2', '0', '1'])
+    const end = ui.nodes.get('#' + role + 'EndOverview').innerHTML
+    assert.ok(end && html.includes(end), 'O fim repete o mesmo resumo do topo, junto da criação das tarefas')
     assert.match(html, /fora da conta: 2/)
     assert.match(html, new RegExp('data-select-all="' + role + '"'), 'O botão do topo fica junto do resumo')
     assert.match(page.split('id="' + role + 'PromptSection"')[1].split('</section>')[0], new RegExp('data-select-all="' + role + '"'), 'O botão do fim fica junto da criação das tarefas')

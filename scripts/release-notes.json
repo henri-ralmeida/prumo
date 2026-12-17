@@ -23,7 +23,7 @@
         "items": [
           "Click any of the six entities on the board to read what it does, when it acts and what you get from it. The panel has the shape and the color of its card, and takes you to the task in progress",
           "Read one finding per line, with the text using the full width of the panel, and see the proof, the false alarm or what was missing in the finding itself",
-          "Start each report with the number of proven problems of each severity, and use Select all, at the top or at the end, to choose every available correction at once",
+          "See the number of proven problems of each severity, in its own color, at the top and at the end of each report, and use Select all to choose every available correction at once",
           "In Spec Security, click any underlined classification to learn what it means, with an everyday example, what it can cause and how to prevent it. The dictionary covers the whole official list of weakness types, the LGPD articles and the scores, and works offline",
           "See the Spec QA and Spec Security connections in their own colors, with the dashed flow while they investigate or wait for corrections",
           "The Orchestrator card is now an octagon, and the outline of every card has the same thickness on all sides"

@@ -247,7 +247,7 @@ export function renderTerm(kind, value, label, esc) {
   return `<button type="button" class="term" aria-haspopup="dialog" data-term="${esc(kind)}" data-value="${esc(value)}" onclick="showTerm(this)">${esc(label)}</button>`
 }
 
-/** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. */
+/** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. Without an action, returns only the content, for a section that already has its own buttons. */
 export function renderFindingOverview(findings, severities, learn, action, tr, esc) {
   const proven = findings.filter(finding => !finding.proof || finding.proof.verdict === 'proven')
   const tiles = severities.map(severity => {
@@ -255,7 +255,8 @@ export function renderFindingOverview(findings, severities, learn, action, tr, e
     return `<li class="sev-${severity}${count ? '' : ' is-zero'}"><b>${count}</b>${learn ? renderTerm('severity', severity, tr(severity), esc) : `<span>${esc(tr(severity))}</span>`}</li>`
   }).join('')
   const aside = findings.length - proven.length
-  return `<section class="finding-overview"><h3>${esc(tr('Summary by severity'))}</h3><ul>${tiles}</ul>${aside ? `<p>${esc(tr('Only proven problems count. False alarms and doubts left out: {0}.', aside))}</p>` : ''}${action}</section>`
+  const summary = `<h3>${esc(tr('Summary by severity'))}</h3><ul>${tiles}</ul>${aside ? `<p>${esc(tr('Only proven problems count. False alarms and doubts left out: {0}.', aside))}</p>` : ''}`
+  return action === null ? summary : `<section class="finding-overview">${summary}${action}</section>`
 }
 
 export function renderSecurityAuditCards(view, tr, esc, locale, selection, floors = {}) {
