@@ -527,6 +527,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .term-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
   .term-actions a { color: #6ed3b1; }
   .term-actions .lbtn { margin-left: auto; }
+  /* Mesmo realce do X ao passar o mouse: o texto e o contorno clareiam, aqui no âmbar do Prumo. */
+  #securityDialog .term-actions .lbtn { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: none; color: var(--accent); transition: color .15s, border-color .15s; }
+  #securityDialog .term-actions .lbtn:hover { border-color: var(--accent); color: color-mix(in srgb, var(--accent) 60%, var(--text)); }
   .open-note { margin: 12px 0; padding: 12px 14px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: #1f190e; line-height: 1.55; }
   .open-note[hidden] { display: none; }
   :is(#qaDialog, #securityDialog) .corrections .open-note { color: var(--text); }
