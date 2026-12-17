@@ -170,6 +170,77 @@ test('um achado inconclusivo oferece o prompt que resolve só aquela dúvida, no
   }
 })
 
+test('marcar todas escolhe só o que pode virar correção, espera as dúvidas e o resumo conta só problemas comprovados', () => {
+  const real = { steps: ['passo'], runs: 2, observed: 'x', control: 'x', cause: 'arquivo:1', affected: 'x', regression: 'x' }
+  const page = html
+  for (const role of ['qa', 'security']) {
+    const ui = dashboard('pt-BR'), state = createGuideDemoData('security'), dialog = '#' + role + 'Dialog', field = role === 'qa' ? 'qaFinding' : 'securitySelect'
+    const findings = [['1', 'high', { verdict: 'proven', ...real }], ['2', 'high', { verdict: 'proven', ...real }], ['3', 'low', { verdict: 'proven', ...real }],
+      ['4', 'critical', { verdict: 'false-alarm', tried: 'x', reason: 'x' }], ['5', 'medium', { verdict: 'inconclusive', tried: 'x', missing: 'Regra' }]].map(([id, severity, proof]) => ({ id, severity, title: id, proof }))
+    const show = () => {
+      if (role === 'qa') state.qaReviewView = { state: 'ready', attempt: 1, results: [], findings }
+      else state.securityAuditView = { state: 'done', advisory: true, graphClosed: true, attempts: [{ n: 1, digest: 'r', endedAt: '2026-01-01T00:00:00Z' }], findings }
+      ui.render(state)
+      ui.run("CURRENT_RUN = 'entrega'; " + (role === 'qa' ? 'paintQaReview()' : 'paintSecurityBoard()'))
+    }
+    show()
+    const buttons = [{}, {}], inputs = ['1', '2', '3'].map(id => ({ checked: false, dataset: { [field]: id } }))
+    ui.nodes.get(dialog).querySelectorAll = selector => selector === '[data-select-all]' ? buttons : inputs
+    const toggle = () => ui.run("toggleAllFindings('" + role + "')"), chosen = () => [...ui.run("selectedFindings('" + role + "')")]
+    show()
+    const html = ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML
+    const count = severity => html.match(new RegExp('<li class="sev-' + severity + '[^"]*"><b>(\\d+)'))?.[1]
+    assert.deepEqual(['critical', 'high', 'medium', 'low'].map(count), ['0', '2', '0', '1'])
+    assert.match(html, /fora da conta: 2/)
+    assert.match(html, new RegExp('data-select-all="' + role + '"'), 'O botão do topo fica junto do resumo')
+    assert.match(page.split('id="' + role + 'PromptSection"')[1].split('</section>')[0], new RegExp('data-select-all="' + role + '"'), 'O botão do fim fica junto da criação das tarefas')
+    assert.equal(/data-term="severity"/.test(html), role === 'security', 'As explicações das classificações são do Spec Segurança')
+    assert.deepEqual(buttons.map(button => button.disabled), [true, true], 'Com dúvida em aberto, o topo e o fim ficam travados')
+    toggle()
+    assert.deepEqual(chosen(), [])
+    findings.at(-1).proof.setAside = 'Depois'
+    show()
+    assert.deepEqual(buttons.map(button => [button.disabled, button.hidden, button.textContent]), [[false, false, 'Selecionar todas (3)'], [false, false, 'Selecionar todas (3)']])
+    toggle()
+    assert.deepEqual(chosen(), ['1', '2', '3'])
+    assert.ok(inputs.every(input => input.checked))
+    assert.ok(buttons.every(button => button.textContent === 'Limpar seleção'))
+    const before = ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML
+    show()
+    assert.equal(ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML, before, 'Escolher não recria o relatório, para manter o foco e os detalhes abertos')
+    assert.ok(inputs.every(input => input.checked), 'A atualização ao vivo mantém a escolha')
+    toggle()
+    assert.deepEqual(chosen(), [])
+    assert.ok(inputs.every(input => !input.checked))
+    for (const finding of findings) delete finding.proof
+    show()
+    toggle()
+    assert.equal(chosen().length, 5, 'Relatórios anteriores à comprovação continuam aceitando a escolha direta')
+    if (role === 'qa') continue
+    Object.assign(findings[0], { accepted: true })
+    Object.assign(findings[1], { fixTask: 'T9' })
+    show()
+    assert.deepEqual(chosen(), ['3', '4', '5'], 'Risco aceito e correção já criada ficam de fora')
+    Object.assign(state.securityAuditView, { state: 'blocked', advisory: false, blocking: ['4'] })
+    ui.render(state)
+    ui.run('paintSecurityBoard()')
+    assert.deepEqual(buttons.map(button => button.hidden), [true, true], 'Correção obrigatória já vem marcada e não se desmarca')
+  }
+})
+
+test('clicar em uma classificação mostra o significado dela em português, com o nome oficial e o link', () => {
+  const ui = dashboard('pt-BR')
+  ui.render(createGuideDemoData('security'))
+  const button = { dataset: { term: 'cwe', value: 'CWE-602' }, getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 0 }) }, panel = ui.run("$('#termHelp')")
+  let opened = 0
+  panel.showPopover = () => { opened++ }
+  panel.getBoundingClientRect = () => ({ width: 10, height: 10 })
+  ui.run('showTerm(button)', { button, innerWidth: 400, innerHeight: 800 })
+  assert.match(panel.innerHTML, /Regra de segurança aplicada só na tela[\s\S]*Client-Side Enforcement[\s\S]*Como evitar[\s\S]*definitions\/602\.html" target="_blank" rel="noopener noreferrer"/)
+  ui.run('showTerm(button)', { button: { dataset: { term: 'floor', value: 'desconhecido' } } })
+  assert.equal(opened, 1, 'Sem explicação, nada abre')
+})
+
 test('a auditoria que bloqueia a entrega traz os achados bloqueantes marcados e travados', () => {
   const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
   state.securityAuditView = { state: 'blocked', graphClosed: true, blocking: ['F1', 'F2'],

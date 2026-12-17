@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createTranslator, messages } from './i18n.mjs'
-import { taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderLockedSelect } from './dashboard-gains.mjs'
+import { taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderFindingOverview, renderLockedSelect, renderTerm } from './dashboard-gains.mjs'
 import { createPrumoOnboarding, createGuideDemoFrameController } from './onboarding.mjs'
+import { GLOSSARY_NOTICE, SECURITY_GLOSSARY, explainClassification } from './security-glossary.mjs'
 import { createGuideDemoData } from './dashboard-guide-demo.mjs'
 import { recordedAgentTiming } from './recorded-timing.mjs'
 import { isReadyForReview, isReviewRejected } from './review-readiness.mjs'
@@ -22,16 +23,19 @@ export function dashboardWithCatalog(html) {
     [['plan', '#241d3d', 'var(--planning)', 'M366 19H110V38'], ['exec', '#34200f', 'var(--running)', 'M366 19V38'], ['rev', '#12293a', 'var(--review)', 'M366 19H622V38']]
       .map(([role, track, colour, path]) => '<path style="stroke:' + track + '" d="' + path + '"/><path class="s-flow" data-role="' + role + '" style="stroke:' + colour + '" d="' + path.replace('M366 19', 'M366 0V19') + '"/>').join('') + '</svg>'
   const block = '/*PRUMO_I18N_START*/\nconst PRUMO_MESSAGES = ' + JSON.stringify(messages) + '\n' + createTranslator.toString() + '\n/*PRUMO_I18N_END*/'
+  const glossary = '/*PRUMO_GLOSSARY_START*/\n/* ' + GLOSSARY_NOTICE + ' */\nconst PRUMO_GLOSSARY = ' + JSON.stringify(SECURITY_GLOSSARY) + '\n/*PRUMO_GLOSSARY_END*/'
   const guide = '/*PRUMO_GUIDE_START*/\n' + createGuideDemoData.toString() + '\n' + createGuideDemoFrameController.toString() + '\n' + createPrumoOnboarding.toString() + '\n/*PRUMO_GUIDE_END*/'
   if (!html.includes('/*PRUMO_I18N_START*/')) throw new Error('Dashboard translation marker missing')
   if (!html.includes('/*PRUMO_GAIN_HELPERS_START*/')) throw new Error('Dashboard gain-helper marker missing')
+  if (!html.includes('/*PRUMO_GLOSSARY_START*/')) throw new Error('Dashboard glossary marker missing')
   if (!html.includes('/*PRUMO_GUIDE_START*/')) throw new Error('Dashboard onboarding marker missing')
   const helpers = '/*PRUMO_GAIN_HELPERS_START*/\n' +
-    [recordedAgentTiming, isReadyForReview, isReviewRejected, taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderLockedSelect].map(fn => fn.toString()).join('\n\n') +
+    [recordedAgentTiming, isReadyForReview, isReviewRejected, taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderFindingOverview, renderLockedSelect, renderTerm, explainClassification].map(fn => fn.toString()).join('\n\n') +
     '\n/*PRUMO_GAIN_HELPERS_END*/'
   return html
     .replace(/\/\*PRUMO_I18N_START\*\/[\s\S]*?\/\*PRUMO_I18N_END\*\//, () => block)
     .replace(/\/\*PRUMO_GAIN_HELPERS_START\*\/[\s\S]*?\/\*PRUMO_GAIN_HELPERS_END\*\//, () => helpers)
+    .replace(/\/\*PRUMO_GLOSSARY_START\*\/[\s\S]*?\/\*PRUMO_GLOSSARY_END\*\//, () => glossary)
     .replace(/\/\*PRUMO_GUIDE_START\*\/[\s\S]*?\/\*PRUMO_GUIDE_END\*\//, () => guide)
     .replace(/(<section id="guideMockRoles"[^>]*>)[\s\S]*?<\/section>/, (_match, opening) => opening + guideConnections +
       ['qa', 'security'].map(role => '<svg class="guide-' + role + '-connection" viewBox="0 0 84 2" aria-hidden="true"><path d="M0 1H84"/></svg>').join('') + guideRoles + '</section>')

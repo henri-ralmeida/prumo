@@ -242,7 +242,23 @@ export function renderLockedSelect(id, role, doubts, tr, esc) {
     <button type="button" class="lock-help" aria-haspopup="dialog" aria-label="${esc(tr('How to unlock the corrections'))}" onclick="showLockHelp('${role}', this)">?</button></div>`
 }
 
-export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
+/** A classification that teaches: underlined, it opens a plain-language explanation of what it means. */
+export function renderTerm(kind, value, label, esc) {
+  return `<button type="button" class="term" aria-haspopup="dialog" data-term="${esc(kind)}" data-value="${esc(value)}" onclick="showTerm(this)">${esc(label)}</button>`
+}
+
+/** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. */
+export function renderFindingOverview(findings, severities, learn, action, tr, esc) {
+  const proven = findings.filter(finding => !finding.proof || finding.proof.verdict === 'proven')
+  const tiles = severities.map(severity => {
+    const count = proven.filter(finding => finding.severity === severity).length
+    return `<li class="sev-${severity}${count ? '' : ' is-zero'}"><b>${count}</b>${learn ? renderTerm('severity', severity, tr(severity), esc) : `<span>${esc(tr(severity))}</span>`}</li>`
+  }).join('')
+  const aside = findings.length - proven.length
+  return `<section class="finding-overview"><h3>${esc(tr('Summary by severity'))}</h3><ul>${tiles}</ul>${aside ? `<p>${esc(tr('Only proven problems count. False alarms and doubts left out: {0}.', aside))}</p>` : ''}${action}</section>`
+}
+
+export function renderSecurityAuditCards(view, tr, esc, locale, selection, floors = {}) {
   // Tentativas e achados registrados tornam a auditoria visível sem estimar progresso de testes não relatados.
   const attempts = view?.attempts ?? []
   const findings = view?.findings ?? []
@@ -265,6 +281,8 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
       ${attempt.endedAt ? `<dt>${esc(tr('Finished'))}</dt><dd>${esc(time(attempt.endedAt))}</dd>` : ''}</dl>
     </article>`
   }).join('')
+  // Sem explicação cadastrada, o agravante aparece como texto: um botão que não abre nada confundiria.
+  const floor = name => Object.hasOwn(floors, name) ? renderTerm('floor', name, tr('Floor: {0}', floors[name]), esc) : esc(tr('Floor: {0}', name))
   const findingCard = (finding, revalidating) => {
     const severity = ['critical', 'high', 'medium', 'low', 'info'].includes(finding.severity) ? finding.severity : 'info'
     const kind = finding.resolution ?? finding.status
@@ -274,12 +292,15 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
       .filter(([, text]) => typeof text === 'string' && text.trim())
       .map(([label, text]) => `<dt>${esc(tr(label))}</dt><dd>${esc(text)}</dd>`).join('')
     const scores = [['CVSS-B', finding.cvss?.computedScore ?? finding.cvss?.score], ['CVSS-BE', finding.cvss?.environmental?.computedScore ?? finding.cvss?.environmental?.score]]
-      .filter(([, value]) => typeof value === 'number').map(([label, value]) => `${label} ${value}`).join(' · ')
+      .filter(([, value]) => typeof value === 'number').map(([label, value]) => renderTerm('cvss', `${label} ${value}`, `${label} ${value}`, esc))
+    const meta = [finding.cwe ? renderTerm('cwe', finding.cwe, finding.cwe, esc) : esc(tr('Not recorded')), ...scores,
+      ...(finding.severityFloor?.class ? [floor(finding.severityFloor.class)] : []),
+      ...(finding.lgpd ?? []).map(article => renderTerm('lgpd', article, `LGPD ${article}`, esc)), ...(finding.taskRefs?.length ? [esc(finding.taskRefs.join(', '))] : [])].join(' · ')
     return `<article class="security-card security-finding finding-card" data-audit-finding="${esc(finding.id)}">
-      <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
+      <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${renderTerm('severity', severity, tr(severity), esc)}</span></div>
       <h4 class="finding-title">${esc(finding.title)}</h4>${finding.proof && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`}
-      ${!revalidating && selection?.eligible.has(finding.id) ? selection.doubts?.size ? renderLockedSelect(finding.id, 'security', [...selection.doubts], tr, esc) : `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
-      <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.lgpd?.length ? ` · ${esc(`LGPD ${finding.lgpd.join(', ')}`)}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
+      ${!revalidating && selection?.eligible.has(finding.id) ? selection.doubts?.size ? renderLockedSelect(finding.id, 'security', [...selection.doubts], tr, esc) : `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
+      <p class="security-finding-meta">${meta}</p>
       ${renderFindingProof(finding, tr, esc, !revalidating && selection?.doubts?.has(finding.id) ? 'security' : '', selection?.doubts?.size)}
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}
       ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}
