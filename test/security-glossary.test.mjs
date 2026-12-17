@@ -101,7 +101,7 @@ test('a ficha da falha diz ao auditor o que observar, e uma falha sem critérios
   const card = weaknessCard('CWE-639')
   for (const key of ['name', 'definition', 'confirmOnlyIf', 'notThisIf', 'confusedWith', 'minimumProof', 'whenInDoubt', 'source']) assert.ok(card[key]?.trim(), key)
   const all = [...codes(glossary.types), ...codes(glossary.retired)]
-  for (const id of codes(glossary.types)) assert.ok(WEAKNESS_DEFINITIONS[id]?.trim(), `CWE-${id} sem definição oficial`)
+  for (const id of codes(glossary.types)) assert.ok(WEAKNESS_DEFINITIONS[id]?.every(text => text.trim()), `CWE-${id} sem nome ou definição oficial`)
   for (const [id, lines] of Object.entries(WEAKNESS_CRITERIA)) {
     assert.ok(all.includes(id) && lines.length === 5 && lines.every(text => text.trim()), `CWE-${id}`)
     for (const [, near] of lines[2].matchAll(/CWE-(\d+)/g)) assert.ok(all.includes(near) && near !== id, `CWE-${id} aponta para CWE-${near}`)
