@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { businessContract } from './contract-drift.mjs'
 import { AuditError, CONFIRM_BEFORE_FIX, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
 import { investigationGuide, isolationDirectory, readFindingProofs, readSettlement } from './investigation.mjs'
-import { deliveredTasks, deliveryClosed, findingProofs, inPrumo, isProven, openDoubts, publicationTasks, requiresProof, settleFinding } from './specialist-findings.mjs'
+import { deliveredTasks, deliveryClosed, findingProofs, inPrumo, heldDeps, holdableTasks, isProven, openDoubts, readHeldTasks, requiresProof, settleFinding } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { planTaskFromState } from './validation.mjs'
 
@@ -37,7 +37,12 @@ function delivery(state, approved) {
   })
 }
 
-const isCurrent = (state, attempt) => attempt.contract.delivery === digest(delivery(state, attempt.contract.scope))
+/* An early report keeps its value while the tasks it evaluated stay the same; the others are expected to move. */
+function isCurrent(state, attempt) {
+  const { contract } = attempt, now = delivery(state, contract.scope)
+  if (!contract.partial) return contract.delivery === digest(now)
+  return contract.scope.tasks.filter(inPrumo).every(task => isDeepStrictEqual(now.tasks.find(item => item.id === task.id), task))
+}
 const isClosed = (state, attempt) => deliveryClosed(state, 'qa', attempt.contract.scope.tasks.map(task => task.id))
 
 export function openQaReview(state) {
@@ -167,13 +172,12 @@ export function qaReviewView(state) {
   const current = isCurrent(state, attempt) && (attempt.contract.partial || isClosed(state, attempt))
   const proofs = findingProofs(attempt)
   const corrections = attempt.corrections
-  const publication = current && !corrections && attempt.contract.partial ? publicationTasks(state) : []
   const scenarios = new Map(attempt.contract.scenarios.map(item => [item.id, item]))
   return {
     state: corrections ? 'corrections' : !current ? 'outdated' : attempt.contract.partial ? 'partial' : 'ready',
-    ...(publication.length ? { publication } : {}),
-    // Corrections made before the publication do not replace the final review of the finished delivery.
-    ...(corrections && attempt.contract.partial ? { partial: true } : {}),
+    // An early report never replaces the final review of the finished delivery, even after its corrections.
+    ...(attempt.contract.partial ? { partial: true } : {}),
+    ...(current && !corrections ? { holdable: holdableTasks(state) } : {}),
     attempt: attempt.n, agent: attempt.agent, finishedAt: attempt.endedAt, environment: attempt.contract.environment,
     summary: attempt.report.summary,
     results: attempt.report.results.map(result => ({ ...scenarios.get(result.id), ...result })),
@@ -186,16 +190,11 @@ export function qaReviewView(state) {
   }
 }
 
-export function qaCorrectionPlan(state, { attempt: selected, findings: list, testCommand, publication: declared, translate = text => text }) {
+export function qaCorrectionPlan(state, { attempt: selected, findings: list, testCommand, before, translate = text => text }) {
   const attempt = state.qaReview?.attempts?.at(-1)
-  const publication = attempt?.contract.partial ? publicationTasks(state) : []
   if (!attempt?.report || attempt.corrections || String(attempt.n) !== String(selected) ||
-      !(publication.length || isClosed(state, attempt)) || !isCurrent(state, attempt))
+      !(attempt.contract.partial || isClosed(state, attempt)) || !isCurrent(state, attempt))
     throw new AuditError('Select findings from the current finished QA review before creating corrections')
-  // Correcting before the customer is affected is safe only when the functional part is finished, and only the user knows what each open task is.
-  const listed = typeof declared === 'string' ? declared.split(',').map(id => id.trim()).sort() : []
-  if (!isDeepStrictEqual(listed, [...publication].sort()))
-    throw new AuditError(publication.length ? 'Corrections before the end need the user to confirm that only publishing is left: ask about {0} and repeat with --publication {1}' : 'This report does not depend on a publication; remove --publication', publication.join(', '), publication.join(','))
   const proofs = findingProofs(attempt)
   // Without an explicit choice, the corrections are the findings whose problem was proven.
   const proven = attempt.report.findings.filter(item => isProven(attempt, item.id)).map(item => item.id)
@@ -208,6 +207,7 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
   if (unproven.length) throw new AuditError('Only proven findings become corrections, and these were not proven: {0}', unproven.join(', '))
   const doubts = openDoubts(attempt)
   if (doubts.length) throw new AuditError('Settle these inconclusive findings before creating corrections: {0}', doubts.join(', '))
+  const held = readHeldTasks(state, before, (...problem) => { throw new AuditError(...problem) })
   testCommand ??= lastFunctionalCheck(state)
   if (!hasText(testCommand)) throw new AuditError('Provide a trusted functional check with --test-command')
   const plan = state.plan
@@ -231,11 +231,9 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
       ...(project === undefined ? {} : { project }),
     }
   })
-  // The first open tasks wait for the corrections, so the version is published already corrected; the others already wait for them.
-  const waits = task => publication.includes(task.id) && !task.deps?.some(id => publication.includes(id))
   const existing = Object.values(state.tasks).map(task => ({
     ...planTaskFromState(task),
-    ...(waits(task) ? { deps: [...(task.deps ?? []), ...fixes.map(fix => fix.id)] } : {}),
+    ...heldDeps(task, held, fixes),
     ...Object.fromEntries(['label', 'summary', 'validationSummary', 'timeCondition', 'manualEstimate']
       .filter(key => task[key] !== undefined).map(key => [key, task[key]])),
   }))
@@ -245,7 +243,7 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
     phases: [...phases, { id: phaseId, title: translate('QA corrections') }],
     tasks: [...existing, ...fixes],
     qaCorrections: { attempt: attempt.n, findings: findings.map(item => item.id).join(','), testCommand: testCommand.trim(),
-      ...(publication.length ? { publication: publication.join(',') } : {}), reportDigest: digest(attempt.report), delivery: attempt.contract.delivery },
+      ...(held.length ? { before: held.join(',') } : {}), reportDigest: digest(attempt.report), delivery: attempt.contract.delivery },
   })
 }
 

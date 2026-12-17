@@ -616,10 +616,10 @@ const engineCommand = (target, ...args) => new Promise((resolve, reject) => exec
 /* O clique do usuário no painel é o aceite dos achados marcados: cria as tarefas no plano pelos mesmos comandos do motor,
    com as mesmas recusas, e não autoriza nem inicia a execução. */
 async function createCorrections(res, selected, body) {
-  let role, attempt, findings, publication
-  try { ({ role, attempt, findings, publication } = JSON.parse(body)) } catch { return json(res, 400, { error: 'invalid JSON' }) }
+  let role, attempt, findings, before
+  try { ({ role, attempt, findings, before } = JSON.parse(body)) } catch { return json(res, 400, { error: 'invalid JSON' }) }
   if (!['qa', 'security'].includes(role) || !Number.isSafeInteger(attempt) || attempt < 1 || !Array.isArray(findings) || !findings.length ||
-      ![findings, publication ?? []].every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && /^[A-Za-z][\w.-]*$/.test(id))))
+      ![findings, before ?? []].every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && /^[A-Za-z][\w.-]*$/.test(id))))
     return json(res, 400, { error: 'role, attempt and findings are required' })
   const statePath = join(selected.graphDir, selected.run, 'state.json')
   const plans = join(selected.graphDir, 'plans'), file = join(plans, `${selected.run}-${role}-${attempt}-${randomUUID()}.plan.json`)
@@ -627,15 +627,16 @@ async function createCorrections(res, selected, body) {
     const state = JSON.parse(readFileSync(statePath, 'utf8'))
     mkdirSync(plans, { recursive: true })
     const choice = ['--attempt', String(attempt), '--findings', findings.join(',')]
+    const held = before ? ['--before', before.join(',')] : []
     if (role === 'qa') {
-      await engineCommand(selected, 'qa-fix-plan', ...choice, ...(publication ? ['--publication', publication.join(',')] : []), '--out', file)
-      // The card says that the publication will wait and that its discussion needs a new confirmation; the click accepts that effect.
-      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', '--complete-qa', String(attempt), '--confirmed-by-user', ...(publication ? ['--confirm-invalidation'] : []))
+      await engineCommand(selected, 'qa-fix-plan', ...choice, ...held, '--out', file)
+      // The card says that the held tasks will wait and that their discussion needs a new confirmation; the click accepts that effect.
+      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', '--complete-qa', String(attempt), '--confirmed-by-user', ...(before ? ['--confirm-invalidation'] : []))
     } else {
       // A auditoria antiga, que bloqueia a entrega, corrige todos os achados bloqueantes e não aceita seleção.
       const advisory = state.securityAudit?.advisory === true
-      await engineCommand(selected, 'audit-fix-plan', ...(advisory ? choice : []), '--out', file)
-      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', ...(advisory ? ['--complete-audit', String(attempt), '--confirmed-by-user'] : []))
+      await engineCommand(selected, 'audit-fix-plan', ...(advisory ? [...choice, ...held] : []), '--out', file)
+      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', ...(advisory ? ['--complete-audit', String(attempt), '--confirmed-by-user', ...(before ? ['--confirm-invalidation'] : [])] : []))
     }
     const { tasks } = JSON.parse(readFileSync(statePath, 'utf8'))
     const created = Object.values(tasks).filter(task => !Object.hasOwn(state.tasks, task.id))

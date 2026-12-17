@@ -17,7 +17,7 @@ The request can come from the chat or from the Spec Security card, whose prompt 
 
 The audit evaluates only the tasks in prumo (`done`). The others are known to exist and are ignored, because their behavior is not ready to be judged. Before an early scan starts, and again with its report, list the open tasks. If any of them changes what the user receives, say that the functional tasks are not finished and recommend waiting. Staging, deployment and similar tasks do not require waiting.
 
-An early scan is partial: it lists the open tasks as not checked, blocks nothing and creates no correction tasks. The audit of the finished delivery is still offered afterwards.
+An early scan is partial: it lists the open tasks as not checked, and blocks nothing. The user chooses in the card which proven ones become corrections, without waiting for the plan to finish. In the chat, add `--before <open tasks>` to `audit-fix-plan` when the user wants those tasks, such as publishing, to wait for the corrections. The audit of the finished delivery is still offered afterwards.
 
 ## Investigate and prove in the same run (Spec Security agent)
 

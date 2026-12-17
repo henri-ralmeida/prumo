@@ -14,7 +14,7 @@ Two people use this reference. The **Orchestrator** in the main chat agrees the 
 | The user asks for | Mode | What it can produce |
 | --- | --- | --- |
 | QA after every task is done or skipped | Final review | A report whose findings the user can turn into correction tasks. |
-| QA now, while tasks are still open ("run QA and security now") | Early review: add `--allow-in-progress` to `qa-propose` | A partial report tied to a snapshot. It blocks nothing and creates tasks only when nothing but publishing is left; the final review is still offered after delivery. |
+| QA now, while tasks are still open ("run QA and security now") | Early review: add `--allow-in-progress` to `qa-propose` | A partial report tied to a snapshot. It blocks nothing and its proven findings can already become corrections; the final review is still offered after delivery. |
 | QA and Security together | Two independent contracts | Propose each one separately. Spec Security follows [spec-security](../spec-security/SKILL.md); never merge their scopes, agents or reports. |
 
 An early review needs the user's explicit request. Do not suggest it to skip the final review.
@@ -146,7 +146,7 @@ Record it with `qa-finish --report qa-report.json`. If the engine refuses it, fi
 
 ## After the report (Orchestrator)
 
-- **Early review.** The dashboard shows it as a partial report. Explain its limits, and that it becomes historical once the graph changes. When only publishing and checks after it are left, its proven findings can still be corrected before the customer is affected: name each open task and ask the user to confirm that none of them is functional. The card has this confirmation; in the chat, add `--publication <open tasks>` to `qa-fix-plan`. The corrections enter before the publication, which waits for them. In any other case, do not propose correction tasks from it. The final review is still offered after delivery.
+- **Early review.** The dashboard shows it as a partial report. Explain its limits. It stays valid while the tasks it evaluated do not change. The user chooses in the card which proven ones become corrections, without waiting for the plan to finish. In the chat, add `--before <open tasks>` to `qa-fix-plan` when the user wants those tasks, such as publishing, to wait for the corrections. When only publishing is left, recommend that wait, so the version goes out already corrected. The final review is still offered after delivery.
 - **Final review.** Present the proven findings first, then what was inconclusive or ruled out, and the limitations. If the delivery changed during QA, explain which scope was invalidated and, with the user's consent, run `qa-cancel --reason "<reason>" --confirmed-by-user` before proposing a fresh review.
 
 ## Settle the inconclusive findings (Orchestrator)

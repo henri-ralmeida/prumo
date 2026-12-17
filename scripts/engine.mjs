@@ -5865,7 +5865,7 @@ const commands = {
   'audit-fix-plan'() {
     const state = loadState(runName())
     let plan
-    try { plan = securityFixPlan(state, typeof args['test-command'] === 'string' && args['test-command'].trim() ? args['test-command'].trim() : undefined, { findings: args.findings, attempt: args.attempt, translate: tr }) } catch (error) {
+    try { plan = securityFixPlan(state, typeof args['test-command'] === 'string' && args['test-command'].trim() ? args['test-command'].trim() : undefined, { findings: args.findings, attempt: args.attempt, before: args.before, translate: tr }) } catch (error) {
       die(tr('audit-fix-plan: {0}', refusalText(error, tr)))
     }
     const created = plan.tasks.filter(item => item.securityFinding)
@@ -5940,7 +5940,7 @@ const commands = {
 
   'qa-fix-plan'() {
     const state = loadState(runName())
-    outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'], publication: args.publication, translate: tr })), args.out)
+    outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'], before: args.before, translate: tr })), args.out)
   },
 
 }

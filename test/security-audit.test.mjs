@@ -618,7 +618,14 @@ test('a varredura antecipada pedida pelo usuário gera relatório parcial sem tr
   const status = JSON.parse(f.cli(['audit-status']))
   assert.equal(status.partial, true); assert.equal(status.gate, false); assert.equal(status.attempts[0].partial, true)
   assert.equal(f.read().tasks.T2.state, 'pending', 'o achado parcial não reabre nem trava tarefas')
-  assert.match(f.cli(['audit-fix-plan'], 1), /no blocked security audit/)
+  assert.equal(status.earlyCorrections, true); assert.deepEqual(status.holdable, ['T2'])
+  const fixes = join(f.home, 'early-fixes.json')
+  f.cli(['audit-fix-plan', '--attempt', '1', '--findings', 'F1', '--before', 'T2', '--test-command', 'node --version', '--out', fixes])
+  const proposed = JSON.parse(readFileSync(fixes, 'utf8')).tasks
+  assert.ok(proposed.find(item => item.id === 'T2').deps.includes(proposed.find(item => item.tags?.includes('security-finding:1:F1')).id), 'a tarefa escolhida espera a correção')
+  f.cli(['audit-fix-plan', '--attempt', '1', '--findings', 'F1', '--test-command', 'node --version', '--out', join(f.home, 'beside.json')])
+  const beside = JSON.parse(readFileSync(join(f.home, 'beside.json'), 'utf8')).tasks
+  assert.deepEqual(beside.find(item => item.tags?.includes('security-finding:1:F1')).deps, ['T2'], 'sem a espera, as duas mexem no mesmo arquivo e a correção vem depois')
   assert.match(f.cli(['skip', 'T2', '--reason', 'Out of scope']), /DECISION PENDING|optional independent audit/)
   assert.equal(f.read().securityAudit.state, 'awaiting-decision')
   start(f)

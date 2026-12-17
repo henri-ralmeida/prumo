@@ -146,10 +146,10 @@ test('no painel, a correção entra antes da publicação, mesmo com a fase dela
       evidence: 'Synthetic order', scenarios: contract.scenarios.map(item => item.id), proof: proven }] }))
   await dashboard(f, async ({ create }) => {
     const choice = { role: 'qa', attempt: 1, findings: ['Q1'] }
-    assert.equal((await create({ ...choice, publication: 'T2' })).status, 400)
-    assert.equal((await create(choice)).status, 409, 'Sem a confirmação da pessoa, nada é criado')
+    assert.equal((await create({ ...choice, before: 'T2' })).status, 400)
+    assert.equal((await create({ ...choice, before: ['T1'] })).status, 409, 'O que já foi entregue não espera')
     assert.equal(Object.keys(f.state().tasks).length, 2)
-    const created = await create({ ...choice, publication: ['T2'] })
+    const created = await create({ ...choice, before: ['T2'] })
     assert.equal(created.status, 200, JSON.stringify(created.body))
     const { tasks } = f.state()
     assert.deepEqual(tasks.T2.deps, ['T1', created.body.tasks[0].id])

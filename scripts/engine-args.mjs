@@ -49,10 +49,10 @@ const definitions = {
   'audit-propose': [0, 'environment out', 'allow-in-progress'],
   'audit-enable': [0, '', 'confirmed-by-user'], 'audit-skip': [0, 'reason', 'confirmed-by-user'],
   'audit-start': [0, 'agent environment contract', 'confirmed-by-user allow-in-progress'], 'audit-finish': [0, 'report'],
-  'audit-accept': [1, 'reason', 'confirmed-by-user'], 'audit-status': [0], 'audit-cvss': [1], 'audit-weakness': [1], 'audit-fix-plan': [0, 'out test-command findings attempt'],
+  'audit-accept': [1, 'reason', 'confirmed-by-user'], 'audit-status': [0], 'audit-cvss': [1], 'audit-weakness': [1], 'audit-fix-plan': [0, 'out test-command findings attempt before'],
   'qa-propose': [0, 'environment out', 'allow-in-progress'], 'qa-start': [0, 'contract agent', 'confirmed-by-user'],
   'qa-finish': [0, 'report'], 'qa-cancel': [0, 'reason', 'confirmed-by-user'], 'qa-status': [0],
-  'qa-fix-plan': [0, 'out test-command findings attempt publication'],
+  'qa-fix-plan': [0, 'out test-command findings attempt before'],
   'finding-resolve': [0, 'role attempt finding proof decision', 'confirmed-by-user set-aside'],
 }
 

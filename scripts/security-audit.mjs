@@ -3,7 +3,7 @@ import { scopeConflicts, isSafeTouch } from './task-scope.mjs'
 import { parseCvss4, scoreCvss4, Cvss4Error, CVSS4_BASE_METRICS } from './cvss4.mjs'
 import { businessContract } from './contract-drift.mjs'
 import { investigationGuide, isolationDirectory, readFindingProofs, readSettlement } from './investigation.mjs'
-import { deliveredTasks, deliveryClosed, findingProofs, inPrumo, isFalseAlarm, isProven, openDoubts, requiresProof, settleFinding } from './specialist-findings.mjs'
+import { deliveredTasks, deliveryClosed, findingProofs, heldDeps, holdableTasks, inPrumo, isFalseAlarm, isProven, openDoubts, readHeldTasks, requiresProof, settleFinding } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -231,6 +231,8 @@ export function securityAuditView(state) {
     gate: audit.advisory !== true && (['running', 'pending-recheck'].includes(effective) || closed && GATE_STATES.includes(effective)),
     ...(audit.advisory === true ? { advisory: true } : {}),
     ...(last?.partial ? { partial: true } : {}),
+    ...(acceptsEarlyCorrections(audit, last) ? { earlyCorrections: true } : {}),
+    ...(last?.endedAt && audit.correctionDecision?.attempt !== last.n ? { holdable: holdableTasks(state) } : {}),
     attempts: attempts.map(item => ({ n: item.n, ...(item.partial ? { partial: true } : {}), agent: item.agent, environment: item.environment, startedAt: item.startedAt, endedAt: item.endedAt ?? null, result: item.result ?? null, digest: item.report?.digest ?? null, counts: auditCounts(item.report?.findings) })),
     correctionDecision: audit.correctionDecision ?? null,
     ...(last?.report ? { coverage: last.report.coverage ?? null } : {}),
@@ -320,7 +322,7 @@ export function enableAudit(state, at) {
 export function skipAudit(state, reason, at) {
   const audit = state.securityAudit
   if (audit?.state === 'running') throw new AuditError('security audit is running; audit-finish it first')
-  if (audit?.advisory && audit.correctionDecision?.choice === 'corrections-created' && audit.state !== 'awaiting-decision' && audit.correctionDecision.attempt === audit.attempts?.at(-1)?.n) throw new AuditError('Correction tasks created')
+  if (audit?.advisory && audit.correctionDecision?.choice === 'corrections-created' && audit.state !== 'awaiting-decision' && audit.correctionDecision.attempt === audit.attempts?.at(-1)?.n && !audit.attempts.at(-1).partial) throw new AuditError('Correction tasks created')
   if (audit?.advisory && audit.state !== 'awaiting-decision' && audit.attempts?.at(-1)?.endedAt && !audit.attempts.at(-1).partial)
     return { ...audit, state: 'done', correctionDecision: { choice: 'no-corrections', attempt: audit.attempts.at(-1).n, reason, at, confirmedByUser: true } }
   if (audit?.state === 'blocked') throw new AuditError('security audit is blocked by findings; it cannot be skipped. Use audit-accept or fix the work and audit-start again')
@@ -372,14 +374,18 @@ export function recordAuditReport(state, attempt, { report, findings, path, dige
   state.securityAudit.state = attempt.result
   return auditCounts(findings)
 }
+/** The proven findings of an early scan can be corrected while the delivery goes on; the final audit is still offered afterwards. */
+const acceptsEarlyCorrections = (audit, attempt) => Boolean(attempt?.partial && attempt.endedAt && requiresProof(attempt) &&
+  attempt === audit.attempts.at(-1) && ['partial', 'enabled', 'awaiting-decision'].includes(audit.state) && audit.correctionDecision?.attempt !== attempt.n)
 /** Settling a doubt may lift the block: a severe suspicion ruled out by the test no longer holds the delivery. */
 export function settleAuditFinding(state, { attempt: selected, at, ...input }) {
   const audit = state.securityAudit, attempt = audit?.attempts?.at(-1)
-  if (!attempt?.endedAt || String(attempt.n) !== selected || !['done', 'blocked'].includes(audit.state) || audit.correctionDecision?.attempt === attempt.n ||
-      !deliveryClosed(state, 'security', attempt.taskIds) || attempt.report?.findings.find(item => item.id === input.finding)?.accepted)
+  const early = acceptsEarlyCorrections(audit, attempt)
+  if (!attempt?.endedAt || String(attempt.n) !== selected || !early && (!['done', 'blocked'].includes(audit.state) || audit.correctionDecision?.attempt === attempt.n ||
+      !deliveryClosed(state, 'security', attempt.taskIds)) || attempt.report?.findings.find(item => item.id === input.finding)?.accepted)
     throw new AuditError('Select an inconclusive finding from the current finished report')
   settleFinding(attempt, input.finding, { ...readSettlement(attempt, input, (...problem) => { throw new AuditError(...problem) }), at })
-  attempt.result = audit.state = blockingFindings(attempt).length ? 'blocked' : 'done'
+  if (!early) attempt.result = audit.state = blockingFindings(attempt).length ? 'blocked' : 'done'
   return attempt
 }
 export function acceptFinding(state, id, reason, at) {
@@ -442,9 +448,10 @@ function refuseOpenDoubts(attempt) {
   if (doubts.length) throw new AuditError('Settle these inconclusive findings before creating corrections: {0}', doubts.join(', '))
 }
 
-export function securityFixPlan(state, testCommand, { findings, attempt: selectedAttempt, translate = fillTemplate } = {}) {
+export function securityFixPlan(state, testCommand, { findings, attempt: selectedAttempt, before, translate = fillTemplate } = {}) {
   const audit = state.securityAudit, attempt = audit?.attempts?.findLast(item => item.endedAt)
-  const advisory = audit?.advisory === true && ['blocked', 'done'].includes(audit.state) && audit.correctionDecision?.attempt !== attempt?.n
+  const early = acceptsEarlyCorrections(audit, attempt)
+  const advisory = early || audit?.advisory === true && ['blocked', 'done'].includes(audit.state) && audit.correctionDecision?.attempt !== attempt?.n
   if (!attempt || !advisory && audit.state !== 'blocked') throw new AuditError('there is no blocked security audit with a finished attempt')
   const blocking = advisory ? attempt.report.findings.filter(item => !item.accepted) : blockingFindings(attempt)
   if (!blocking.length) throw new AuditError('the last security audit has no blocking finding left to fix')
@@ -460,7 +467,7 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
   if (selecting) {
     const ids = typeof findings === 'string' ? findings.split(',').map(id => id.trim()) : []
     const available = new Set(pending.map(item => item.id))
-    if (!advisory || !deliveryClosed(state, 'security', attempt.taskIds) || String(attempt.n) !== selectedAttempt || !ids.length ||
+    if (!advisory || !early && !deliveryClosed(state, 'security', attempt.taskIds) || String(attempt.n) !== selectedAttempt || !ids.length ||
         new Set(ids).size !== ids.length || ids.some(id => !available.has(id)))
       throw new AuditError('Select unique open findings from the current finished audit')
     pending = pending.filter(item => ids.includes(item.id))
@@ -469,6 +476,7 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
     if (proofNeeded) refuseOpenDoubts(attempt)
   }
   if (!pending.length) throw new AuditError('fix tasks for security audit {0} already exist: {1}', attempt.n, blocking.map(finding => `${finding.id}=${findingFixTask(state, attempt.n, finding.id)}`).join(', '))
+  const held = readHeldTasks(state, before, (...problem) => { throw new AuditError(...problem) })
   const run = testCommand ?? lastFunctionalCheck(state)
   if (!run) throw new AuditError('no functional validation command can be derived from the plan; pass --test-command <command>')
   const numbers = pattern => id => Number(pattern.exec(id)?.[1] ?? 0)
@@ -476,6 +484,9 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
   let next = Math.max(0, ...ids.map(numbers(/^T(\d+)/i))) + 1
   const phaseId = specialistPhaseId('FS', (state.plan.phases ?? []).map(phase => phase.id))
   const aliases = state.taskIdAliases ?? {}
+  // An open task that touches the same files finishes first, unless it waits for the corrections, directly or through another task.
+  const waits = task => held.includes(task.id) || (task.deps ?? []).some(id => state.tasks[id] && waits(state.tasks[id]))
+  const open = Object.values(state.tasks).filter(task => !['done', 'skipped'].includes(task.state) && !waits(task))
   const fixes = []
   for (const finding of pending) {
     while (Object.hasOwn(aliases, 'T' + next)) next++
@@ -500,10 +511,10 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
       securityFinding: { audit: attempt.n, id: finding.id, severity: finding.severity, cwe: finding.cwe, evidence: finding.evidence, reproduction: finding.reproduction, remediation: finding.remediation, ...(proof ? { proof } : {}), ...Object.fromEntries(['cvss', 'severityRationale', 'severityFloor', 'wstg', 'location', 'lgpd'].filter(key => finding[key] !== undefined).map(key => [key, finding[key]])) },
     }
     // Findings that touch the same files cannot run in parallel; the later one waits for the earlier one.
-    fix.deps = fixes.filter(other => scopeConflicts(other, fix, state.plan.cwd).paths.length).map(other => other.id)
+    fix.deps = [...open, ...fixes].filter(other => scopeConflicts(other, fix, state.plan.cwd).paths.length).map(other => other.id)
     fixes.push(fix)
   }
-  const existing = Object.values(state.tasks).map(task => ({ ...planTaskFromState(task), ...Object.fromEntries(['label', 'summary', 'validationSummary', 'timeCondition', 'manualEstimate'].filter(key => task[key] !== undefined).map(key => [key, task[key]])) }))
+  const existing = Object.values(state.tasks).map(task => ({ ...planTaskFromState(task), ...heldDeps(task, held, fixes), ...Object.fromEntries(['label', 'summary', 'validationSummary', 'timeCondition', 'manualEstimate'].filter(key => task[key] !== undefined).map(key => [key, task[key]])) }))
   return {
     name: state.plan.name, description: state.plan.description ?? '',
     phases: [...(state.plan.phases ?? []), { id: phaseId, title: advisory ? translate('Security corrections') : translate('Security fixes (audit #{0})', attempt.n) }],
@@ -574,6 +585,7 @@ export function completeAuditCorrections(state, before, added, { attempt, confir
   const unproven = requiresProof(report) ? findings.filter(item => !isProven(report, item.id) && added.some(id => state.tasks[id].tags?.includes(findingTag(report.n, item.id)))) : []
   if (unproven.length) throw new AuditError('Only proven findings become corrections, and these were not proven: {0}', unproven.map(item => item.id).join(', '))
   refuseOpenDoubts(report)
-  state.securityAudit.state = 'done'
+  // Corrections of an early scan do not close the audit: the finished delivery still gets its own decision.
+  if (!acceptsEarlyCorrections(audit, report)) state.securityAudit.state = 'done'
   state.securityAudit.correctionDecision = { choice: 'corrections-created', attempt: report.n, tasks: [...added], confirmedByUser: true, at }
 }

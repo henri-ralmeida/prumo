@@ -13,7 +13,9 @@ Historical tag and commit corrections are documented in [Release history recover
 - Os relatórios dos Specs separam o que precisa de correção dos pontos inconclusivos e dos alarmes falsos, cada um com seção, cor e selo próprios.
 - Os resultados dos cenários do Spec QA têm um resumo do que falhou, ficou com limitação e foi aprovado, com o que falhou primeiro.
 - O botão de fechar das janelas das entidades tem espaço próprio e não cobre mais o relatório.
-- Um relatório antecipado do Spec QA pode criar correções quando você confirma que só falta publicar. Elas entram antes da publicação, que espera por elas, para o problema ser corrigido antes de chegar ao cliente.
+- Os achados comprovados de um relatório antecipado, do Spec QA ou do Spec Segurança, podem virar correções sem esperar o fim do plano. Você escolhe se as tarefas em aberto, como a publicação, esperam por elas.
+- As fases criadas pelos Specs têm contorno pontilhado e o nome do Spec no quadro.
+- Todas as barras de rolagem do painel têm a mesma aparência.
 - Perto do fim do plano, o card do Spec e o prompt avisam quando esperar faria a verificação começar com a versão já no ar.
 - Abrir uma revisão do Spec QA mostra o ambiente aprovado, a quantidade de cenários e o que ainda está em aberto. Se o arquivo do contrato já existe, a mensagem diz que nada foi salvo e o que fazer.
 - Em homologação, o Spec QA desfaz o que o produto permite desfazer e lista no relatório cada registro que ficou.

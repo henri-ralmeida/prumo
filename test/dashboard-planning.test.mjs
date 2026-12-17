@@ -319,37 +319,45 @@ test('o card inteiro seleciona achados para correção e o destaque indica corre
   assert.equal(ui.nodes.get('#securityNode').classList.contains('report-ready'), false)
 })
 
-test('relatório antecipado libera correções só depois que a pessoa confirma que falta apenas publicar', async () => {
-  const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
-  const card = (id, title, status) => ({ id, title, phase: 'F1', state: status, deps: [], attempts: [], touches: [], validation: [], validations: [], notes: [] })
-  state.tasks = { T1: card('T1', 'Entrega', 'done'), T2: card('T2', 'Publicar <b>agora</b>', 'pending') }
+test('relatório antecipado dos dois Specs libera correções, e a pessoa decide se o que falta espera por elas', async () => {
+  const card = (id, title, status, tags = []) => ({ id, title, phase: 'F1', state: status, tags, deps: [], attempts: [], touches: [], validation: [], validations: [], notes: [] })
   const finding = { id: 'Q1', title: 'Corrigir retorno', severity: 'low', proof: { verdict: 'proven', steps: ['x'], runs: 2 } }
-  const doubt = { id: 'Q2', title: 'Regra', severity: 'low', proof: { verdict: 'inconclusive', missing: 'Regra' } }
-  const show = (view = {}) => { ui.render({ ...state, qaReviewView: { state: 'partial', attempt: 1, findings: [finding], publication: ['T2'], ...view } }); ui.run('paintQaReview()') }
-  const confirm = checked => ui.run('updateQaSelection(event)', { event: { target: { dataset: { publication: '1' }, checked } } })
-  const choose = () => ui.run("updateQaSelection({ target: { dataset: { qaFinding: 'Q1' }, checked: true } })")
-  const selected = () => ui.run("selectedFindings('qa').join()"), html = () => ui.nodes.get('#qaReviewContent').innerHTML
-  ui.run("$('#qaReviewContent')").querySelector = () => null
-  show()
-  assert.match(html(), /Ainda em aberto: T2 · Publicar &lt;b&gt;agora[\s\S]*data-publication[\s\S]*a publicação espera por elas/)
-  assert.doesNotMatch(html(), /data-qa-finding/)
-  choose()
-  assert.equal(selected(), '', 'Sem a confirmação, nada é selecionado')
-  confirm(true)
-  assert.match(html(), /data-qa-finding="Q1"/)
-  choose()
-  assert.equal(selected(), 'Q1')
-  let sent
-  await ui.run("createCorrectionTasks('qa', ['Q1'])", { fetch: async (url, options) => { sent = JSON.parse(options.body); return { ok: true, json: async () => ({ phase: 'FQA', tasks: [] }) } } })
-  assert.deepEqual(sent.publication, ['T2'])
-  show({ publication: ['T2', 'T3'].slice(0, 1), finishedAt: 'depois' })
-  assert.equal(selected(), '', 'Outro relatório pede nova confirmação')
-  show({ findings: [finding, doubt] })
-  confirm(true)
-  assert.equal(ui.run("openDoubts('qa').length"), 1, 'A dúvida continua segurando as correções')
-  show({ publication: undefined })
-  assert.doesNotMatch(html(), /data-publication/)
-  assert.match(html(), /recomendo esperar acabar/)
+  for (const role of ['qa', 'security']) {
+    const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
+    const show = (done, open) => {
+      const tasks = Object.fromEntries([...Array(done + open).keys()].map(n => ['T' + (n + 1), card('T' + (n + 1), 'Card <' + n + '>', n < done ? 'done' : 'pending')]))
+      const holdable = Object.keys(tasks).slice(done)
+      ui.render({ ...state, tasks, qaReviewView: role === 'qa' ? { state: 'partial', partial: true, attempt: 1, findings: [finding], holdable } : { state: 'idle' },
+        securityAuditView: role === 'security' ? { state: 'partial', partial: true, advisory: true, earlyCorrections: true, graphClosed: false, attempts: [{ n: 1, partial: true, endedAt: '2026-01-01' }], findings: [finding], holdable } : { state: 'optional', attempts: [], findings: [] } })
+      ui.run(role === 'qa' ? 'paintQaReview()' : 'paintSecurityBoard()')
+    }
+    const node = suffix => ui.nodes.get('#' + role + suffix)
+    const send = async () => { let sent; await ui.run(`createCorrectionTasks('${role}', ['Q1'])`, { fetch: async (url, options) => { sent = JSON.parse(options.body); return { ok: true, json: async () => ({ phase: 'FQA', tasks: [] }) } } }); return sent }
+    show(3, 1)
+    ui.run(role === 'qa' ? "updateQaSelection({ target: { dataset: { qaFinding: 'Q1' }, checked: true } })" : "updateSecuritySelection({ target: { dataset: { securitySelect: 'Q1' }, checked: true } })")
+    assert.equal(ui.run(`selectedFindings('${role}').join()`), 'Q1')
+    assert.equal(node('PromptSection').hidden, false)
+    assert.equal(node('HoldInput').checked, true, 'Perto do fim, a espera já vem marcada')
+    assert.match(node('HoldText').textContent, /T4 · Card <3>/)
+    assert.deepEqual((await send()).before, ['T4'])
+    ui.run(`holdChoice[holdKey('${role}')] = false`)
+    assert.equal((await send()).before, undefined)
+    show(1, 6)
+    ui.run(`delete holdChoice[holdKey('${role}')]; paintCorrections('${role}')`)
+    assert.equal(node('HoldInput').checked, false, 'No meio do plano, o resto continua andando')
+    assert.match(node('HoldText').textContent, /e mais 2$/)
+    show(2, 0)
+    assert.equal(node('Hold').hidden, true)
+  }
+})
+
+test('a fase criada por um Spec aparece cercada e com o nome dele, e as outras não', () => {
+  const ui = dashboard('pt-BR')
+  const phase = (...tags) => ui.run('specialistPhase(tasks)', { tasks: tags.map(tag => ({ tags: tag ? [tag] : undefined })) })
+  assert.equal(phase('qa-finding:1:Q1', 'qa-finding:1:Q2'), 'qa')
+  assert.equal(phase('security-finding:1:F1'), 'security')
+  assert.equal(phase('qa-finding:1:Q1', null), '', 'Uma fase com trabalho do plano original não é do Spec')
+  assert.equal(phase(), '')
 })
 
 test('os cenários do Spec QA têm resumo por resultado, o que falhou primeiro e o mesmo nome nos dois lugares', () => {
@@ -4213,7 +4221,8 @@ test('Gravidade cards and agent panels show measured activity in the compact das
   assert.match(html, /#agentsBox \{ flex: 0 0 auto; min-height: 0;/, 'agentes ocupam apenas a altura do conteúdo')
   assert.match(html, /#parallel \{ flex: 0 0 auto; min-height: 0; overflow-y: visible;/, 'agentes não ficam presos em uma área de altura mínima')
   assert.match(html, /#parallel:has\(\.empty\), #available:has\(\.empty\), #events:has\(\.empty\) \{ flex: 0 0 auto;/, 'the empty agent message retains its natural height')
-  assert.match(html, /#sidebar \{ scrollbar-width: auto; scrollbar-color: var\(--dim\) var\(--panel\);/, 'the outer sidebar scrollbar remains legible')
+  assert.equal(html.match(/^  ::-webkit-scrollbar \{/gm).length, 1)
+  assert.doesNotMatch(html, /[\w-]::-webkit-scrollbar(?!-track)/, 'toda a página usa a mesma barra de rolagem')
   assert.doesNotMatch(html, /#(?:available|parallel) \{[^}]*max-height:/, 'lists do not retain a fixed height cap')
   assert.match(html, /#pop \{[^}]*width: min\(472px, calc\(100vw - 24px\)\)/, '472px as designed, never wider than a phone')
   assert.match(html, /#pop \.pk \{[^}]*10px[^}]*var\(--font-mono\)/)

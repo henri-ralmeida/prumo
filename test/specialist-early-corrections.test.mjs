@@ -31,13 +31,15 @@ function beforePublication(t, proofs = [proven]) {
   return { f, path, read, started, fixPlan, apply }
 }
 
-test('com só a publicação em aberto, o problema comprovado é corrigido antes de chegar ao cliente', t => {
+test('o relatório antecipado cria correções sem esperar o fim, e a publicação espera por elas quando a pessoa escolhe', t => {
   const { f, path, read, fixPlan, apply } = beforePublication(t)
-  assert.deepEqual(read('qa-status').publication, ['T2', 'T3'])
-  // Só a pessoa sabe se o que falta é publicação; sem a declaração dela, nada é criado.
-  f.rejects(/--publication T2,T3/, ...fixPlan())
-  f.rejects(/--publication T2,T3/, ...fixPlan('--publication', 'T2'))
-  f.ok(...fixPlan('--publication', 'T2,T3', '--out', path('fixes.json')))
+  assert.deepEqual(read('qa-status').holdable, ['T2', 'T3'])
+  f.rejects(/have not started can wait.*T2, T3/, ...fixPlan('--before', 'T1'))
+  f.ok(...fixPlan('--before', 'T2,T3', '--out', path('fixes.json')))
+  const changed = JSON.parse(readFileSync(path('fixes.json'), 'utf8'))
+  changed.tasks.find(task => task.id === 'T2').deps = ['T1']
+  writeFileSync(path('changed.json'), JSON.stringify(changed))
+  f.rejects(/proposal changed/, ...apply(path('changed.json')))
   const before = f.state().tasks
   f.ok(...apply(path('fixes.json')))
   const { tasks } = f.state()
@@ -47,32 +49,59 @@ test('com só a publicação em aberto, o problema comprovado é corrigido antes
   const view = read('qa-status')
   assert.equal(view.state, 'corrections')
   assert.equal(view.partial, true, 'A verificação final continua disponível depois da entrega')
-  f.rejects(/current finished QA review/, ...fixPlan('--publication', 'T2,T3'))
+  f.rejects(/current finished QA review/, ...fixPlan())
 })
 
-test('publicação que já começou não recebe correção que chegaria tarde', t => {
-  const { f, read, fixPlan } = beforePublication(t)
+test('com outra tarefa em andamento, o relatório continua valendo e a correção entra ao lado dela', t => {
+  const { f, path, read, fixPlan, apply } = beforePublication(t)
   f.skipTaskPlan('T2')
-  f.ok('start', 'T2', '--agent', 'publisher')
-  assert.equal(read('qa-status').publication, undefined)
-  f.rejects(/current finished QA review/, ...fixPlan('--publication', 'T2,T3'))
+  f.ok('start', 'T2', '--agent', 'builder-2')
+  assert.equal(read('qa-status').state, 'partial', 'O que estava em aberto pode andar sem invalidar o que foi verificado')
+  assert.deepEqual(read('qa-status').holdable, ['T3'])
+  f.rejects(/have not started can wait.*T3/, ...fixPlan('--before', 'T2'))
+  f.ok(...fixPlan('--out', path('fixes.json')))
+  f.ok(...apply(path('fixes.json')))
+  const { tasks } = f.state()
+  assert.deepEqual([tasks.T2.state, tasks.T2.deps, tasks.T3.deps, tasks.T4.phase], ['running', ['T1'], ['T2'], 'FQA'])
 })
 
-test('proposta alterada para publicar sem esperar a correção é recusada', t => {
-  const { f, path, fixPlan, apply } = beforePublication(t)
-  f.ok(...fixPlan('--publication', 'T2,T3', '--out', path('fixes.json')))
-  const changed = JSON.parse(readFileSync(path('fixes.json'), 'utf8'))
-  changed.tasks.find(task => task.id === 'T2').deps = ['T1']
-  writeFileSync(path('changed.json'), JSON.stringify(changed))
-  f.rejects(/proposal changed/, ...apply(path('changed.json')))
+test('se a tarefa verificada mudar, o relatório antecipado deixa de criar correções', async t => {
+  const { f, path } = beforePublication(t)
+  const { qaReviewView, qaCorrectionPlan } = await import('../scripts/qa-review.mjs')
+  const state = f.state()
+  state.tasks.T1.summary = 'Outra entrega'
+  assert.equal(qaReviewView(state).state, 'outdated')
+  assert.throws(() => qaCorrectionPlan(state, { attempt: '1', findings: 'Q1', testCommand: 'node --version' }), /current finished QA review/)
+  assert.ok(path('report.json'))
 })
 
 test('dúvida do relatório antecipado pode ser resolvida e até lá segura as correções', t => {
   const { f, path, read, fixPlan } = beforePublication(t, [proven, inconclusive])
-  f.rejects(/Settle these inconclusive findings.*Q2/, ...fixPlan('--publication', 'T2,T3'))
+  f.rejects(/Settle these inconclusive findings.*Q2/, ...fixPlan())
   f.ok('finding-resolve', '--role', 'qa', '--attempt', '1', '--finding', 'Q2', '--decision', 'Not now', '--set-aside', '--confirmed-by-user')
   assert.equal(read('qa-status').state, 'partial')
-  f.ok(...fixPlan('--publication', 'T2,T3', '--out', path('fixes.json')))
+  f.ok(...fixPlan('--out', path('fixes.json')))
+})
+
+test('o Spec Segurança também corrige antes do fim, e a auditoria da entrega pronta continua disponível', t => {
+  const { f, path, read } = beforePublication(t), local = 'http://localhost:3000'
+  f.ok('audit-propose', '--environment', local, '--allow-in-progress', '--out', path('audit.json'))
+  f.ok('audit-start', '--contract', path('audit.json'), '--agent', 'auditor', '--environment', local, '--allow-in-progress', '--confirmed-by-user')
+  writeFileSync(path('audit-report.json'), JSON.stringify({ summary: 'Local audit completed', environment: local, isolation,
+    findings: [['F1', proven], ['F2', inconclusive]].map(([id, proof]) => ({ id, severity: 'low', title: 'Missing header ' + id, cwe: 'CWE-693', taskRefs: ['T1'], attackPath: 'Inspect the response',
+      evidence: 'Header absent', reproduction: 'Read the response', remediation: 'Send the header', proof })) }))
+  f.ok('audit-finish', '--report', path('audit-report.json'))
+  const plan = (...args) => ['audit-fix-plan', '--attempt', '1', '--findings', 'F1', '--test-command', 'node --version', ...args]
+  f.rejects(/Settle these inconclusive findings.*F2/, ...plan())
+  f.ok('finding-resolve', '--role', 'security', '--attempt', '1', '--finding', 'F2', '--decision', 'Not now', '--set-aside', '--confirmed-by-user')
+  assert.equal(read('audit-status').state, 'partial', 'Resolver a dúvida não encerra a auditoria')
+  f.ok(...plan('--before', 'T2', '--out', path('security.json')))
+  f.ok('sync-plan', '--plan', path('security.json'), '--propose', '--complete-audit', '1', '--confirmed-by-user', '--confirm-invalidation')
+  const { tasks, securityAudit } = f.state()
+  assert.deepEqual([tasks.T4.phase, tasks.T4.tags[0], tasks.T2.deps], ['FS', 'security-finding:1:F1', ['T1', 'T4']])
+  assert.equal(securityAudit.state, 'partial')
+  assert.equal(read('audit-status').earlyCorrections, undefined, 'O mesmo relatório não cria as correções duas vezes')
+  f.rejects(/no blocked security audit|Select unique open findings/, ...plan())
 })
 
 test('a abertura do Spec QA mostra o que foi aprovado, e o arquivo repetido explica o que fazer', t => {

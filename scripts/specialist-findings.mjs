@@ -18,14 +18,24 @@ export function deliveryClosed(state, role, known) {
 export const inPrumo = task => task.state === 'done'
 export const openTasks = state => Object.values(state.tasks ?? {}).filter(task => !['done', 'skipped'].includes(task.state)).map(task => task.id)
 
+/** Open tasks that can still wait for a correction. What already started keeps going, and one correction does not wait for another. */
+export const holdableTasks = state => Object.values(state.tasks ?? {}).filter(task => task.state === 'pending' &&
+  !task.tags?.some(tag => Object.values(CORRECTION_TAGS).some(pattern => pattern.test(tag)))).map(task => task.id)
+
 /**
- * Tasks that can still wait for a correction: the functional part is delivered and nothing left has started.
- * The engine cannot tell a publication from other work, so the user declares it; this only says whether declaring still helps.
+ * Reads which open tasks wait for the corrections. The engine cannot tell a publication from other work, so the user chooses;
+ * without a choice the corrections run beside the open tasks. `refuse` receives the message template and its values.
  */
-export function publicationTasks(state) {
-  const open = openTasks(state)
-  return Object.values(state.tasks ?? {}).some(inPrumo) && open.every(id => state.tasks[id].state === 'pending') ? open : []
+export function readHeldTasks(state, list, refuse) {
+  if (list === undefined) return []
+  const ids = typeof list === 'string' ? list.split(',').map(id => id.trim()).filter(Boolean) : [], holdable = holdableTasks(state)
+  const refused = ids.filter(id => !holdable.includes(id))
+  if (!ids.length || refused.length) refuse('Only open tasks that have not started can wait for the corrections. In --before, use some of these: {0}', holdable.join(', ') || '-')
+  return [...new Set(ids)]
 }
+/** The first held tasks wait for every correction; those that come after them already wait too. */
+export const heldDeps = (task, held, fixes) => held.includes(task.id) && !task.deps?.some(id => held.includes(id))
+  ? { deps: [...(task.deps ?? []), ...fixes.map(fix => fix.id)] } : {}
 
 /** What the isolated test showed about each finding of a report. */
 export const findingProofs = attempt => new Map((attempt?.report?.proofs ?? []).map(proof => [proof.id, proof]))
