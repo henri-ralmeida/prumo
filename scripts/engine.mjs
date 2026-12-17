@@ -1917,7 +1917,7 @@ function printReportFollowUp(state, attempt) {
   const open = openTasks(state), doubts = openDoubts(attempt)
   if (attempt.partial ?? attempt.contract?.partial) {
     if (open.length) log('[prumo] ' + tr('Only the tasks in prumo were checked. Still open: {0}. If any of them changes what the user receives, tell the user that the functional tasks are not finished and recommend waiting for the final check.', open.join(', ')))
-  } else if (doubts.length) log('[prumo] ' + tr('Corrections are locked. Ask the user about each doubt in this chat and settle only these findings: {0}', doubts.join(', ')))
+  } else if (doubts.length) log('[prumo] ' + tr('Corrections are locked. Ask the user about all these doubts in a single message, investigate them together and settle only these findings: {0}', doubts.join(', ')))
 }
 
 function readQaArtifact(file, guidance) {

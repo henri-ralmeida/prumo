@@ -217,7 +217,7 @@ export function renderManualCoordination(gain, tr, fmtMs, esc) {
 
 /** Renders the run-level security audit card; empty when the run has no audit block and tolerant of a partial view. */
 /** What the isolated test showed about a finding: the proof behind a correction, why it is a false alarm or what was missing. */
-export function renderFindingProof(finding, tr, esc, resolveRole) {
+export function renderFindingProof(finding, tr, esc, resolveRole, doubts = 1) {
   const proof = finding.proof
   const kinds = {
     proven: ['Proven', [['What happened', 'observed'], ['Cause', 'cause'], ['Who is affected', 'affected'], ['Nearby case that worked', 'control'], ['Test the correction must pass', 'regression']]],
@@ -229,7 +229,7 @@ export function renderFindingProof(finding, tr, esc, resolveRole) {
   const steps = proof.steps?.length ? `<dt>${esc(tr('How to reproduce ({0} times)', proof.runs))}</dt><dd><ol>${proof.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol></dd>` : ''
   // Uma dúvida que ainda pode ser resolvida pede a resposta de quem usa; o botão leva a pergunta para o chat principal.
   const doubt = proof.verdict === 'inconclusive' && resolveRole ? `<div class="finding-doubt"><p>${esc(tr('An answer is missing. The corrections of this report unlock when this point is settled. Answer in the main chat or copy the prompt.'))}</p>
-    <button type="button" class="lbtn" data-finding="${esc(finding.id)}" onclick="copyDoubtPrompt('${resolveRole}', this)">${esc(tr('Settle the doubt and copy prompt'))}</button>
+    <button type="button" class="lbtn" data-finding="${esc(finding.id)}" onclick="copyDoubtPrompt('${resolveRole}', this)">${esc(doubts > 1 ? tr('Settle the {0} doubts and copy prompt', doubts) : tr('Settle the doubt and copy prompt'))}</button>
     <p class="finding-doubt-status" role="status"></p><textarea readonly hidden rows="8" aria-label="${esc(tr('Prompt to settle the doubt'))}"></textarea></div>` : ''
   const aside = proof.setAside ? `<dt>${esc(tr('Set aside by you'))}</dt><dd>${esc(proof.setAside)}</dd>` : ''
   return `<section class="finding-proof is-${proof.verdict}"><b>${esc(tr(label))}</b><dl>${fields.map(([name, key]) => `<dt>${esc(tr(name))}</dt><dd>${esc(proof[key])}</dd>`).join('')}${steps}${aside}</dl>${doubt}</section>`
@@ -280,7 +280,7 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
       <h4 class="finding-title">${esc(finding.title)}</h4>${finding.proof && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`}
       ${!revalidating && selection?.eligible.has(finding.id) ? selection.doubts?.size ? renderLockedSelect(finding.id, 'security', [...selection.doubts], tr, esc) : `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.lgpd?.length ? ` · ${esc(`LGPD ${finding.lgpd.join(', ')}`)}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
-      ${renderFindingProof(finding, tr, esc, !revalidating && selection?.doubts?.has(finding.id) ? 'security' : '')}
+      ${renderFindingProof(finding, tr, esc, !revalidating && selection?.doubts?.has(finding.id) ? 'security' : '', selection?.doubts?.size)}
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}
       ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}
     </article>`

@@ -71,7 +71,7 @@ Reading the code suggests a cause and never proves a finding. When it can be nei
 | --- | --- |
 | `proven` | The user can turn it into a correction task, with the cause and the test it has to pass. |
 | `false-alarm` | Creates no task. The card shows what protects the product. |
-| `inconclusive` | Creates no task. The card turns amber and shows what was missing. The user settles it with **Settle the doubt and copy prompt** (see [below](#settle-an-inconclusive-finding-orchestrator)). |
+| `inconclusive` | Creates no task. The card turns amber and shows what was missing. The user settles it with **Settle the doubt and copy prompt** (see [below](#settle-the-inconclusive-findings-orchestrator)). |
 
 ### Decide between `fail` and `limited`
 
@@ -148,14 +148,14 @@ Record it with `qa-finish --report qa-report.json`. If the engine refuses it, fi
 - **Early review.** The dashboard shows it as a partial report. Explain its limits, and that it becomes historical once the graph changes. Do not propose correction tasks from it; offer the final review after delivery instead.
 - **Final review.** Present the proven findings first, then what was inconclusive or ruled out, and the limitations. If the delivery changed during QA, explain which scope was invalidated and, with the user's consent, run `qa-cancel --reason "<reason>" --confirmed-by-user` before proposing a fresh review.
 
-## Settle an inconclusive finding (Orchestrator)
+## Settle the inconclusive findings (Orchestrator)
 
-A prompt that starts with `Prumo · Spec QA · settle doubt` asks to close one open doubt without repeating the whole review. It works while the report is current and before its corrections are created, so settle the doubts first.
+A prompt that starts with `Prumo · Spec QA · settle doubts` asks to close the open doubts without repeating the whole review. It works while the report is current and before its corrections are created, so settle the doubts first.
 
-1. When the report ends with doubts, the corrections are locked and `qa-finish` lists them. Ask the user about each one right away in the main chat, without waiting for a prompt, one at a time: the rule, with the options and what each one changes, or the exact piece of the environment. Confirm in `qa-status` that the finding is still `inconclusive`. Never answer for them.
-2. Dispatch a new planner-level agent that took no part in the delivery. It checks only that point, in a new isolated folder outside the project, with the same proof rules as above.
-3. Save `{ "isolation": "<how the copy was prepared>", "proof": { ... } }` and run `finding-resolve --role qa --attempt <n> --finding <id> --decision "<the user's answer>" --proof <proof.json> --confirmed-by-user`. The verdict is `proven` or `false-alarm`; the previous proof stays in the history. If the doubt remains, record nothing and say what is still missing. When the user decides to leave it aside, pass `--set-aside` with their reason in `--decision` instead of `--proof`; the finding stays in the report without a correction.
-4. Tell the user the result. With no doubt left, the corrections unlock and a proven finding can be selected in the card; do not create its task yourself. Touch only the finding in doubt: the others keep their proof.
+1. When the report ends with doubts, the corrections are locked and `qa-finish` lists them. Confirm in `qa-status` which findings are still `inconclusive` and ask the user about all of them right away in the main chat, in a single message and without waiting for a prompt. Give one question for each doubt: the rule, with the options and what each one changes, or the exact piece of the environment. When both Specs were requested together, wait for both reports and ask once for the two. Do not alternate between asking and investigating: the user would have to wait after every answer. Never answer for them.
+2. With all the answers, dispatch a single new planner-level agent for this Spec that took no part in the delivery. It checks all these points in the same run, and nothing else, in a new isolated folder outside the project, with the same proof rules as above.
+3. For each finding, save `{ "isolation": "<how the copy was prepared>", "proof": { ... } }` and run `finding-resolve --role qa --attempt <n> --finding <id> --decision "<the user's answer>" --proof <proof.json> --confirmed-by-user`. The verdict is `proven` or `false-alarm`; the previous proof stays in the history. If the doubt remains, record nothing and say what is still missing. When the user decides to leave it aside, pass `--set-aside` with their reason in `--decision` instead of `--proof`; the finding stays in the report without a correction.
+4. Tell the user all the results together. With no doubt left, the corrections unlock and a proven finding can be selected in the card; do not create its task yourself. Touch only the findings in doubt: the others keep their proof.
 
 ## Correct what was proven (Orchestrator)
 

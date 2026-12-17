@@ -7,7 +7,7 @@
           "Spec QA and Spec Security now investigate while they check: each finding reaches you already tested in an isolated copy of the code, as proven, false alarm or inconclusive. Your project is not touched",
           "Select the proven findings and use Create tasks and copy prompt. Each correction carries the cause, the steps that reproduce the problem and the test it has to pass, and the executor and the reviewer receive the same proof",
           "Run Spec QA and Spec Security at the same time. Each one uses its own agent, folder and data, and the corrections of one no longer make the report of the other outdated",
-          "An inconclusive finding turns amber and shows what was missing. Use Settle the doubt and copy prompt to answer in the main chat; only that point is checked again, and it becomes proven or a false alarm",
+          "An inconclusive finding turns amber and shows what was missing. The Orchestrator asks about every doubt in a single message, and only those points are checked again, all together; each one becomes proven or a false alarm",
           "While a finding is inconclusive, the corrections of that report stay locked, and the ? button explains what to settle first. You can also set a doubt aside when there is no answer yet",
           "Specs evaluate only the cards in Prumo. An early check lists the cards still open and recommends waiting when any of them is functional"
         ]
