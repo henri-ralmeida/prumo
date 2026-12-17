@@ -23,7 +23,9 @@ export function dashboardWithCatalog(html) {
     [['plan', '#241d3d', 'var(--planning)', 'M366 19H110V38'], ['exec', '#34200f', 'var(--running)', 'M366 19V38'], ['rev', '#12293a', 'var(--review)', 'M366 19H622V38']]
       .map(([role, track, colour, path]) => '<path style="stroke:' + track + '" d="' + path + '"/><path class="s-flow" data-role="' + role + '" style="stroke:' + colour + '" d="' + path.replace('M366 19', 'M366 0V19') + '"/>').join('') + '</svg>'
   const block = '/*PRUMO_I18N_START*/\nconst PRUMO_MESSAGES = ' + JSON.stringify(messages) + '\n' + createTranslator.toString() + '\n/*PRUMO_I18N_END*/'
-  const glossary = '/*PRUMO_GLOSSARY_START*/\n/* ' + GLOSSARY_NOTICE + ' */\nconst PRUMO_GLOSSARY = ' + JSON.stringify(SECURITY_GLOSSARY) + '\n/*PRUMO_GLOSSARY_END*/'
+  // Embedded as plain text and read when a Spec report first needs it, so the size of the dictionary does not delay opening the dashboard.
+  const glossaryText = JSON.stringify(SECURITY_GLOSSARY).replace(/[\\']/g, '\\$&').replace(/</g, '\\x3c').replace(/[\u2028\u2029]/g, ' ')
+  const glossary = '/*PRUMO_GLOSSARY_START*/\n/* ' + GLOSSARY_NOTICE + ' */\nconst PRUMO_GLOSSARY_TEXT = \'' + glossaryText + '\'\n/*PRUMO_GLOSSARY_END*/'
   const guide = '/*PRUMO_GUIDE_START*/\n' + createGuideDemoData.toString() + '\n' + createGuideDemoFrameController.toString() + '\n' + createPrumoOnboarding.toString() + '\n/*PRUMO_GUIDE_END*/'
   if (!html.includes('/*PRUMO_I18N_START*/')) throw new Error('Dashboard translation marker missing')
   if (!html.includes('/*PRUMO_GAIN_HELPERS_START*/')) throw new Error('Dashboard gain-helper marker missing')

@@ -22,23 +22,32 @@ test('toda falha da lista oficial abre uma explicação completa nos dois idioma
   }
 })
 
-test('a falha comum tem texto próprio, e a rara diz que a explicação é da família', () => {
+test('toda falha atual tem explicação própria, e o código aposentado sem texto diz que a explicação é da família', () => {
   const common = explain('cwe', 'CWE-602')
   assert.equal(common.title, 'Regra de segurança aplicada só na tela')
   assert.equal(common.original, 'CWE-602 · Client-Side Enforcement of Server-Side Security', 'O nome oficial permite conferir a tradução')
   assert.equal(common.family, undefined)
-  const rare = explain('cwe', 'CWE-1319')
-  assert.equal(rare.family, 'Falha na proteção')
+  for (const id of codes(glossary.types)) assert.equal(explain('cwe', `CWE-${id}`).family, undefined, `CWE-${id} usa o texto da família`)
+  const texts = codes(glossary.types).map(id => glossary.details[id][1].join())
+  assert.equal(new Set(texts).size, texts.length, 'Duas falhas diferentes não podem ter a mesma explicação')
+  const retired = Object.keys(Object.assign({}, ...Object.values(glossary.retired))).find(id => !glossary.details[id])
+  assert.ok(explain('cwe', `CWE-${retired}`).family)
   assert.equal(explain('cwe', 'CWE-602', 'en').original, 'CWE-602')
   assert.equal(explain('cwe', 'CWE-613').title, 'Sessão que demora a expirar', 'Relatórios antigos ainda citam códigos aposentados')
 })
 
 test('código malicioso não é apresentado como simples problema de manutenção', () => {
-  for (const id of [506, 507, 508, 509, 510, 511, 512]) assert.match(explain('cwe', `CWE-${id}`).sections[0][1], /de propósito/)
+  for (const id of [506, 507, 508, 509, 510, 511, 512]) assert.match(explain('cwe', `CWE-${id}`).sections[0][1], /de propósito|malicioso|escondido|sem pedir a autorização/)
 })
 
 test('o aviso de direitos da lista oficial acompanha a cópia publicada no painel', () => {
   assert.ok(readFileSync(new URL('../scripts/dashboard.html', import.meta.url), 'utf8').includes(GLOSSARY_NOTICE))
+})
+
+test('o dicionário lido pelo painel no primeiro uso é igual ao original', () => {
+  const [, literal] = readFileSync(new URL('../scripts/dashboard.html', import.meta.url), 'utf8').match(/const PRUMO_GLOSSARY_TEXT = ('.*')\r?\n/)
+  assert.ok(!literal.includes('<'), 'Um sinal de menor no texto poderia encerrar o código da página')
+  assert.deepEqual(JSON.parse(Function('return ' + literal)()), JSON.parse(JSON.stringify(glossary)))
 })
 
 test('código desconhecido continua clicável, e um valor malformado não vira link', () => {
