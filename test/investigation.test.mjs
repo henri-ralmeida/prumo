@@ -159,3 +159,13 @@ test('um alarme falso grave não bloqueia a entrega, e o achado comprovado conti
   assert.equal(provenFinding(state, { tags: ['security-finding:1:F1'] }).proof.runs, 2)
   assert.equal(provenFinding(state, {}), null)
 })
+
+test('só o QA entra em homologação, só quando o contrato aprovado a cita, e ninguém toca em produção', async () => {
+  const { investigationGuide } = await import('../scripts/investigation.mjs')
+  const rules = role => investigationGuide(role, { isolation: 'copy', n: 1 }).rules.join('\n')
+  assert.match(rules('qa'), /When the approved contract names a shared test environment[\s\S]*only the records the contract allows[\s\S]*Without that name in the contract, shared services stay out of reach/)
+  assert.match(rules('qa'), /Real people may appear in shared data\. Leave them out of the report/)
+  assert.match(rules('security'), /never a shared environment or service/, 'Um ataque simulado não pode atrapalhar quem usa homologação')
+  assert.doesNotMatch(rules('security'), /such as staging/)
+  for (const role of ['qa', 'security']) assert.match(rules(role), /never touch production/)
+})
