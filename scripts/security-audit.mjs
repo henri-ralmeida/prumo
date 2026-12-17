@@ -2,8 +2,8 @@ import { planTaskFromState } from './validation.mjs'
 import { scopeConflicts, isSafeTouch } from './task-scope.mjs'
 import { parseCvss4, scoreCvss4, Cvss4Error, CVSS4_BASE_METRICS } from './cvss4.mjs'
 import { businessContract } from './contract-drift.mjs'
-import { investigationGuide, isolationDirectory, readFindingProofs } from './investigation.mjs'
-import { deliveredTasks, deliveryClosed, findingProofs, isFalseAlarm, isProven, requiresProof } from './specialist-findings.mjs'
+import { investigationGuide, isolationDirectory, readFindingProofs, readSettlement } from './investigation.mjs'
+import { deliveredTasks, deliveryClosed, findingProofs, isFalseAlarm, isProven, requiresProof, settleFinding } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -370,6 +370,16 @@ export function recordAuditReport(state, attempt, { report, findings, path, dige
   attempt.result = blockingFindings(attempt).length ? 'blocked' : 'done'
   state.securityAudit.state = attempt.result
   return auditCounts(findings)
+}
+/** Settling a doubt may lift the block: a severe suspicion ruled out by the test no longer holds the delivery. */
+export function settleAuditFinding(state, { attempt: selected, at, ...input }) {
+  const audit = state.securityAudit, attempt = audit?.attempts?.at(-1)
+  if (!attempt?.endedAt || String(attempt.n) !== selected || !['done', 'blocked'].includes(audit.state) || audit.correctionDecision?.attempt === attempt.n ||
+      !deliveryClosed(state, 'security', attempt.taskIds) || attempt.report?.findings.find(item => item.id === input.finding)?.accepted)
+    throw new AuditError('Select an inconclusive finding from the current finished report')
+  settleFinding(attempt, input.finding, { ...readSettlement(attempt, input, (...problem) => { throw new AuditError(...problem) }), at })
+  attempt.result = audit.state = blockingFindings(attempt).length ? 'blocked' : 'done'
+  return attempt
 }
 export function acceptFinding(state, id, reason, at) {
   const audit = state.securityAudit

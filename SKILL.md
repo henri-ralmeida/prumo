@@ -147,7 +147,7 @@ agent state before selecting exactly one current flow:
 | `failed` | Classify unchanged-contract correction versus an explicit contract change before retrying | review.md |
 | `blocked` | Resolve or wait for the recorded blocker; never route around it | recovery.md |
 | Every task terminal | Close-out and results flow (§6) | — |
-| Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: `start review`/`start audit` starts the Spec after the user approves its contract; `corrections` carries the phase it names in auto mode | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
+| Message starting with `Prumo ·` | Prompt copied from a Spec QA or Spec Security card: `start review`/`start audit` starts the Spec after the user approves its contract; `corrections` carries the phase it names in auto mode; `settle doubt` asks the user what was missing and checks only that finding | [spec-qa](references/spec-qa/SKILL.md), [spec-security](references/spec-security/SKILL.md) |
 
 A start prompt asks for the review but approves no contract: show it and wait for the user. The Spec investigates and proves each finding in an isolated copy during that same run, so dispatch an independent planner-level agent.
 A `corrections` prompt goes further: the user's click accepted the proven findings and created their tasks in phase `FQA` or `FS`. Never create them again; check each task against its proof, run `authorize --scope phase:<phase> --mode auto --confirmed-by-user` and carry the phase to the end.

@@ -122,7 +122,39 @@ test('o Spec aparece investigando enquanto roda, e ao terminar só os achados co
   state.securityAuditView.findings.shift()
   show()
   assert.equal(ui.nodes.get('#securityPromptSection').hidden, true, 'Sem achado comprovado não há tarefa a criar')
+  assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), true, 'A dúvida em aberto continua chamando a pessoa')
+  state.securityAuditView.findings.pop()
+  show()
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), false)
+})
+
+test('um achado inconclusivo oferece o prompt que resolve só aquela dúvida, no QA e na Segurança', async () => {
+  for (const [role, id, name] of [['qa', 'Q5', 'Spec QA'], ['security', 'F2', 'Spec Segurança']]) {
+    const ui = dashboard('pt-BR'), state = createGuideDemoData('security'), copied = []
+    const findings = [{ id, title: 'Cancelar <confirmada>', severity: 'low', proof: { verdict: 'inconclusive', tried: 'x', missing: 'Regra de "cancelamento"' } }]
+    state.qaReviewView = { state: 'ready', attempt: 3, summary: 'x', results: [], findings: role === 'qa' ? findings : [] }
+    state.securityAuditView = { state: 'done', advisory: true, graphClosed: true, attempts: [{ n: 3, digest: 'r', endedAt: '2026-01-01T00:00:00Z' }], findings: role === 'qa' ? [] : findings }
+    const show = () => { ui.render(state); ui.run("STATE_RUN_KEY = 'demo\\0entrega'; paintQaReview(); paintSecurityBoard()") }
+    show()
+    const cards = () => ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML
+    assert.match(cards(), /Falta uma resposta[\s\S]*Resolver dúvida e copiar prompt/)
+    assert.doesNotMatch(cards(), /type="checkbox"/)
+    const field = { hidden: true, select() { this.selected = true } }, status = { nextElementSibling: field }, button = { dataset: { finding: id }, nextElementSibling: status }
+    await ui.run('copyDoubtPrompt(role, button)', { role, button, navigator: { clipboard: { writeText: async text => { copied.push(text) } } } })
+    assert.match(copied[0], new RegExp('^Prumo · ' + name + ' · resolver dúvida · execução "entrega"\\n'))
+    assert.match(copied[0], new RegExp('finding-resolve --role ' + role + ' --attempt 3 --finding ' + id + ' '))
+    assert.match(copied[0], /Regra de \\"cancelamento\\"/)
+    assert.doesNotMatch(copied[0], /\{\d\}/)
+    assert.match(status.textContent, /cole no chat principal/)
+    await ui.run('copyDoubtPrompt(role, button)', { role, button, navigator: {} })
+    assert.deepEqual([field.hidden, field.selected, field.value], [false, true, copied[0]], 'Sem acesso à área de transferência, o texto aparece para copiar')
+    if (role === 'qa') state.qaReviewView.state = 'corrections'
+    else state.securityAuditView.correctionDecision = { attempt: 3, tasks: [] }
+    show()
+    assert.doesNotMatch(cards(), /Resolver dúvida/, 'Depois de criar as correções, o relatório não muda mais')
+    await ui.run('copyDoubtPrompt(role, button)', { role, button, navigator: { clipboard: { writeText: async () => assert.fail('não deve copiar') } } })
+    assert.match(ui.run('eventSentence(input)', { input: { type: 'finding_resolved', role, finding: id, verdict: 'proven' } }).replace(/<[^>]*>/g, ''), new RegExp(name + ' resolveu a dúvida de ' + id + ': comprovado'))
+  }
 })
 
 test('a auditoria que bloqueia a entrega traz os achados bloqueantes marcados e travados', () => {

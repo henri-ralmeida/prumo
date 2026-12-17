@@ -53,6 +53,7 @@ const definitions = {
   'qa-propose': [0, 'environment out', 'allow-in-progress'], 'qa-start': [0, 'contract agent', 'confirmed-by-user'],
   'qa-finish': [0, 'report'], 'qa-cancel': [0, 'reason', 'confirmed-by-user'], 'qa-status': [0],
   'qa-fix-plan': [0, 'out test-command findings attempt'],
+  'finding-resolve': [0, 'role attempt finding proof decision', 'confirmed-by-user'],
 }
 
 const dispatchCommands = ['start', 'review', 'unblock', 'begin-discussion', 'begin-phase-discussion', 'plan-task', 'plan-phase', 'finish-phase-discussion', 'finish-phase-planning', 'audit-start']
@@ -129,6 +130,7 @@ const commandDescriptions = {
   'qa-cancel': 'Cancel the active quality review with explicit user consent',
   'qa-status': 'Show the quality review and recorded findings',
   'qa-fix-plan': 'Propose a QA correction phase for the proven findings',
+  'finding-resolve': 'Settle an inconclusive finding with the user answer and a new proof',
 }
 
 export function engineGeneralHelp() {

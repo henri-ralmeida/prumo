@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { findingProofs } from './specialist-findings.mjs'
 
 const hasText = value => typeof value === 'string' && value.trim().length > 0
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -36,6 +37,16 @@ export function readFindingProofs(report, refuse) {
     return { id, verdict: proof.verdict, ...Object.fromEntries(VERDICT_FIELDS[proof.verdict].map(field => [field, proof[field].trim()])),
       ...(proof.verdict === 'proven' ? { steps: proof.steps.map(step => step.trim()), runs: proof.runs } : {}) }
   })
+}
+
+/** The new proof of one inconclusive finding. It has to close the doubt: without a verdict, the finding stays as it was. */
+export function readSettlement(attempt, { finding, report, decision }, refuse) {
+  if (findingProofs(attempt).get(finding)?.verdict !== 'inconclusive') refuse('Select an inconclusive finding from the current finished report')
+  if (!hasText(decision)) refuse('finding-resolve requires --decision <what the user answered or provided>')
+  if (!isRecord(report)) refuse('finding-resolve requires --proof <proof.json> with isolation and proof')
+  const [proof] = readFindingProofs({ isolation: report.isolation, findings: [{ id: finding, proof: report.proof }] }, refuse)
+  if (proof.verdict === 'inconclusive') refuse('The finding is still inconclusive; keep it open and tell the user what is missing')
+  return { proof: { ...proof, isolation: report.isolation.trim() }, decision: decision.trim() }
 }
 
 const COMMON_RULES = [

@@ -108,9 +108,9 @@ import { terminalAttemptRepairs, repairTerminalAttempts, attemptsForContext } fr
 import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidenceContract, assertReviewedDelivery, readingLimitMessage, changedTouches } from './delivery-evidence.mjs'
 import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reportedUsageTotals, pauseRun, resumeRun, shellCommand, taskBrief, agentRoles, repeatedPlanQuestions, recordedPlanIdentity } from './run-metadata.mjs'
 import { scoreCvss4 } from './cvss4.mjs'
-import { refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
+import { settleAuditFinding, refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
 import { proofCounts, provenFinding } from './specialist-findings.mjs'
-import { cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief, qaReviewView, QA_FINDING_TAG, startQaReview, verifyQaCorrectionPlan } from './qa-review.mjs'
+import { settleQaFinding, cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief, qaReviewView, QA_FINDING_TAG, startQaReview, verifyQaCorrectionPlan } from './qa-review.mjs'
 import { newCommandRecord, recordCommand } from './command-metrics.mjs'
 import { questionAnswerOrigin, USER_VERIFIED_ANSWERS, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
 import { TASK_STAGES, stageSkipScope, stageSkipAttempt, stageSkipReviewRound, currentStageSkips, currentStageSkip } from './stage-skips.mjs'
@@ -5892,6 +5892,19 @@ const commands = {
     const attempt = auditAction(() => cancelQaReview(state, args.reason, new Date().toISOString()))
     saveState(name, state)
     emit(name, 'qa_review_cancel', null, { attempt: attempt.n, reason: attempt.cancellation.reason })
+  },
+
+  'finding-resolve'() {
+    const name = runName(), state = loadState(name), role = args.role
+    if (!['qa', 'security'].includes(role)) die(tr('finding-resolve requires --role qa or --role security'))
+    if (args['confirmed-by-user'] !== true) die(tr('finding-resolve requires --confirmed-by-user'))
+    const input = { attempt: args.attempt, finding: args.finding, decision: args.decision, at: new Date().toISOString(),
+      report: readQaArtifact(args.proof, 'finding-resolve requires --proof <proof.json> with isolation and proof') }
+    const attempt = auditAction(() => (role === 'qa' ? settleQaFinding : settleAuditFinding)(state, input))
+    const { verdict } = attempt.report.proofs.find(item => item.id === args.finding)
+    saveState(name, state)
+    emit(name, 'finding_resolved', null, { role, attempt: attempt.n, finding: args.finding, verdict })
+    log('[prumo] ' + tr(verdict === 'proven' ? '{0} is proven. The user can now select it in the card to create its correction.' : '{0} is a false alarm. No correction is needed.', args.finding))
   },
 
   'qa-status'() {

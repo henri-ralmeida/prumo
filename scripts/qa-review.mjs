@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { businessContract } from './contract-drift.mjs'
 import { AuditError, CONFIRM_BEFORE_FIX, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
-import { investigationGuide, isolationDirectory, readFindingProofs } from './investigation.mjs'
-import { deliveredTasks, deliveryClosed, findingProofs, isProven, requiresProof } from './specialist-findings.mjs'
+import { investigationGuide, isolationDirectory, readFindingProofs, readSettlement } from './investigation.mjs'
+import { deliveredTasks, deliveryClosed, findingProofs, isProven, requiresProof, settleFinding } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { planTaskFromState } from './validation.mjs'
 
@@ -138,6 +138,13 @@ export function finishQaReview(state, report, at) {
   const proofs = requiresProof(attempt) ? readFindingProofs(report, (...problem) => { throw new AuditError(...problem) }) : null
   attempt.report = { summary: report.summary.trim(), results, findings, ...(proofs?.length ? { isolation: report.isolation.trim(), proofs } : {}) }
   attempt.endedAt = at
+  return attempt
+}
+
+export function settleQaFinding(state, { attempt: selected, at, ...input }) {
+  const attempt = state.qaReview?.attempts?.at(-1)
+  if (!attempt || String(attempt.n) !== selected || qaReviewView(state).state !== 'ready') throw new AuditError('Select an inconclusive finding from the current finished report')
+  settleFinding(attempt, input.finding, { ...readSettlement(attempt, input, (...problem) => { throw new AuditError(...problem) }), at })
   return attempt
 }
 

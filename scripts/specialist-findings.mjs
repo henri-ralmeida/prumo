@@ -20,6 +20,15 @@ export const findingProofs = attempt => new Map((attempt?.report?.proofs ?? []).
 export const requiresProof = attempt => attempt?.provesFindings === true
 export const isProven = (attempt, id) => findingProofs(attempt).get(id)?.verdict === 'proven'
 export const isFalseAlarm = (attempt, id) => findingProofs(attempt).get(id)?.verdict === 'false-alarm'
+/**
+ * Settles one inconclusive finding with the proof obtained after the missing answer. The previous proof stays in the history,
+ * so the report still shows why the finding was open and which answer closed it.
+ */
+export function settleFinding(attempt, id, { proof, decision, at }) {
+  const index = attempt.report.proofs.findIndex(item => item.id === id)
+  ;(attempt.settlements ??= []).push({ finding: id, previous: attempt.report.proofs[index], decision, at, confirmedByUser: true })
+  attempt.report.proofs[index] = proof
+}
 export function proofCounts(attempt) {
   const ids = verdict => (attempt?.report?.proofs ?? []).filter(proof => proof.verdict === verdict).map(proof => proof.id)
   return requiresProof(attempt) ? { proven: ids('proven'), falseAlarms: ids('false-alarm'), inconclusive: ids('inconclusive') } : {}

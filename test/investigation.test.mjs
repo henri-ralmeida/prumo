@@ -60,9 +60,22 @@ test('o Spec investiga na própria rodada: sem prova não há relatório, e só 
   assert.deepEqual(read(f, 'qa-status').findings.map(item => item.proof.verdict), ['proven', 'false-alarm', 'inconclusive'])
   assert.deepEqual(Object.keys(f.state().tasks), ['T1'], 'O relatório não cria tarefa')
   f.rejects(/Only proven findings.*Q2, Q3/, 'qa-fix-plan', '--attempt', '1', '--findings', 'Q1,Q2,Q3')
+
+  let files = 0
+  const settle = (finding, proof, extra = {}) => Object.entries({ role: 'qa', attempt: '1', finding, decision: 'One confirmation per order', proof: save(f, `proof-${++files}.json`, { isolation, proof }), ...extra }).flatMap(([name, value]) => ['--' + name, value])
+  f.rejects(/--confirmed-by-user/, 'finding-resolve', ...settle('Q3', proven))
+  f.rejects(/--role qa or/, 'finding-resolve', ...settle('Q3', proven, { role: 'executor' }), '--confirmed-by-user')
+  for (const [args, reason] of [[settle('Q1', falseAlarm), /Select an inconclusive/], [settle('Q3', proven, { attempt: '2' }), /Select an inconclusive/], [settle('Q3', proven, { decision: ' ' }), /--decision/],
+    [settle('Q3', inconclusive), /still inconclusive/], [settle('Q3', { ...proven, runs: 1 }), /runs/]]) f.rejects(reason, 'finding-resolve', ...args, '--confirmed-by-user')
+  assert.equal(read(f, 'qa-status').findings[2].proof.verdict, 'inconclusive', 'Uma recusa mantém a dúvida em aberto')
+  f.ok('finding-resolve', ...settle('Q3', proven), '--confirmed-by-user')
+  const [settlement] = f.state().qaReview.attempts[0].settlements
+  assert.deepEqual([settlement.finding, settlement.previous.missing, settlement.decision], ['Q3', inconclusive.missing, 'One confirmation per order'], 'O histórico guarda a dúvida e a resposta')
+  assert.deepEqual(Object.keys(f.state().tasks), ['T1'], 'Resolver a dúvida não cria tarefa')
   correct(f, 'qa', 'fixes.json')
   const { T2, T3 } = f.state().tasks
-  assert.deepEqual([T2.tags[0], T3], ['qa-finding:1:Q1', undefined])
+  assert.deepEqual([T2, T3].map(task => task.tags[0]), ['qa-finding:1:Q1', 'qa-finding:1:Q3'], 'A dúvida resolvida como problema também pode ser corrigida')
+  f.rejects(/Select an inconclusive/, 'finding-resolve', ...settle('Q2', proven), '--confirmed-by-user')
   assert.match(T2.summary, /Proven cause: src\/flow\.js:10/)
   assert.match(T2.validation[0].expect, /fails without the correction passes: The retry keeps a single result/)
   assert.equal(read(f, 'brief', 'T2', '--role', 'executor').provenFinding.proof.control, 'A nearby request worked')
@@ -108,7 +121,7 @@ test('as provas de exemplo das skills passam pela mesma validação do motor', a
 })
 
 test('um alarme falso grave não bloqueia a entrega, e o achado comprovado continua bloqueando', async () => {
-  const { blockingFindings, completeAuditCorrections, recordAuditReport, securityAuditView, securityFixPlan } = await import('../scripts/security-audit.mjs')
+  const { blockingFindings, completeAuditCorrections, recordAuditReport, securityAuditView, securityFixPlan, settleAuditFinding } = await import('../scripts/security-audit.mjs')
   const { provenFinding } = await import('../scripts/specialist-findings.mjs')
   const finding = (id, proof) => ({ id, severity: 'critical', title: id, cwe: 'CWE-1', taskRefs: ['T1'], attackPath: 'a', evidence: 'e', reproduction: 'r', remediation: 'm', proof })
   const audited = proofs => {
@@ -123,6 +136,11 @@ test('um alarme falso grave não bloqueia a entrega, e o achado comprovado conti
   assert.deepEqual(blockingFindings(state.securityAudit.attempts[0]).map(item => item.id), ['F1', 'F3'], 'O que não foi descartado continua exigindo decisão')
   assert.equal(securityAuditView(state).findings.find(item => item.id === 'F2').resolution, undefined)
   assert.deepEqual(securityFixPlan(state).tasks.slice(1).map(task => task.securityFinding.id), ['F1'], 'Só o comprovado vira correção')
+
+  const doubt = audited({ F1: inconclusive }), answer = { attempt: '1', finding: 'F1', decision: 'Prices come from the table', at: 'z', report: { isolation, proof: falseAlarm } }
+  assert.throws(() => settleAuditFinding({ ...doubt, tasks: { T1: { id: 'T1', state: 'running' } } }, answer), /Select an inconclusive/)
+  settleAuditFinding(doubt, answer)
+  assert.equal(doubt.securityAudit.state, 'done', 'Descartar a única suspeita grave libera a entrega')
 
   state.securityAudit.advisory = true
   const added = { ...structuredClone(state), tasks: { ...state.tasks, T2: { id: 'T2', tags: ['security-finding:1:F2'] } } }

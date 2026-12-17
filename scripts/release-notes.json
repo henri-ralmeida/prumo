@@ -6,7 +6,8 @@
         "items": [
           "Spec QA and Spec Security now investigate while they check: each finding reaches you already tested in an isolated copy of the code, as proven, false alarm or inconclusive. Your project is not touched",
           "Select the proven findings and use Create tasks and copy prompt. Each correction carries the cause, the steps that reproduce the problem and the test it has to pass, and the executor and the reviewer receive the same proof",
-          "Run Spec QA and Spec Security at the same time. Each one uses its own agent, folder and data, and the corrections of one no longer make the report of the other outdated"
+          "Run Spec QA and Spec Security at the same time. Each one uses its own agent, folder and data, and the corrections of one no longer make the report of the other outdated",
+          "An inconclusive finding turns amber and shows what was missing. Use Settle the doubt and copy prompt to answer in the main chat; only that point is checked again, and it becomes proven or a false alarm"
         ]
       },
       {

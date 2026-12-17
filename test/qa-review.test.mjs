@@ -198,10 +198,10 @@ test('todo prompt de correção copiado do painel começa com o marcador que a s
   // O marcador faz o chat principal acionar o Prumo; prompt e skill precisam usar o mesmo texto.
   const messages = JSON.parse(readFileSync(new URL('../scripts/messages.json', import.meta.url), 'utf8'))
   const prompts = Object.keys(messages).filter(key => key.includes('In Prumo run {0}'))
-  assert.equal(prompts.length, 4)
+  assert.equal(prompts.length, 6)
   for (const key of prompts) {
-    assert.match(key, /^Prumo · Spec (QA|Security) · (start review · run \{0\}|start audit · run \{0\}|corrections · run \{0\} · phase \{1\})\n/)
-    assert.match(messages[key], /^Prumo · Spec (QA|Segurança) · (iniciar revisão · execução \{0\}|iniciar auditoria · execução \{0\}|correções · execução \{0\} · fase \{1\})\n/)
+    assert.match(key, /^Prumo · Spec (QA|Security) · (settle doubt · run \{0\}|start review · run \{0\}|start audit · run \{0\}|corrections · run \{0\} · phase \{1\})\n/)
+    assert.match(messages[key], /^Prumo · Spec (QA|Segurança) · (resolver dúvida · execução \{0\}|iniciar revisão · execução \{0\}|iniciar auditoria · execução \{0\}|correções · execução \{0\} · fase \{1\})\n/)
   }
   const skill = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
   assert.match(skill.split('---')[1], /starts with "Prumo ·"/)
