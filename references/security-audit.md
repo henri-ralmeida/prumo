@@ -328,7 +328,7 @@ No secrets, tokens or personal data anywhere in the report. Use placeholders suc
    scores and critical/high classification, but the delivery remains DONE. Do not create correction tasks
    while the auditor is still working. Open the **Spec Security** card for evidence and recorded findings.
    When the user explicitly asks for an early scan before every task is done, add `--allow-in-progress`
-   to `audit-propose` and `audit-start`. The brief tells the auditor to report unfinished areas as limits.
+   to `audit-propose` and `audit-start`. The scan covers only the tasks in prumo; the brief tells the auditor to list the others as not checked.
    Its report is partial: it blocks nothing, creates no correction tasks and the audit of the finished
    delivery is still offered when the graph closes. A pre-authorized audit stays scheduled.
 4. Present the finished findings in the main chat. Each one already has the proof the auditor produced in an

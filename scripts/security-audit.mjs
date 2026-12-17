@@ -3,7 +3,7 @@ import { scopeConflicts, isSafeTouch } from './task-scope.mjs'
 import { parseCvss4, scoreCvss4, Cvss4Error, CVSS4_BASE_METRICS } from './cvss4.mjs'
 import { businessContract } from './contract-drift.mjs'
 import { investigationGuide, isolationDirectory, readFindingProofs, readSettlement } from './investigation.mjs'
-import { deliveredTasks, deliveryClosed, findingProofs, isFalseAlarm, isProven, requiresProof, settleFinding } from './specialist-findings.mjs'
+import { deliveredTasks, deliveryClosed, findingProofs, inPrumo, isFalseAlarm, isProven, openDoubts, requiresProof, settleFinding } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -258,7 +258,7 @@ export function securityBrief(state, command) {
     role: 'security', run: state.run, runPause: state.runPause ?? null,
     context: { name: state.plan.name, description: state.plan.description, phases: state.plan.phases ?? [], scopePolicy: state.plan.scopePolicy ?? null, cwd: state.plan.cwd ?? null },
     tasks, audit, previousBlocking,
-    ...(openAuditAttempt(state)?.partial ? { partial: 'The user asked for an early scan of work in progress. Audit what each task delivered so far, list unfinished areas as limits in the summary, and do not report missing work as a finding.' } : {}),
+    ...(openAuditAttempt(state)?.partial ? { partial: 'The user asked for an early scan of work in progress. Audit only the tasks in prumo, whose state is done. The other tasks are known to exist: ignore them, list them in coverage.notChecked as not in prumo yet, and do not report missing work as a finding.' } : {}),
     ...(openAuditAttempt(state)?.contract ?? state.securityAudit?.contract ? { auditContract: openAuditAttempt(state)?.contract ?? state.securityAudit.contract } : {}),
     ...(previousBlocking.length ? { revalidation: 'Revalidate every unaccepted entry of previousBlocking against the current delivery before anything else: rerun its reproduction. Accepted entries are history only: do not retest them or report them again. Report again, with fresh evidence, each unaccepted finding that still reproduces; omit those that no longer reproduce and say so in the summary. List the ids of the unaccepted previous blocking findings you retested in the top-level revalidates of the report (the report is refused if any is missing). Then audit the delivery for new findings.' } : {}),
     ...(requiresProof(open) ? { investigation: investigationGuide('security', open) } : {}),
@@ -337,6 +337,7 @@ export function startAudit(state, { agent, environment, contract, at, dispatchOw
     if (audit?.state === 'blocked') throw new AuditError('security audit is blocked and tasks were reopened; finish the work before auditing again')
     if (tasks.every(task => ['done', 'skipped'].includes(task.state))) throw new AuditError('there is no delivered task to audit: every task was skipped')
     if (!allowInProgress) throw new AuditError('the security audit starts only when every task is done or skipped')
+    if (!tasks.some(inPrumo)) throw new AuditError('Spec Security needs at least one task in prumo')
   }
   if (audit?.state === 'running') throw new AuditError('security audit is already running')
   if (audit?.state === 'done' && !partial) throw new AuditError('security audit is already done')
@@ -436,6 +437,11 @@ export function auditGateNotice(state) {
  * of the last finished audit. The proposal is inert until the user accepts it through the existing contract acceptance.
  * Generated titles and summaries are English: they become contract text that must not change with the language of a later command.
  */
+function refuseOpenDoubts(attempt) {
+  const doubts = openDoubts(attempt)
+  if (doubts.length) throw new AuditError('Settle these inconclusive findings before creating corrections: {0}', doubts.join(', '))
+}
+
 export function securityFixPlan(state, testCommand, { findings, attempt: selectedAttempt, translate = fillTemplate } = {}) {
   const audit = state.securityAudit, attempt = audit?.attempts?.findLast(item => item.endedAt)
   const advisory = audit?.advisory === true && ['blocked', 'done'].includes(audit.state) && audit.correctionDecision?.attempt !== attempt?.n
@@ -460,6 +466,7 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
     pending = pending.filter(item => ids.includes(item.id))
     const unproven = proofNeeded ? ids.filter(id => !isProven(attempt, id)) : []
     if (unproven.length) throw new AuditError('Only proven findings become corrections, and these were not proven: {0}', unproven.join(', '))
+    if (proofNeeded) refuseOpenDoubts(attempt)
   }
   if (!pending.length) throw new AuditError('fix tasks for security audit {0} already exist: {1}', attempt.n, blocking.map(finding => `${finding.id}=${findingFixTask(state, attempt.n, finding.id)}`).join(', '))
   const run = testCommand ?? lastFunctionalCheck(state)
@@ -519,12 +526,14 @@ function auditScope(state) {
 
 export function proposeAuditContract(state, environment, { allowInProgress = false } = {}) {
   if (!graphClosed(state) && !allowInProgress) throw new AuditError('Finish every delivery task before proposing the audit')
+  const tasks = Object.values(state.tasks).filter(inPrumo)
+  if (!tasks.length) throw new AuditError('Spec Security needs at least one task in prumo')
   const origin = isLocalAuditEnvironment(environment)
   if (!origin) throw new AuditError('The audit contract needs a local environment')
   return { schema: 1, run: state.run, environment: origin,
     businessContext: state.plan.description || state.plan.name,
     source: auditScope(state), policy: { localOnly: true, overloadTests: false, sourceChanges: false },
-    scenarios: Object.values(state.tasks).map(task => ({ tasks: [task.id], businessBehavior: task.title,
+    scenarios: tasks.map(task => ({ tasks: [task.id], businessBehavior: task.title,
       verification: task.validationSummary || task.summary || task.title })) }
 }
 
@@ -540,7 +549,8 @@ function validateAuditContract(state, contract, environment) {
   }).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true })) : null })
   if (!isDeepStrictEqual(bind(contract.source), bind(auditScope(state))))
     throw new AuditError('The delivered business scope changed; prepare and approve a current audit contract')
-  const sourceIds = new Set(contract.source.tasks.map(task => task.id)), covered = new Set()
+  // Contracts approved earlier may also describe skipped tasks; only the tasks in prumo are required, and unfinished ones are refused.
+  const sourceIds = new Set(contract.source.tasks.filter(task => ['done', 'skipped'].includes(task.state)).map(task => task.id)), covered = new Set()
   if (!Array.isArray(contract.scenarios) || !contract.scenarios.length)
     throw new AuditError('The audit contract needs business scenarios covering every delivery task')
   for (const scenario of contract.scenarios) {
@@ -549,7 +559,7 @@ function validateAuditContract(state, contract, environment) {
       throw new AuditError('Invalid business scenario in the audit contract')
     scenario.tasks.forEach(id => covered.add(id))
   }
-  if (covered.size !== sourceIds.size) throw new AuditError('The audit contract scenarios omit delivery tasks')
+  if (contract.source.tasks.some(task => inPrumo(task) && !covered.has(task.id))) throw new AuditError('The audit contract scenarios omit delivery tasks')
 }
 
 export function completeAuditCorrections(state, before, added, { attempt, confirmedByUser, at = new Date().toISOString() }) {
@@ -563,6 +573,7 @@ export function completeAuditCorrections(state, before, added, { attempt, confir
     throw new AuditError('Every correction task must reference a finding from the finished audit')
   const unproven = requiresProof(report) ? findings.filter(item => !isProven(report, item.id) && added.some(id => state.tasks[id].tags?.includes(findingTag(report.n, item.id)))) : []
   if (unproven.length) throw new AuditError('Only proven findings become corrections, and these were not proven: {0}', unproven.map(item => item.id).join(', '))
+  refuseOpenDoubts(report)
   state.securityAudit.state = 'done'
   state.securityAudit.correctionDecision = { choice: 'corrections-created', attempt: report.n, tasks: [...added], confirmedByUser: true, at }
 }

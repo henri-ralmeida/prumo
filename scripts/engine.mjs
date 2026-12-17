@@ -109,7 +109,7 @@ import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidence
 import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reportedUsageTotals, pauseRun, resumeRun, shellCommand, taskBrief, agentRoles, repeatedPlanQuestions, recordedPlanIdentity } from './run-metadata.mjs'
 import { scoreCvss4 } from './cvss4.mjs'
 import { settleAuditFinding, refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
-import { proofCounts, provenFinding } from './specialist-findings.mjs'
+import { openDoubts, openTasks, proofCounts, provenFinding } from './specialist-findings.mjs'
 import { settleQaFinding, cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief, qaReviewView, QA_FINDING_TAG, startQaReview, verifyQaCorrectionPlan } from './qa-review.mjs'
 import { newCommandRecord, recordCommand } from './command-metrics.mjs'
 import { questionAnswerOrigin, USER_VERIFIED_ANSWERS, missingExecutionSteps, phaseOrderChange } from './planning-context.mjs'
@@ -1910,6 +1910,14 @@ function auditAction(action) {
 
 function scopeAttributionHint(id, paths) {
   return tr('Paths overlapping recorded concurrent work: {0}. Ask the independent reviewer to inspect and attribute the changes with validate {1} --ok --evidence <evidence> --scope-evidence <paths and attribution>.', paths.join(', '), id)
+}
+
+/** Tells the orchestrator what to do with the report: warn that tasks are still open, or ask the user about the doubts. */
+function printReportFollowUp(state, attempt) {
+  const open = openTasks(state), doubts = openDoubts(attempt)
+  if (attempt.partial ?? attempt.contract?.partial) {
+    if (open.length) log('[prumo] ' + tr('Only the tasks in prumo were checked. Still open: {0}. If any of them changes what the user receives, tell the user that the functional tasks are not finished and recommend waiting for the final check.', open.join(', ')))
+  } else if (doubts.length) log('[prumo] ' + tr('Corrections are locked. Ask the user about each doubt in this chat and settle only these findings: {0}', doubts.join(', ')))
 }
 
 function readQaArtifact(file, guidance) {
@@ -5826,6 +5834,7 @@ const commands = {
     saveState(name, state)
     emit(name, 'security_audit_finish', null, { attempt: attempt.n, result: attempt.result, counts, digest: attempt.report.digest, ...proofCounts(attempt) })
     log('[prumo] ' + tr('security audit {0} finished: {1}; findings {2}', attempt.n, attempt.result, JSON.stringify(counts)))
+    printReportFollowUp(state, attempt)
     printSecurityAuditNotice(state)
   },
 
@@ -5884,6 +5893,7 @@ const commands = {
     saveState(name, state)
     emit(name, 'qa_review_finish', null, { attempt: attempt.n, findings: attempt.report.findings.length, ...proofCounts(attempt) })
     log('[prumo] ' + tr('Spec QA report is ready. Review the findings before choosing corrections.'))
+    printReportFollowUp(state, attempt)
   },
 
   'qa-cancel'() {
@@ -5898,13 +5908,14 @@ const commands = {
     const name = runName(), state = loadState(name), role = args.role
     if (!['qa', 'security'].includes(role)) die(tr('finding-resolve requires --role qa or --role security'))
     if (args['confirmed-by-user'] !== true) die(tr('finding-resolve requires --confirmed-by-user'))
-    const input = { attempt: args.attempt, finding: args.finding, decision: args.decision, at: new Date().toISOString(),
-      report: readQaArtifact(args.proof, 'finding-resolve requires --proof <proof.json> with isolation and proof') }
+    const setAside = args['set-aside'] === true
+    const input = { attempt: args.attempt, finding: args.finding, decision: args.decision, setAside, at: new Date().toISOString(),
+      report: setAside ? null : readQaArtifact(args.proof, 'finding-resolve requires --proof <proof.json> with isolation and proof') }
     const attempt = auditAction(() => (role === 'qa' ? settleQaFinding : settleAuditFinding)(state, input))
     const { verdict } = attempt.report.proofs.find(item => item.id === args.finding)
     saveState(name, state)
-    emit(name, 'finding_resolved', null, { role, attempt: attempt.n, finding: args.finding, verdict })
-    log('[prumo] ' + tr(verdict === 'proven' ? '{0} is proven. The user can now select it in the card to create its correction.' : '{0} is a false alarm. No correction is needed.', args.finding))
+    emit(name, 'finding_resolved', null, { role, attempt: attempt.n, finding: args.finding, verdict, ...(setAside ? { setAside } : {}) })
+    log('[prumo] ' + tr(setAside ? '{0} was set aside by the user and stays in the report without a correction.' : verdict === 'proven' ? '{0} is proven. The user can now select it in the card to create its correction.' : '{0} is a false alarm. No correction is needed.', args.finding))
   },
 
   'qa-status'() {

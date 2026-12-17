@@ -115,10 +115,22 @@ test('o Spec aparece investigando enquanto roda, e ao terminar só os achados co
     findings: [{ id: 'F1', title: 'Real', proof: { verdict: 'proven', ...proof } }, { id: 'F2', title: 'Suspeita', proof: { verdict: 'false-alarm', tried: 'Pedido repetido', reason: 'A entrada <recusa>' } },
       { id: 'F3', title: 'Dúvida', proof: { verdict: 'inconclusive', tried: 'x', missing: 'Regra aprovada' } }] }
   show()
+  const locked = ui.nodes.get('#securityCards').innerHTML
+  assert.match(locked, /type="checkbox" disabled> Criar uma correção para F1[\s\S]*Travado até resolver F3[\s\S]*showLockHelp\('security', this\)/, 'A dúvida trava a escolha e explica como liberar')
+  assert.equal(ui.nodes.get('#copySecurityPrompt').disabled, true)
+  assert.equal(ui.nodes.get('#securityLockButton').hidden, false)
+  assert.equal(ui.nodes.get('#securityLockNote').textContent, 'Travado até resolver F3')
+  ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F1' }, checked: true } })")
+  assert.deepEqual([...ui.run("selectedFindings('security')")], [], 'Nada é selecionado enquanto houver dúvida')
+  state.securityAuditView.findings[2].proof.setAside = 'Sem regra <ainda>'
+  show()
+  assert.equal(ui.nodes.get('#securityLockButton').hidden, true)
   const cards = ui.nodes.get('#securityCards').innerHTML
+  assert.match(cards, /Deixado de lado por você<\/dt><dd>Sem regra &lt;ainda&gt;/)
   assert.deepEqual([...cards.matchAll(/data-security-select="(F\d)"/g)].map(match => match[1]), ['F1'])
   assert.match(cards, /Alarme falso[\s\S]*A entrada &lt;recusa&gt;[\s\S]*Regra aprovada/i, 'O descartado diz o que protege, e o inconclusivo diz o que faltou')
   assert.match(ui.nodes.get('#securityDescription').innerHTML, /Comprovados: 1 · Alarmes falsos: 1 · Inconclusivos: 1/)
+  delete state.securityAuditView.findings[2].proof.setAside
   state.securityAuditView.findings.shift()
   show()
   assert.equal(ui.nodes.get('#securityPromptSection').hidden, true, 'Sem achado comprovado não há tarefa a criar')
@@ -8229,9 +8241,13 @@ test('os dois Specs piscam desde o começo do plano e o convite oferece esperar 
     assert.match(copied.at(-1), new RegExp(`^Prumo · ${name} · iniciar (revisão|auditoria) · execução "entrega"\\n`))
     assert.match(copied.at(-1), /não comece agora[\s\S]*assim que a última tarefa terminar/)
     assert.doesNotMatch(copied.at(-1), /--allow-in-progress|\{\d\}/)
+    assert.equal(ui.nodes.get(`#${role}StartNow`).disabled, true, 'Sem card no Prumo não há o que verificar agora')
+    show('done', { tasks: { ...task('done'), T2: { ...task('pending').T1, id: 'T2' } }, qaReviewView: { state: 'idle' } })
     ui.run(`chooseStart('${role}', 'now')`)
     await ui.run(`copyStartPrompt('${role}')`, { navigator })
     assert.match(copied.at(-1), new RegExp(`${command}[^\\n]*--allow-in-progress`))
+    assert.match(copied.at(-1), /só as tarefas que estão no prumo[\s\S]*recomende esperar acabar/)
+    assert.match(ui.nodes.get(`#${role}StartOpen`).textContent, /sem verificação: T2\..*recomendo esperar acabar/)
     show('done')
     assert.equal(pulsing(role), true, 'Quando a entrega termina, o convite volta a chamar atenção')
     open(role)

@@ -228,10 +228,18 @@ export function renderFindingProof(finding, tr, esc, resolveRole) {
   const [label, fields] = kinds[proof.verdict]
   const steps = proof.steps?.length ? `<dt>${esc(tr('How to reproduce ({0} times)', proof.runs))}</dt><dd><ol>${proof.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol></dd>` : ''
   // Uma dúvida que ainda pode ser resolvida pede a resposta de quem usa; o botão leva a pergunta para o chat principal.
-  const doubt = proof.verdict === 'inconclusive' && resolveRole ? `<div class="finding-doubt"><p>${esc(tr('An answer is missing before this can become a correction. Settle it before creating the tasks of this report.'))}</p>
+  const doubt = proof.verdict === 'inconclusive' && resolveRole ? `<div class="finding-doubt"><p>${esc(tr('An answer is missing. The corrections of this report unlock when this point is settled. Answer in the main chat or copy the prompt.'))}</p>
     <button type="button" class="lbtn" data-finding="${esc(finding.id)}" onclick="copyDoubtPrompt('${resolveRole}', this)">${esc(tr('Settle the doubt and copy prompt'))}</button>
     <p class="finding-doubt-status" role="status"></p><textarea readonly hidden rows="8" aria-label="${esc(tr('Prompt to settle the doubt'))}"></textarea></div>` : ''
-  return `<section class="finding-proof is-${proof.verdict}"><b>${esc(tr(label))}</b><dl>${fields.map(([name, key]) => `<dt>${esc(tr(name))}</dt><dd>${esc(proof[key])}</dd>`).join('')}${steps}</dl>${doubt}</section>`
+  const aside = proof.setAside ? `<dt>${esc(tr('Set aside by you'))}</dt><dd>${esc(proof.setAside)}</dd>` : ''
+  return `<section class="finding-proof is-${proof.verdict}"><b>${esc(tr(label))}</b><dl>${fields.map(([name, key]) => `<dt>${esc(tr(name))}</dt><dd>${esc(proof[key])}</dd>`).join('')}${steps}${aside}</dl>${doubt}</section>`
+}
+
+/** A correction that waits for the open doubts: the choice stays visible but locked, with a button that says how to unlock it. */
+export function renderLockedSelect(id, role, doubts, tr, esc) {
+  return `<div class="finding-locked"><label class="finding-select"><input type="checkbox" disabled> ${esc(tr('Create a correction for {0}', id))}</label>
+    <span class="lock-note">${esc(tr('Locked until {0} is settled', doubts.join(', ')))}</span>
+    <button type="button" class="lock-help" aria-haspopup="dialog" aria-label="${esc(tr('How to unlock the corrections'))}" onclick="showLockHelp('${role}', this)">?</button></div>`
 }
 
 export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
@@ -270,7 +278,7 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection) {
     return `<article class="security-card security-finding finding-card" data-audit-finding="${esc(finding.id)}">
       <div class="security-card-heading"><b>${esc(finding.id)}</b><span class="sev sev-${severity}">${esc(tr(severity))}</span></div>
       <h4 class="finding-title">${esc(finding.title)}</h4>${finding.proof && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`}
-      ${!revalidating && selection?.eligible.has(finding.id) ? `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
+      ${!revalidating && selection?.eligible.has(finding.id) ? selection.doubts?.size ? renderLockedSelect(finding.id, 'security', [...selection.doubts], tr, esc) : `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : selection.checked.has(finding.id) ? 'checked' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
       <p class="security-finding-meta">${esc(finding.cwe ?? tr('Not recorded'))}${scores ? ` · ${esc(scores)}` : ''}${finding.severityFloor?.class ? ` · ${esc(tr('Floor: {0}', finding.severityFloor.class))}` : ''}${finding.lgpd?.length ? ` · ${esc(`LGPD ${finding.lgpd.join(', ')}`)}` : ''}${finding.taskRefs?.length ? ` · ${esc(finding.taskRefs.join(', '))}` : ''}</p>
       ${renderFindingProof(finding, tr, esc, !revalidating && selection?.doubts?.has(finding.id) ? 'security' : '')}
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}

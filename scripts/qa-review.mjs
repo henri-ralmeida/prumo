@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { businessContract } from './contract-drift.mjs'
 import { AuditError, CONFIRM_BEFORE_FIX, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
 import { investigationGuide, isolationDirectory, readFindingProofs, readSettlement } from './investigation.mjs'
-import { deliveredTasks, deliveryClosed, findingProofs, isProven, requiresProof, settleFinding } from './specialist-findings.mjs'
+import { deliveredTasks, deliveryClosed, findingProofs, inPrumo, isProven, openDoubts, requiresProof, settleFinding } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
 import { planTaskFromState } from './validation.mjs'
 
@@ -50,8 +50,8 @@ export function proposeQaReview(state, environment, { allowInProgress = false } 
   if (partial && !allowInProgress) throw new AuditError('Spec QA requires a finished delivery with at least one completed task')
   if (!hasText(environment)) throw new AuditError('Describe the approved test environment with --environment')
   const scope = delivery(state)
-  const tasks = scope.tasks.filter(task => task.state === 'done' || (partial && task.state !== 'skipped'))
-  if (!tasks.length) throw new AuditError('Spec QA needs at least one task in scope')
+  const tasks = scope.tasks.filter(inPrumo)
+  if (!tasks.length) throw new AuditError('Spec QA needs at least one task in prumo')
   return {
     schema: 1, run: state.run, delivery: digest(scope), environment: environment.trim(), scope,
     ...(partial ? { partial: true } : {}),
@@ -197,6 +197,8 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
     throw new AuditError('Select unique findings recorded in the QA report')
   const unproven = requiresProof(attempt) ? ids.filter(id => !proven.includes(id)) : []
   if (unproven.length) throw new AuditError('Only proven findings become corrections, and these were not proven: {0}', unproven.join(', '))
+  const doubts = openDoubts(attempt)
+  if (doubts.length) throw new AuditError('Settle these inconclusive findings before creating corrections: {0}', doubts.join(', '))
   testCommand ??= lastFunctionalCheck(state)
   if (!hasText(testCommand)) throw new AuditError('Provide a trusted functional check with --test-command')
   const plan = state.plan

@@ -10,6 +10,8 @@ Historical tag and commit corrections are documented in [Release history recover
 - Selecione os achados comprovados e use Criar tarefas e copiar prompt. Cada correção leva a causa, os passos que reproduzem o problema e o teste que precisa passar, e o executor e o revisor recebem a mesma prova.
 - Rode o Spec QA e o Spec Segurança ao mesmo tempo. Cada um usa agente, pasta e dados próprios, e as correções de um não desatualizam mais o relatório do outro.
 - Um achado inconclusivo fica em âmbar e mostra o que faltou. Use Resolver dúvida e copiar prompt para responder no chat principal; só aquele ponto é verificado de novo e vira comprovado ou alarme falso.
+- Enquanto houver um achado inconclusivo, as correções daquele relatório ficam travadas, e o botão ? explica o que resolver primeiro. Você também pode deixar uma dúvida de lado quando ainda não há resposta.
+- Os Specs avaliam só os cards no Prumo. A verificação antecipada lista os cards em aberto e recomenda esperar quando algum deles é funcional.
 
 ### Novo — Iniciar os Specs pelo quadro
 

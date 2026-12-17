@@ -14,12 +14,23 @@ export function deliveryClosed(state, role, known) {
   return tasks.some(task => task.state === 'done') && tasks.every(task => ['done', 'skipped'].includes(task.state))
 }
 
+/** Only tasks in prumo are evaluated: the others are known to exist, and their behavior is not ready to be judged. */
+export const inPrumo = task => task.state === 'done'
+export const openTasks = state => Object.values(state.tasks ?? {}).filter(task => !['done', 'skipped'].includes(task.state)).map(task => task.id)
+
 /** What the isolated test showed about each finding of a report. */
 export const findingProofs = attempt => new Map((attempt?.report?.proofs ?? []).map(proof => [proof.id, proof]))
 /** Reports recorded before the proof was part of the report keep their direct path to corrections. */
 export const requiresProof = attempt => attempt?.provesFindings === true
 export const isProven = (attempt, id) => findingProofs(attempt).get(id)?.verdict === 'proven'
 export const isFalseAlarm = (attempt, id) => findingProofs(attempt).get(id)?.verdict === 'false-alarm'
+/**
+ * Doubts that still wait for the user. Creating corrections closes the selection of a report, so an open doubt would be left behind:
+ * corrections start only after each one is settled, accepted or set aside by the user.
+ */
+export const openDoubts = attempt => requiresProof(attempt) ? [...findingProofs(attempt).values()]
+  .filter(proof => proof.verdict === 'inconclusive' && !proof.setAside && !attempt.report.findings.find(item => item.id === proof.id)?.accepted).map(proof => proof.id) : []
+
 /**
  * Settles one inconclusive finding with the proof obtained after the missing answer. The previous proof stays in the history,
  * so the report still shows why the finding was open and which answer closed it.

@@ -465,7 +465,7 @@ Route selection and remediation of recorded findings through the bundled [spec-s
 
 When the user explicitly requests QA before delivery, propose a snapshot with `qa-propose --allow-in-progress` and show the scope and isolated environment for approval. Partial reports record what is verifiable on that snapshot. A review of the completed delivery is required before findings can become correction tasks.
 
-When the user explicitly asks for an early security scan, show the contract from `audit-propose --allow-in-progress` and, after approval, run `audit-start --allow-in-progress`. The partial report records limits due to unfinished work, blocks nothing and creates no correction tasks; the audit of the finished delivery is still offered when every task is done.
+When the user explicitly asks for an early security scan, show the contract from `audit-propose --allow-in-progress` and, after approval, run `audit-start --allow-in-progress`. The partial report covers only tasks in prumo, lists the open ones, blocks nothing and creates no correction tasks; the audit of the finished delivery is still offered when every task is done.
 
 Then point the dev at the dashboard's **results** tab (`r`): wall clock vs agent time, the
 planning/build/verify split, the critical path against the wall clock, and which tasks were reviewed

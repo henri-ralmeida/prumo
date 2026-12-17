@@ -53,7 +53,7 @@ const definitions = {
   'qa-propose': [0, 'environment out', 'allow-in-progress'], 'qa-start': [0, 'contract agent', 'confirmed-by-user'],
   'qa-finish': [0, 'report'], 'qa-cancel': [0, 'reason', 'confirmed-by-user'], 'qa-status': [0],
   'qa-fix-plan': [0, 'out test-command findings attempt'],
-  'finding-resolve': [0, 'role attempt finding proof decision', 'confirmed-by-user'],
+  'finding-resolve': [0, 'role attempt finding proof decision', 'confirmed-by-user set-aside'],
 }
 
 const dispatchCommands = ['start', 'review', 'unblock', 'begin-discussion', 'begin-phase-discussion', 'plan-task', 'plan-phase', 'finish-phase-discussion', 'finish-phase-planning', 'audit-start']

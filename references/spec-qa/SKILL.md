@@ -17,7 +17,9 @@ Two people use this reference. The **Orchestrator** in the main chat agrees the 
 | QA now, while tasks are still open ("run QA and security now") | Early review: add `--allow-in-progress` to `qa-propose` | A partial report tied to a snapshot. It blocks nothing and creates no tasks; the final review is still offered after delivery. |
 | QA and Security together | Two independent contracts | Propose each one separately. Spec Security follows [spec-security](../spec-security/SKILL.md); never merge their scopes, agents or reports. |
 
-An early review needs the user's explicit request, because unfinished work produces limits rather than verdicts. Do not suggest it to skip the final review.
+An early review needs the user's explicit request. Do not suggest it to skip the final review.
+
+QA evaluates only the tasks in prumo (`done`). The others are known to exist and are ignored, because their behavior is not ready to be judged. Before an early review starts, and again with its report, list the open tasks. If any of them changes what the user receives, say that the functional tasks are not finished and recommend waiting. Staging, deployment and similar tasks do not require waiting.
 
 ## Agree on the scope (Orchestrator)
 
@@ -80,7 +82,6 @@ A `fail` claims the delivery diverges from an approved rule, so it must survive 
 | Reproduced divergence from the approved rule, from a controlled state, with a nearby control behaving correctly | `fail`, with a finding |
 | Divergence seen once, not reproduced after a controlled retry | `limited`: describe both runs and what would settle it |
 | Environment, fixture or simulated dependency failed before the behavior could be observed | `limited`: name the missing piece |
-| Scenario covers a task that is still unfinished (early review) | `limited`: "depends on unfinished task Tn" |
 | The rule itself is ambiguous and the user has not resolved it | `limited`, and raise the question to the Orchestrator |
 | Expected behavior observed, with evidence | `pass` |
 
@@ -151,10 +152,10 @@ Record it with `qa-finish --report qa-report.json`. If the engine refuses it, fi
 
 A prompt that starts with `Prumo · Spec QA · settle doubt` asks to close one open doubt without repeating the whole review. It works while the report is current and before its corrections are created, so settle the doubts first.
 
-1. Confirm in `qa-status` that the finding is still `inconclusive`. Ask the user for what was missing: the rule, with the options and what each one changes, or the exact piece of the environment. Never answer for them.
+1. When the report ends with doubts, the corrections are locked and `qa-finish` lists them. Ask the user about each one right away in the main chat, without waiting for a prompt, one at a time: the rule, with the options and what each one changes, or the exact piece of the environment. Confirm in `qa-status` that the finding is still `inconclusive`. Never answer for them.
 2. Dispatch a new planner-level agent that took no part in the delivery. It checks only that point, in a new isolated folder outside the project, with the same proof rules as above.
-3. Save `{ "isolation": "<how the copy was prepared>", "proof": { ... } }` and run `finding-resolve --role qa --attempt <n> --finding <id> --decision "<the user's answer>" --proof <proof.json> --confirmed-by-user`. The verdict is `proven` or `false-alarm`; the previous proof stays in the history. If the doubt remains, record nothing and say what is still missing.
-4. Tell the user the result. A proven finding can then be selected in the card; do not create its task yourself.
+3. Save `{ "isolation": "<how the copy was prepared>", "proof": { ... } }` and run `finding-resolve --role qa --attempt <n> --finding <id> --decision "<the user's answer>" --proof <proof.json> --confirmed-by-user`. The verdict is `proven` or `false-alarm`; the previous proof stays in the history. If the doubt remains, record nothing and say what is still missing. When the user decides to leave it aside, pass `--set-aside` with their reason in `--decision` instead of `--proof`; the finding stays in the report without a correction.
+4. Tell the user the result. With no doubt left, the corrections unlock and a proven finding can be selected in the card; do not create its task yourself. Touch only the finding in doubt: the others keep their proof.
 
 ## Correct what was proven (Orchestrator)
 

@@ -68,8 +68,13 @@ test('o Spec investiga na própria rodada: sem prova não há relatório, e só 
   for (const [args, reason] of [[settle('Q1', falseAlarm), /Select an inconclusive/], [settle('Q3', proven, { attempt: '2' }), /Select an inconclusive/], [settle('Q3', proven, { decision: ' ' }), /--decision/],
     [settle('Q3', inconclusive), /still inconclusive/], [settle('Q3', { ...proven, runs: 1 }), /runs/]]) f.rejects(reason, 'finding-resolve', ...args, '--confirmed-by-user')
   assert.equal(read(f, 'qa-status').findings[2].proof.verdict, 'inconclusive', 'Uma recusa mantém a dúvida em aberto')
+  f.rejects(/Settle these inconclusive findings.*Q3/, 'qa-fix-plan', '--attempt', '1', '--findings', 'Q1')
+  const { proof: unused, ...aside } = { role: 'qa', attempt: '1', finding: 'Q3', decision: 'No rule yet' }, setAside = [...Object.entries(aside).flatMap(([name, value]) => ['--' + name, value]), '--set-aside', '--confirmed-by-user']
+  f.ok('finding-resolve', ...setAside)
+  assert.equal(read(f, 'qa-status').findings[2].proof.setAside, 'No rule yet')
+  f.ok('qa-fix-plan', '--attempt', '1', '--findings', 'Q1')
   f.ok('finding-resolve', ...settle('Q3', proven), '--confirmed-by-user')
-  const [settlement] = f.state().qaReview.attempts[0].settlements
+  const settlement = f.state().qaReview.attempts[0].settlements.at(-1)
   assert.deepEqual([settlement.finding, settlement.previous.missing, settlement.decision], ['Q3', inconclusive.missing, 'One confirmation per order'], 'O histórico guarda a dúvida e a resposta')
   assert.deepEqual(Object.keys(f.state().tasks), ['T1'], 'Resolver a dúvida não cria tarefa')
   correct(f, 'qa', 'fixes.json')

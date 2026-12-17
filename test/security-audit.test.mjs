@@ -603,6 +603,10 @@ test('a varredura antecipada pedida pelo usuário gera relatório parcial sem tr
   assert.match(f.cli(['audit-start', '--agent', 'auditor', '--environment', ENV, '--confirmed-by-user'], 1), /only when every task is done or skipped/)
   assert.equal(f.read().securityAudit, undefined, 'a recusa não grava nada')
   f.cli(['audit-propose', '--environment', ENV, '--allow-in-progress', '--out', contract])
+  assert.deepEqual(JSON.parse(readFileSync(contract, 'utf8')).scenarios.map(item => item.tasks), [['T1']], 'só o que está no Prumo é avaliado')
+  const none = fixture(t, { T1: 'running', T2: 'pending' })
+  assert.match(none.cli(['audit-propose', '--environment', ENV, '--allow-in-progress'], 1), /at least one task in prumo/)
+  assert.match(none.cli(['audit-start', '--agent', 'auditor', '--environment', ENV, '--allow-in-progress', '--confirmed-by-user'], 1), /at least one task in prumo/)
   start(f, ['--allow-in-progress', '--contract', contract])
   const running = f.read().securityAudit.attempts[0]
   assert.equal(running.partial, true); assert.equal(running.stateBefore, null)

@@ -15,7 +15,9 @@ The request can come from the chat or from the Spec Security card, whose prompt 
 2. Show the exact contract and environment in the main chat, say that the audit also covers the LGPD (Brazilian data protection law) when the delivery handles personal data under it, and wait for explicit acceptance. Then run `audit-start --contract audit-contract.json --agent <name> --confirmed-by-user`, repeating `--allow-in-progress` for an early scan. Dispatch a new auditor at the planner level (the planner's model and effort, shown as `modelPreference`) that took no part in delivering the work. It investigates and does not plan. Give it `brief --role security --run <run>`.
 3. When QA was requested at the same time, keep the two reviews separate: each has its own contract, agent, isolated folder and report. Dispatch both in parallel when there are free slots; the corrections of one do not make the report of the other outdated.
 
-An early scan is partial: it reports unfinished areas as limits, blocks nothing and creates no correction tasks. The audit of the finished delivery is still offered afterwards.
+The audit evaluates only the tasks in prumo (`done`). The others are known to exist and are ignored, because their behavior is not ready to be judged. Before an early scan starts, and again with its report, list the open tasks. If any of them changes what the user receives, say that the functional tasks are not finished and recommend waiting. Staging, deployment and similar tasks do not require waiting.
+
+An early scan is partial: it lists the open tasks as not checked, blocks nothing and creates no correction tasks. The audit of the finished delivery is still offered afterwards.
 
 ## Investigate and prove in the same run (Spec Security agent)
 
@@ -79,10 +81,10 @@ Use the recorded report to explain, for each proven finding, the impact, the pro
 
 A prompt that starts with `Prumo · Spec Security · settle doubt` asks to close one open doubt without repeating the whole review. It works while the report is current and before its corrections are created, so settle the doubts first.
 
-1. Confirm in `audit-status` that the finding is still `inconclusive`. Ask the user for what was missing: the rule, with the options and what each one changes, or the exact piece of the environment. Never answer for them.
+1. When the report ends with doubts, the corrections are locked and `audit-finish` lists them. Ask the user about each one right away in the main chat, without waiting for a prompt, one at a time: the rule, with the options and what each one changes, or the exact piece of the environment. Confirm in `audit-status` that the finding is still `inconclusive`. Never answer for them.
 2. Dispatch a new planner-level agent that took no part in the delivery. It checks only that point, in a new isolated folder outside the project, with the same proof rules as above.
-3. Save `{ "isolation": "<how the copy was prepared>", "proof": { ... } }` and run `finding-resolve --role security --attempt <n> --finding <id> --decision "<the user's answer>" --proof <proof.json> --confirmed-by-user`. The verdict is `proven` or `false-alarm`; the previous proof stays in the history. If the doubt remains, record nothing and say what is still missing.
-4. Tell the user the result. A proven finding can then be selected in the card; do not create its task yourself.
+3. Save `{ "isolation": "<how the copy was prepared>", "proof": { ... } }` and run `finding-resolve --role security --attempt <n> --finding <id> --decision "<the user's answer>" --proof <proof.json> --confirmed-by-user`. The verdict is `proven` or `false-alarm`; the previous proof stays in the history. If the doubt remains, record nothing and say what is still missing. When the user decides to leave it aside, pass `--set-aside` with their reason in `--decision` instead of `--proof`; the finding stays in the report without a correction.
+4. Tell the user the result. With no doubt left, the corrections unlock and a proven finding can be selected in the card; do not create its task yourself. Touch only the finding in doubt: the others keep their proof.
 
 ## Correct what was proven (Orchestrator)
 

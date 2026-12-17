@@ -40,9 +40,11 @@ export function readFindingProofs(report, refuse) {
 }
 
 /** The new proof of one inconclusive finding. It has to close the doubt: without a verdict, the finding stays as it was. */
-export function readSettlement(attempt, { finding, report, decision }, refuse) {
+export function readSettlement(attempt, { finding, report, decision, setAside }, refuse) {
   if (findingProofs(attempt).get(finding)?.verdict !== 'inconclusive') refuse('Select an inconclusive finding from the current finished report')
   if (!hasText(decision)) refuse('finding-resolve requires --decision <what the user answered or provided>')
+  // Some answers are not available, such as a missing environment. The user may set the doubt aside so it does not hold the proven corrections.
+  if (setAside) return { proof: { ...findingProofs(attempt).get(finding), setAside: decision.trim() }, decision: decision.trim() }
   if (!isRecord(report)) refuse('finding-resolve requires --proof <proof.json> with isolation and proof')
   const [proof] = readFindingProofs({ isolation: report.isolation, findings: [{ id: finding, proof: report.proof }] }, refuse)
   if (proof.verdict === 'inconclusive') refuse('The finding is still inconclusive; keep it open and tell the user what is missing')
@@ -50,6 +52,7 @@ export function readSettlement(attempt, { finding, report, decision }, refuse) {
 }
 
 const COMMON_RULES = [
+  'Evaluate only the tasks in prumo, whose state is done. The other tasks exist and are not ready: do not test them, and do not report what they still have to deliver as a problem.',
   'Everything you suspect is tested before it is reported. Do not plan the correction, do not change the original project and do not create tasks. Changing one factor in your copy to confirm a cause is part of the proof.',
   'Prove only inside isolation.directory. Copy the delivered code there, including changes that are not committed, and install or start it there. Never run the proof in the original checkout or in the folder of the other specialist, which may be working at the same time.',
   'Use your own ports, database, cache and configuration, created for this investigation, with invented data. A small helper script in your folder may start the application on another port. Never use real credentials, real personal data or shared services.',
