@@ -288,6 +288,18 @@ export function renderWeaknessHelp(help, finding, tr, esc) {
 }
 
 /** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. Without an action, returns only the content, for a section that already has its own buttons. */
+/** How each tested scenario ended, counted like the severities. What failed comes first, because it is what asks for a decision. */
+export function renderScenarioResults(results, tr, esc) {
+  if (!results?.length) return ''
+  const groups = [['fail', 'Failed'], ['limited', 'Limited'], ['pass', 'Passed']].map(([outcome, text]) => {
+    const label = tr(text)
+    return { outcome, label: esc(label.charAt(0).toUpperCase() + label.slice(1)), items: results.filter(item => item.outcome === outcome) }
+  })
+  return `<section class="finding-overview"><h3>${esc(tr('Scenario results'))}</h3><ul>${groups.map(({ outcome, label, items }) =>
+    `<li class="outcome-${outcome}${items.length ? '' : ' is-zero'}"><b>${items.length}</b><span>${label}</span></li>`).join('')}</ul></section>` +
+    groups.map(({ outcome, label, items }) => items.map(item =>
+      `<details class="qa-result outcome-${outcome}"><summary><span class="outcome-badge">${label}</span><span>${esc(item.behavior)}</span></summary><p>${esc(item.evidence)}</p></details>`).join('')).join('')
+}
 export function renderFindingOverview(findings, severities, learn, action, tr, esc) {
   const proven = findings.filter(finding => !finding.proof || finding.proof.verdict === 'proven')
   const tiles = severities.map(severity => {

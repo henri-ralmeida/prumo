@@ -11,6 +11,12 @@ Historical tag and commit corrections are documented in [Release history recover
 - Rode o Spec QA e o Spec Segurança ao mesmo tempo. Cada um usa agente, pasta e dados próprios, e as correções de um não desatualizam mais o relatório do outro.
 - O Spec QA também pode testar em homologação quando você aprova no contrato, com conta de teste e só os registros que você permitir. Produção fica de fora, e o Spec Segurança continua atacando apenas a cópia isolada.
 - Os relatórios dos Specs separam o que precisa de correção dos pontos inconclusivos e dos alarmes falsos, cada um com seção, cor e selo próprios.
+- Os resultados dos cenários do Spec QA têm um resumo do que falhou, ficou com limitação e foi aprovado, com o que falhou primeiro.
+- O botão de fechar das janelas das entidades tem espaço próprio e não cobre mais o relatório.
+- Um relatório antecipado do Spec QA pode criar correções quando você confirma que só falta publicar. Elas entram antes da publicação, que espera por elas, para o problema ser corrigido antes de chegar ao cliente.
+- Perto do fim do plano, o card do Spec e o prompt avisam quando esperar faria a verificação começar com a versão já no ar.
+- Abrir uma revisão do Spec QA mostra o ambiente aprovado, a quantidade de cenários e o que ainda está em aberto. Se o arquivo do contrato já existe, a mensagem diz que nada foi salvo e o que fazer.
+- Em homologação, o Spec QA desfaz o que o produto permite desfazer e lista no relatório cada registro que ficou.
 - Um achado inconclusivo fica em âmbar e mostra o que faltou. O Orquestrador pergunta sobre todas as dúvidas em uma única mensagem, e só esses pontos são verificados de novo, tudo junto; cada um vira comprovado ou alarme falso.
 - Enquanto houver um achado inconclusivo, as correções daquele relatório ficam travadas, e o botão ? explica o que resolver primeiro. Você também pode deixar uma dúvida de lado quando ainda não há resposta.
 - Os Specs avaliam só os cards no Prumo. A verificação antecipada lista os cards em aberto e recomenda esperar quando algum deles é funcional.

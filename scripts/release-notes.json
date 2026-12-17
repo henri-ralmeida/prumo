@@ -9,6 +9,12 @@
           "Run Spec QA and Spec Security at the same time. Each one uses its own agent, folder and data, and the corrections of one no longer make the report of the other outdated",
           "Spec QA can also test in staging when you approve it in the contract, with a test account and only the records you allow. Production stays out, and Spec Security keeps attacking only the isolated copy",
           "Spec reports separate what needs a correction from inconclusive points and false alarms, each with its own section, color and badge",
+          "Scenario results of Spec QA have a summary of what failed, was limited and passed, with what failed first",
+          "The close button of the entity windows has its own space and no longer covers the report",
+          "An early Spec QA report can create corrections when you confirm that only publishing is left. They enter before the publication, which waits for them, so the problem is fixed before it reaches the customer",
+          "Near the end of the plan, the Spec card and its prompt warn when waiting would make the check start with the version already live",
+          "Opening a Spec QA review shows the approved environment, the number of scenarios and what is still open. If the contract file already exists, the message says that nothing was saved and what to do",
+          "In staging, Spec QA undoes what the product lets it undo and lists in the report every record that stays",
           "An inconclusive finding turns amber and shows what was missing. The Orchestrator asks about every doubt in a single message, and only those points are checked again, all together; each one becomes proven or a false alarm",
           "While a finding is inconclusive, the corrections of that report stay locked, and the ? button explains what to settle first. You can also set a doubt aside when there is no answer yet",
           "Specs evaluate only the cards in Prumo. An early check lists the cards still open and recommends waiting when any of them is functional"

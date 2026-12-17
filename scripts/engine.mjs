@@ -1935,11 +1935,15 @@ function readQaArtifact(file, guidance) {
   catch (error) { die(error.message) }
 }
 
+/* Nothing is overwritten: continuing with an older file would open a review with a scope the user did not approve. */
+function refuseOutput(error, path) {
+  die(error.code === 'EEXIST' ? tr('{0} already exists and was kept as it was; nothing was saved. Repeat with another name in --out', resolve(path)) : error.message)
+}
 function outputQaArtifact(artifact, path) {
   const body = JSON.stringify(artifact, null, 2)
   if (!path) return console.log(body)
   try { writeFileSync(resolve(path), body + '\n', { flag: 'wx' }) }
-  catch (error) { die(error.message) }
+  catch (error) { refuseOutput(error, path) }
   log('[prumo] ' + resolve(path))
 }
 
@@ -5786,7 +5790,7 @@ const commands = {
     const contract = auditAction(() => proposeAuditContract(state, args.environment, { allowInProgress: args['allow-in-progress'] === true }))
     const text = JSON.stringify(contract, null, 2) + '\n'
     if (!args.out) return console.log(text.trimEnd())
-    try { writeFileSync(resolve(args.out), text, { flag: 'wx' }) } catch (error) { die(error.message) }
+    try { writeFileSync(resolve(args.out), text, { flag: 'wx' }) } catch (error) { refuseOutput(error, args.out) }
     log('[prumo] ' + resolve(args.out))
   },
 
@@ -5893,6 +5897,9 @@ const commands = {
     saveState(name, state)
     emit(name, 'qa_review_start', null, { attempt: attempt.n, agent: attempt.agent })
     log('[prumo] ' + tr('Spec QA review started. Dispatch the independent agent with brief --role qa.'))
+    log('[prumo] ' + tr('Approved environment: {0}', attempt.contract.environment))
+    log('[prumo] ' + tr('Scenarios: {0}', attempt.contract.scenarios.length) + (attempt.contract.partial ? '. ' + tr('Early check, only of the tasks in prumo. Still open: {0}', openTasks(state).join(', ')) : ''))
+    log('[prumo] ' + tr('If this is not what the user approved, cancel with qa-cancel before dispatching the agent.'))
   },
 
   'qa-finish'() {
@@ -5933,7 +5940,7 @@ const commands = {
 
   'qa-fix-plan'() {
     const state = loadState(runName())
-    outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'], translate: tr })), args.out)
+    outputQaArtifact(auditAction(() => qaCorrectionPlan(state, { attempt: args.attempt, findings: args.findings, testCommand: args['test-command'], publication: args.publication, translate: tr })), args.out)
   },
 
 }

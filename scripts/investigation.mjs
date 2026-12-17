@@ -63,7 +63,7 @@ const COMMON_RULES = [
 ]
 const ROLE_RULES = {
   qa: ['Follow the journey of the person who uses the product, from the entry to the saved result, and check the rule that was approved. A different taste or an unrequested improvement is not a defect.',
-    'When the approved contract names a shared test environment, such as staging, also follow the journeys there, at the address in the contract. Use only the test account the user provided, create or change only the records the contract allows, undo them at the end and send no load. Without that name in the contract, shared services stay out of reach.',
+    'When the approved contract names a shared test environment, such as staging, also follow the journeys there, at the address in the contract. Use only the test account the user provided, create or change only the records the contract allows and send no load. Then undo at the end what the product itself lets you undo, never by writing to the database, and list in the report every record that stays. Without that name in the contract, shared services stay out of reach.',
     'Confirm by its address and configuration that the shared environment is not production before the first action. If that is not clear, do not enter it and record the limitation.',
     'Whatever you see in the shared environment is reproduced in the isolated copy to find the cause. When it depends on what exists only there (configuration, real integration or loaded data), it is proven there instead: reproduced twice, with a working control and the cause shown by the configuration, response or log. Without the cause, record inconclusive.',
     'Real people may appear in shared data. Leave them out of the report: describe the case without names, documents, contacts or addresses.'],
@@ -93,7 +93,7 @@ export function investigationGuide(role, attempt) {
       'false-alarm': 'The suspected path was executed and the product behaves correctly. Say what protects it. Report it only when knowing it helps the user.',
       inconclusive: 'It could not be proven or ruled out, or the rule that decides it was never approved. Say exactly what was missing. Never choose a side by probability.',
     },
-    report: { isolation: '<top-level field: how the copy was prepared, revision, data and ports used; with a shared environment, also its address, the published version and what was created and undone>',
+    report: { isolation: '<top-level field: how the copy was prepared, revision, data and ports used; with a shared environment, also its address, the published version, what was undone and every record that stays>',
       proof: [
         { verdict: 'proven', steps: ['<step that anyone can repeat>'], runs: 2, observed: '<what happened in every run>', control: '<nearby case that worked>', cause: '<file:line and why, or the configuration of the shared environment>', affected: '<who, when and what is lost>', regression: '<test that fails today and passes after the correction>' },
         { verdict: 'false-alarm', tried: '<what was executed>', reason: '<what protects the product>' },

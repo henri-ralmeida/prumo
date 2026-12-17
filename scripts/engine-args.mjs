@@ -52,7 +52,7 @@ const definitions = {
   'audit-accept': [1, 'reason', 'confirmed-by-user'], 'audit-status': [0], 'audit-cvss': [1], 'audit-weakness': [1], 'audit-fix-plan': [0, 'out test-command findings attempt'],
   'qa-propose': [0, 'environment out', 'allow-in-progress'], 'qa-start': [0, 'contract agent', 'confirmed-by-user'],
   'qa-finish': [0, 'report'], 'qa-cancel': [0, 'reason', 'confirmed-by-user'], 'qa-status': [0],
-  'qa-fix-plan': [0, 'out test-command findings attempt'],
+  'qa-fix-plan': [0, 'out test-command findings attempt publication'],
   'finding-resolve': [0, 'role attempt finding proof decision', 'confirmed-by-user set-aside'],
 }
 

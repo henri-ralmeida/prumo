@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createTranslator, messages } from './i18n.mjs'
-import { taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderWeaknessHelp, renderFindingGroups, renderVerdictBadge, verdictClass, verdictLook, renderFindingOverview, renderLockedSelect, renderTerm } from './dashboard-gains.mjs'
+import { taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderWeaknessHelp, renderFindingGroups, renderVerdictBadge, verdictClass, verdictLook, renderFindingOverview, renderScenarioResults, renderLockedSelect, renderTerm } from './dashboard-gains.mjs'
 import { createPrumoOnboarding, createGuideDemoFrameController } from './onboarding.mjs'
 import { GLOSSARY_NOTICE, SECURITY_GLOSSARY, explainClassification } from './security-glossary.mjs'
 import { createGuideDemoData } from './dashboard-guide-demo.mjs'
@@ -32,7 +32,7 @@ export function dashboardWithCatalog(html) {
   if (!html.includes('/*PRUMO_GLOSSARY_START*/')) throw new Error('Dashboard glossary marker missing')
   if (!html.includes('/*PRUMO_GUIDE_START*/')) throw new Error('Dashboard onboarding marker missing')
   const helpers = '/*PRUMO_GAIN_HELPERS_START*/\n' +
-    [recordedAgentTiming, isReadyForReview, isReviewRejected, taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderWeaknessHelp, renderFindingGroups, renderVerdictBadge, verdictClass, verdictLook, renderFindingOverview, renderLockedSelect, renderTerm, explainClassification].map(fn => fn.toString()).join('\n\n') +
+    [recordedAgentTiming, isReadyForReview, isReviewRejected, taskManualEstimateMinutes, commandMetricsForRun, calculateGain, renderGainPanel, renderManualCoordination, renderSecurityAuditPanel, renderSecurityAuditCards, renderFindingProof, renderWeaknessHelp, renderFindingGroups, renderVerdictBadge, verdictClass, verdictLook, renderFindingOverview, renderScenarioResults, renderLockedSelect, renderTerm, explainClassification].map(fn => fn.toString()).join('\n\n') +
     '\n/*PRUMO_GAIN_HELPERS_END*/'
   return html
     .replace(/\/\*PRUMO_I18N_START\*\/[\s\S]*?\/\*PRUMO_I18N_END\*\//, () => block)

@@ -319,6 +319,60 @@ test('o card inteiro seleciona achados para correção e o destaque indica corre
   assert.equal(ui.nodes.get('#securityNode').classList.contains('report-ready'), false)
 })
 
+test('relatório antecipado libera correções só depois que a pessoa confirma que falta apenas publicar', async () => {
+  const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
+  const card = (id, title, status) => ({ id, title, phase: 'F1', state: status, deps: [], attempts: [], touches: [], validation: [], validations: [], notes: [] })
+  state.tasks = { T1: card('T1', 'Entrega', 'done'), T2: card('T2', 'Publicar <b>agora</b>', 'pending') }
+  const finding = { id: 'Q1', title: 'Corrigir retorno', severity: 'low', proof: { verdict: 'proven', steps: ['x'], runs: 2 } }
+  const doubt = { id: 'Q2', title: 'Regra', severity: 'low', proof: { verdict: 'inconclusive', missing: 'Regra' } }
+  const show = (view = {}) => { ui.render({ ...state, qaReviewView: { state: 'partial', attempt: 1, findings: [finding], publication: ['T2'], ...view } }); ui.run('paintQaReview()') }
+  const confirm = checked => ui.run('updateQaSelection(event)', { event: { target: { dataset: { publication: '1' }, checked } } })
+  const choose = () => ui.run("updateQaSelection({ target: { dataset: { qaFinding: 'Q1' }, checked: true } })")
+  const selected = () => ui.run("selectedFindings('qa').join()"), html = () => ui.nodes.get('#qaReviewContent').innerHTML
+  ui.run("$('#qaReviewContent')").querySelector = () => null
+  show()
+  assert.match(html(), /Ainda em aberto: T2 · Publicar &lt;b&gt;agora[\s\S]*data-publication[\s\S]*a publicação espera por elas/)
+  assert.doesNotMatch(html(), /data-qa-finding/)
+  choose()
+  assert.equal(selected(), '', 'Sem a confirmação, nada é selecionado')
+  confirm(true)
+  assert.match(html(), /data-qa-finding="Q1"/)
+  choose()
+  assert.equal(selected(), 'Q1')
+  let sent
+  await ui.run("createCorrectionTasks('qa', ['Q1'])", { fetch: async (url, options) => { sent = JSON.parse(options.body); return { ok: true, json: async () => ({ phase: 'FQA', tasks: [] }) } } })
+  assert.deepEqual(sent.publication, ['T2'])
+  show({ publication: ['T2', 'T3'].slice(0, 1), finishedAt: 'depois' })
+  assert.equal(selected(), '', 'Outro relatório pede nova confirmação')
+  show({ findings: [finding, doubt] })
+  confirm(true)
+  assert.equal(ui.run("openDoubts('qa').length"), 1, 'A dúvida continua segurando as correções')
+  show({ publication: undefined })
+  assert.doesNotMatch(html(), /data-publication/)
+  assert.match(html(), /recomendo esperar acabar/)
+})
+
+test('os cenários do Spec QA têm resumo por resultado, o que falhou primeiro e o mesmo nome nos dois lugares', () => {
+  const ui = dashboard('pt-BR'), result = (id, outcome) => ({ id, outcome, behavior: 'Cenário <' + id + '>', evidence: 'Conferido' })
+  const render = results => { ui.render({ ...createGuideDemoData('security'), qaReviewView: { state: 'ready', attempt: 1, findings: [], results } }); ui.run('paintQaReview()'); return ui.nodes.get('#qaReviewContent').innerHTML }
+  const html = render([result('a', 'pass'), result('b', 'fail'), result('c', 'pass')])
+  assert.deepEqual([...html.matchAll(/<b>(\d)<\/b><span>([^<]+)</g)].map(match => match.slice(1).join(' ')), ['1 Falhou', '0 Com limitação', '2 Aprovado'])
+  assert.deepEqual([...html.matchAll(/outcome-badge">([^<]+)<\/span><span>([^<]+)</g)].map(match => match.slice(1).join(' ')),
+    ['Falhou Cenário &lt;b&gt;', 'Aprovado Cenário &lt;a&gt;', 'Aprovado Cenário &lt;c&gt;'])
+  assert.doesNotMatch(render([]), /Resultados dos cenários/)
+})
+
+test('perto do fim, o convite avisa que esperar faz o Spec começar com a versão já no ar', () => {
+  const ui = dashboard('pt-BR')
+  const task = (id, status) => [id, { id, title: 'Card ' + id, phase: 'F1', state: status, deps: [], attempts: [], touches: [], validation: [], validations: [], notes: [] }]
+  const note = (...states) => { ui.render({ run: 'entrega', plan: { name: 'Entrega', phases: [{ id: 'F1', title: 'Fase' }] }, qaReviewView: { state: 'idle' },
+    tasks: Object.fromEntries(states.map((status, index) => task('T' + (index + 1), status))) }); return ui.run("chooseStart('qa', 'later'); $('#qaStartOpen').hidden ? '' : $('#qaStartOpen').textContent") }
+  assert.match(note('done', 'done', 'pending'), /T3 · Card T3\. Se só faltar publicar, escolha verificar agora/)
+  assert.equal(note('done', 'pending', 'pending'), '', 'No meio do plano o aviso não ajuda')
+  assert.equal(note('done', 'done', 'running'), '', 'O que já começou não é a espera pela publicação')
+  assert.match(ui.run("startPrompt('qa', 'early')"), /leia as tarefas em aberto: se só faltar publicar/)
+})
+
 function splitBoardHarness(ui, rect = { width: 1000, height: 700 }) {
   const panes = ui.run("$('#splitPanes')")
   panes.children = []

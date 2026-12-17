@@ -130,3 +130,30 @@ test('os nomes FQA e FS são reservados às correções vinculadas a achados', a
     assert.match(phaseIdentifierProblem(phase(id), ['F1'], tasks).message, /next sequential identifier/)
   assert.equal(phaseIdentifierProblem([{ id: 'F1' }, { id: 'FQA' }, { id: 'F2' }], ['F1', 'FQA']), null, 'A numeração comum ignora as fases dos especialistas')
 })
+
+test('no painel, a correção entra antes da publicação, mesmo com a fase dela já discutida', { timeout: 180000 }, async t => {
+  const f = fixture(t, { phase: true, tasks: [{ id: 'T1', phase: 'F1' }, { id: 'T2', phase: 'F2', deps: ['T1'] }] })
+  delivered(f)
+  f.ok('begin-phase-discussion', 'F2')
+  f.ok('finish-phase-discussion', 'F2', '--context', f.discovery('F2'))
+  const contractPath = join(f.home, 'early-contract.json')
+  f.ok('qa-propose', '--environment', 'Isolated fixture', '--allow-in-progress', '--out', contractPath)
+  f.ok('qa-start', '--contract', contractPath, '--agent', 'qa', '--confirmed-by-user')
+  const contract = JSON.parse(readFileSync(contractPath, 'utf8'))
+  f.ok('qa-finish', '--report', file(f, 'early-report.json', { attempt: 1, delivery: contract.delivery, summary: 'Divergence recorded.', isolation,
+    results: contract.scenarios.map(item => ({ id: item.id, outcome: 'fail', evidence: 'Synthetic order checked.' })),
+    findings: [{ id: 'Q1', title: 'Correct Q1', expected: 'One confirmation', observed: 'Two confirmations', severity: 'medium',
+      evidence: 'Synthetic order', scenarios: contract.scenarios.map(item => item.id), proof: proven }] }))
+  await dashboard(f, async ({ create }) => {
+    const choice = { role: 'qa', attempt: 1, findings: ['Q1'] }
+    assert.equal((await create({ ...choice, publication: 'T2' })).status, 400)
+    assert.equal((await create(choice)).status, 409, 'Sem a confirmação da pessoa, nada é criado')
+    assert.equal(Object.keys(f.state().tasks).length, 2)
+    const created = await create({ ...choice, publication: ['T2'] })
+    assert.equal(created.status, 200, JSON.stringify(created.body))
+    const { tasks } = f.state()
+    assert.deepEqual(tasks.T2.deps, ['T1', created.body.tasks[0].id])
+    assert.equal(tasks.T2.state, 'pending')
+    assert.equal(tasks.T1.state, 'done')
+  })
+})

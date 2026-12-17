@@ -18,6 +18,15 @@ export function deliveryClosed(state, role, known) {
 export const inPrumo = task => task.state === 'done'
 export const openTasks = state => Object.values(state.tasks ?? {}).filter(task => !['done', 'skipped'].includes(task.state)).map(task => task.id)
 
+/**
+ * Tasks that can still wait for a correction: the functional part is delivered and nothing left has started.
+ * The engine cannot tell a publication from other work, so the user declares it; this only says whether declaring still helps.
+ */
+export function publicationTasks(state) {
+  const open = openTasks(state)
+  return Object.values(state.tasks ?? {}).some(inPrumo) && open.every(id => state.tasks[id].state === 'pending') ? open : []
+}
+
 /** What the isolated test showed about each finding of a report. */
 export const findingProofs = attempt => new Map((attempt?.report?.proofs ?? []).map(proof => [proof.id, proof]))
 /** Reports recorded before the proof was part of the report keep their direct path to corrections. */

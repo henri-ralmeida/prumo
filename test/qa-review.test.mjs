@@ -37,7 +37,8 @@ test('Spec QA pode revisar uma demanda em andamento após o aceite do escopo par
   assert.match(f.ok('qa-finish', '--report', reportPath), /Still open: T2.*recommend waiting/)
   assert.equal(read('qa-status').state, 'partial')
   assert.deepEqual(f.state().tasks, tasks)
-  f.rejects(/current finished QA review/, 'qa-fix-plan', '--attempt', '1', '--findings', 'Q1')
+  // Só a pessoa sabe se o que falta é publicar; sem a confirmação dela, o relatório parcial não cria correções.
+  f.rejects(/confirm that only publishing is left.*T2/, 'qa-fix-plan', '--attempt', '1', '--findings', 'Q1')
   f.ok('skip', 'T2', '--reason', 'Out of scope')
   f.rejects(/does not match/, ...start, '--confirmed-by-user')
   assert.equal(read('qa-status').state, 'outdated')
@@ -62,7 +63,7 @@ test('Spec QA conserva a entrega e encaminha somente a correção selecionada at
   assert.equal(read('qa-status').state, 'available')
 
   f.ok('qa-propose', '--environment', 'Isolated fixture', '--out', contractPath)
-  f.rejects(/EEXIST/, 'qa-propose', '--environment', 'Isolated fixture', '--out', contractPath)
+  f.rejects(/already exists.*nothing was saved/, 'qa-propose', '--environment', 'Isolated fixture', '--out', contractPath)
   const contract = JSON.parse(readFileSync(contractPath, 'utf8'))
   contract.scenarios.push(
     { id: 'retry', tasks: ['T1', 'T2'], behavior: 'Confirmation after retry', expected: 'One confirmation per order' },
