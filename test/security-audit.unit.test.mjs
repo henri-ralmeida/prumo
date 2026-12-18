@@ -668,3 +668,39 @@ test('a finding cites only existing LGPD articles', () => {
   assert.equal(validateAuditReport(report(['art. 6', 'art. 46']), { tasks: {} }, attempt).length, 1)
   for (const lgpd of [[], 'art. 46', ['46'], ['art. 0'], ['art. 66'], ['art. 46', 'art. 46']]) assert.throws(() => validateAuditReport(report(lgpd), { tasks: {} }, attempt), /lgpd/)
 })
+
+test('o Spec Segurança só verifica homologação e lê produção quando o contrato aprovado cita os dois', async () => {
+  const { investigationGuide, readFindingProofs } = await import('../scripts/investigation.mjs')
+  const state = { run: 'loja', plan: { name: 'Loja' }, tasks: { T1: { id: 'T1', title: 'Pedidos', state: 'done', deps: [] } } }
+  const local = proposeAuditContract(state, 'http://localhost:3000')
+  assert.equal(local.shared, undefined)
+  assert.equal(local.policy.localOnly, true, 'Contratos sem ambiente compartilhado continuam como antes')
+  const contract = proposeAuditContract(state, 'http://localhost:3000', { staging: 'https://hml.loja.example/app', production: 'loja.example' })
+  assert.deepEqual(contract.shared, { staging: 'https://hml.loja.example', production: 'https://loja.example' })
+  assert.equal(contract.policy.localOnly, false)
+  refusal(() => proposeAuditContract(state, 'http://localhost:3000', { staging: 'http://localhost:4000' }), /--staging must be the remote address/)
+  refusal(() => proposeAuditContract(state, 'http://localhost:3000', { production: 'https://user:senha@loja.example' }), /remote address/)
+  refusal(() => proposeAuditContract(state, 'http://localhost:3000', { staging: 'https://loja.example', production: 'https://loja.example' }), /different addresses/)
+
+  const { attempt } = startAudit(state, startContext({ contract: structuredClone(contract) }))
+  assert.equal(attempt.contract.shared.production, 'https://loja.example')
+  // Um contrato editado depois do aceite não pode trocar a homologação por um endereço local nem retirar a leitura de produção da política.
+  refusal(() => startAudit(state, startContext({ contract: { ...structuredClone(contract), shared: { staging: 'http://localhost:9' } } })), /remote addresses/)
+  refusal(() => startAudit(state, startContext({ contract: { ...structuredClone(contract), policy: { ...contract.policy, localOnly: true } } })), /safety policy/)
+
+  const rules = investigationGuide('security', { isolation: 'copy', n: 1, contract }).rules.join('\n')
+  assert.match(rules, /staging at https:\/\/hml\.loja\.example[\s\S]*repeat its smallest safe demonstration there once/)
+  assert.match(rules, /production at https:\/\/loja\.example for reading only\. Send no attack, payload, login, form or write/)
+  assert.doesNotMatch(rules, /never touch production/)
+  const plain = investigationGuide('security', { isolation: 'copy', n: 1, contract: local }).rules.join('\n')
+  assert.doesNotMatch(plain, /staging at|for reading only/, 'Sem citar no contrato, nada compartilhado entra na investigação')
+  assert.match(plain, /never touch production/)
+
+  const proof = { verdict: 'proven', steps: ['a'], runs: 2, observed: 'o', control: 'c', cause: 'x', affected: 'y', regression: 'r', staging: 'Aconteceu na versão 1.4', production: 'Produção publica a mesma versão 1.4' }
+  const report = { isolation: 'cópia', findings: [{ id: 'F1', proof }] }
+  const fail = message => { throw new Error(message) }
+  assert.deepEqual(readFindingProofs(report, fail, contract.shared)[0].production, 'Produção publica a mesma versão 1.4')
+  assert.throws(() => readFindingProofs(report, fail, {}), /does not name/, 'Sem produção no contrato, a prova não pode dizer que a verificou')
+  assert.throws(() => readFindingProofs({ ...report, findings: [{ id: 'F1', proof: { ...proof, staging: ' ' } }] }, fail, contract.shared), /must say what was seen/)
+  assert.equal(readFindingProofs(report, fail)[0].staging, undefined, 'O Spec QA continua com o formato de prova que já tinha')
+})

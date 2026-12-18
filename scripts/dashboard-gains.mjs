@@ -278,7 +278,7 @@ export function renderWeaknessHelp(help, finding, tr, esc) {
   const note = (label, text) => text ? `<p><b>${esc(tr(label))}</b> ${esc(text)}</p>` : ''
   const steps = proof?.steps?.length ? `<ol>${proof.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : ''
   const found = !proof ? finding?.evidence ? part('How it was found here', `<p>${esc(finding.evidence)}</p>`) : ''
-    : proof.verdict === 'proven' ? part('How it was found here', steps + note('What happened:', proof.observed) + note('Nearby case that worked:', proof.control))
+    : proof.verdict === 'proven' ? part('How it was found here', steps + note('What happened:', proof.observed) + note('Nearby case that worked:', proof.control) + note('In staging:', proof.staging) + note('In production (read only):', proof.production))
       : part('How it was checked here', note('What was tested:', proof.tried) + note('Why it is not a problem:', proof.reason) + note('What was missing:', proof.missing))
   // Um alarme falso não tem o que corrigir neste sistema; só a orientação geral continua útil.
   const local = proof && proof.verdict !== 'proven' ? '' : finding?.remediation

@@ -48,6 +48,23 @@ export function isLocalAuditEnvironment(value) {
   return local ? url.origin : null
 }
 
+/** A shared environment is a remote origin: a local address belongs to the isolated copy, and credentials or queries in the address are refused. */
+function sharedOrigin(value) {
+  if (typeof value !== 'string' || !value.trim() || /[?#]/.test(value) || isLocalAuditEnvironment(value)) return null
+  let url
+  try { url = new URL(value.includes('://') ? value : 'https://' + value) } catch { return null }
+  return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.origin : null
+}
+function sharedEnvironments({ staging, production }) {
+  const shared = {}
+  for (const [name, value] of [['staging', staging], ['production', production]]) {
+    if (value === undefined) continue
+    shared[name] = sharedOrigin(value) ?? (() => { throw new AuditError('--{0} must be the remote address of that environment', name) })()
+  }
+  if (shared.staging && shared.staging === shared.production) throw new AuditError('Staging and production must be different addresses')
+  return Object.keys(shared).length ? shared : null
+}
+
 export const REPORT_SCHEMA = 2
 /** A correction starts by confirming the problem, so a false alarm never becomes an unnecessary change in the product. */
 export const CONFIRM_BEFORE_FIX = 'Before changing code, confirm that the problem still occurs. If it does not, stop and ask the user.'
@@ -182,7 +199,7 @@ export function validateAuditReport(report, state, attempt) {
     validateRevalidates(report, state, attempt)
     if (report.coverage !== undefined) validateCoverage(report.coverage)
   }
-  if (proves) readFindingProofs(report, (...problem) => { throw new AuditError(...problem) })
+  if (proves) readFindingProofs(report, (...problem) => { throw new AuditError(...problem) }, attempt.contract?.shared ?? {})
   return report.findings
 }
 export function auditCounts(findings = []) {
@@ -264,7 +281,7 @@ export function securityBrief(state, command) {
     ...(openAuditAttempt(state)?.contract ?? state.securityAudit?.contract ? { auditContract: openAuditAttempt(state)?.contract ?? state.securityAudit.contract } : {}),
     ...(previousBlocking.length ? { revalidation: 'Revalidate every unaccepted entry of previousBlocking against the current delivery before anything else: rerun its reproduction. Accepted entries are history only: do not retest them or report them again. Report again, with fresh evidence, each unaccepted finding that still reproduces; omit those that no longer reproduce and say so in the summary. List the ids of the unaccepted previous blocking findings you retested in the top-level revalidates of the report (the report is refused if any is missing). Then audit the delivery for new findings.' } : {}),
     ...(requiresProof(open) ? { investigation: investigationGuide('security', open) } : {}),
-    rulesOfEngagement: ['Attack only the approved scope and the validated local environment.', 'Nothing destructive against real data; no data leaves this machine; no real credentials.', 'No load or denial-of-service testing; do not install tools on your own.', 'Clean up proof-of-concept artifacts; stop and report if real personal data appears.'],
+    rulesOfEngagement: [open?.contract?.shared ? 'Attack only the approved scope and the validated local environment; staging and production only as investigation.rules allow.' : 'Attack only the approved scope and the validated local environment.', 'Nothing destructive against real data; no data leaves this machine; no real credentials.', 'No load or denial-of-service testing; do not install tools on your own.', 'Clean up proof-of-concept artifacts; stop and report if real personal data appears.'],
     reference: 'references/security-audit.md',
     modelPreference: state.plan.rolePreferences?.security ?? state.plan.rolePreferences?.planning ?? null,
     commands: [command(['activity-start', 'security-audit', '--scope', 'run', '--role', 'security', '--agent', '<auditor>']), command(['audit-finish', '--report', '<report.json>'])],
@@ -358,7 +375,7 @@ export function startAudit(state, { agent, environment, contract, at, dispatchOw
 }
 /** Stores the validated report on the running attempt and derives the audit result from the blocking findings. */
 export function recordAuditReport(state, attempt, { report, findings, path, digest, at }) {
-  const proofs = requiresProof(attempt) ? readFindingProofs(report, (...problem) => { throw new AuditError(...problem) }) : []
+  const proofs = requiresProof(attempt) ? readFindingProofs(report, (...problem) => { throw new AuditError(...problem) }, attempt.contract?.shared ?? {}) : []
   findings = findings.map(({ proof, ...finding }) => finding)
   attempt.report = { path, digest, summary: report.summary, environment: attempt.environment, findings, ...(report.tools ? { tools: report.tools } : {}), ...(report.revalidates ? { revalidates: report.revalidates } : {}), ...(report.coverage ? { coverage: report.coverage } : {}),
     ...(proofs.length ? { isolation: report.isolation.trim(), proofs } : {}) }
@@ -535,15 +552,16 @@ function auditScope(state) {
     tasks: Object.values(state.tasks).map(task => ({ state: task.state, ...businessContract(state.plan, task).task })) }))
 }
 
-export function proposeAuditContract(state, environment, { allowInProgress = false } = {}) {
+export function proposeAuditContract(state, environment, { allowInProgress = false, staging, production } = {}) {
   if (!graphClosed(state) && !allowInProgress) throw new AuditError('Finish every delivery task before proposing the audit')
   const tasks = Object.values(state.tasks).filter(inPrumo)
   if (!tasks.length) throw new AuditError('Spec Security needs at least one task in prumo')
   const origin = isLocalAuditEnvironment(environment)
   if (!origin) throw new AuditError('The audit contract needs a local environment')
-  return { schema: 1, run: state.run, environment: origin,
+  const shared = sharedEnvironments({ staging, production })
+  return { schema: 1, run: state.run, environment: origin, ...(shared ? { shared } : {}),
     businessContext: state.plan.description || state.plan.name,
-    source: auditScope(state), policy: { localOnly: true, overloadTests: false, sourceChanges: false },
+    source: auditScope(state), policy: { localOnly: !shared, overloadTests: false, sourceChanges: false },
     scenarios: tasks.map(task => ({ tasks: [task.id], businessBehavior: task.title,
       verification: task.validationSummary || task.summary || task.title })) }
 }
@@ -551,8 +569,13 @@ export function proposeAuditContract(state, environment, { allowInProgress = fal
 function validateAuditContract(state, contract, environment) {
   if (contract.schema !== 1 || contract.run !== state.run || contract.environment !== environment ||
       typeof contract.businessContext !== 'string' || !contract.businessContext.trim() ||
-      !isDeepStrictEqual(contract.policy, { localOnly: true, overloadTests: false, sourceChanges: false }))
+      !isDeepStrictEqual(contract.policy, { localOnly: contract.shared === undefined, overloadTests: false, sourceChanges: false }))
     throw new AuditError('Invalid audit contract: preserve its run, local environment and safety policy')
+  if (contract.shared !== undefined) {
+    let shared = null
+    try { shared = typeof contract.shared === 'object' && contract.shared && sharedEnvironments(contract.shared) } catch {}
+    if (!shared || !isDeepStrictEqual(shared, contract.shared)) throw new AuditError('Invalid audit contract: staging and production must be remote addresses')
+  }
   const bind = scope => ({ plan: scope?.plan, tasks: Array.isArray(scope?.tasks) ? scope.tasks.map(task => {
     const idFor = id => state.taskIdAliases?.[id] ?? id
     const { phase, ...business } = task

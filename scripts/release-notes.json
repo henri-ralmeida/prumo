@@ -15,6 +15,7 @@
           "The phases created by the Specs have a dashed outline and the name of the Spec on the board",
           "All scrollbars of the dashboard have the same look",
           "Spec Security shows its area results like Spec QA: the proven problems failed, and each area was checked or left out with its reason",
+          "Spec Security can also check staging and, for reading only, production, when you name them in the contract: what the isolated copy proves is repeated safely in staging, and production is only compared by its published version",
           "Near the end of the plan, the Spec card and its prompt warn when waiting would make the check start with the version already live",
           "Opening a Spec QA review shows the approved environment, the number of scenarios and what is still open. If the contract file already exists, the message says that nothing was saved and what to do",
           "In staging, Spec QA undoes what the product lets it undo and lists in the report every record that stays",

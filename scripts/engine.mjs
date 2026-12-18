@@ -5787,7 +5787,7 @@ const commands = {
 
   'audit-propose'() {
     const state = loadState(runName())
-    const contract = auditAction(() => proposeAuditContract(state, args.environment, { allowInProgress: args['allow-in-progress'] === true }))
+    const contract = auditAction(() => proposeAuditContract(state, args.environment, { allowInProgress: args['allow-in-progress'] === true, staging: args.staging, production: args.production }))
     const text = JSON.stringify(contract, null, 2) + '\n'
     if (!args.out) return console.log(text.trimEnd())
     try { writeFileSync(resolve(args.out), text, { flag: 'wx' }) } catch (error) { refuseOutput(error, args.out) }

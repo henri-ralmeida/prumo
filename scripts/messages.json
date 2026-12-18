@@ -2861,5 +2861,13 @@
   "Checked": "Verificado",
   "The auditor checked this area. Any problem found in it is listed above.": "O auditor verificou esta área. Os problemas encontrados nela aparecem acima.",
   "Not verified": "Não verificado",
-  "Spec Security shows its area results like Spec QA: the proven problems failed, and each area was checked or left out with its reason": "O Spec Segurança mostra o resultado das áreas como o Spec QA: os problemas comprovados aparecem como falha, e cada área como verificada ou deixada de fora, com o motivo"
+  "Spec Security shows its area results like Spec QA: the proven problems failed, and each area was checked or left out with its reason": "O Spec Segurança mostra o resultado das áreas como o Spec QA: os problemas comprovados aparecem como falha, e cada área como verificada ou deixada de fora, com o motivo",
+  "In staging:": "Na homologação:",
+  "In production (read only):": "Na produção (só leitura):",
+  "{0}: the approved contract does not name {1}, so the proof cannot report on it": "{0}: o contrato aprovado não cita {1}, então a prova não pode falar dele",
+  "{0}.{1} must say what was seen there": "{0}.{1} precisa dizer o que foi visto lá",
+  "--{0} must be the remote address of that environment": "--{0} precisa ser o endereço remoto desse ambiente",
+  "Staging and production must be different addresses": "Homologação e produção precisam ter endereços diferentes",
+  "Invalid audit contract: staging and production must be remote addresses": "Contrato de auditoria inválido: homologação e produção precisam ser endereços remotos",
+  "Spec Security can also check staging and, for reading only, production, when you name them in the contract: what the isolated copy proves is repeated safely in staging, and production is only compared by its published version": "O Spec Segurança também pode verificar a homologação e, só para leitura, a produção, quando você as cita no contrato: o que a cópia isolada comprova é repetido com segurança na homologação, e a produção só é comparada pela versão publicada"
 }

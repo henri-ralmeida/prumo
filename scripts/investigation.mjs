@@ -23,7 +23,9 @@ export function isolationDirectory(state, role, attempt, at, temporary = realpat
  * Reads the proof each finding of a report brings. The specialist investigates before reporting, so a suspicion
  * nobody tested never reaches the user. `refuse` receives the message template and its values.
  */
-export function readFindingProofs(report, refuse) {
+/** What a security proof may say about the shared environments the approved contract names, and nothing about the ones it does not. */
+const SHARED_FIELDS = ['staging', 'production']
+export function readFindingProofs(report, refuse, shared) {
   if (report.findings.length && !hasText(report.isolation)) refuse('The report must say in isolation how the copy used to prove the findings was prepared')
   return report.findings.map(({ id, proof }) => {
     if (!isRecord(proof) || !Object.hasOwn(VERDICT_FIELDS, proof.verdict)) refuse('{0} needs a proof with the verdict proven, false-alarm or inconclusive', id)
@@ -34,7 +36,13 @@ export function readFindingProofs(report, refuse) {
       if (!Number.isInteger(proof.runs) || proof.runs < 2) missing.push('runs (2+)')
     }
     if (missing.length) refuse('{0} cannot be recorded as {1} without: {2}', id, proof.verdict, missing.join(', '))
+    const reach = shared ? SHARED_FIELDS.filter(field => proof[field] !== undefined) : []
+    for (const field of reach) {
+      if (!Object.hasOwn(shared, field)) refuse('{0}: the approved contract does not name {1}, so the proof cannot report on it', id, field)
+      if (!hasText(proof[field])) refuse('{0}.{1} must say what was seen there', id, field)
+    }
     return { id, verdict: proof.verdict, ...Object.fromEntries(VERDICT_FIELDS[proof.verdict].map(field => [field, proof[field].trim()])),
+      ...Object.fromEntries(reach.map(field => [field, proof[field].trim()])),
       ...(proof.verdict === 'proven' ? { steps: proof.steps.map(step => step.trim()), runs: proof.runs } : {}) }
   })
 }
@@ -67,7 +75,7 @@ const ROLE_RULES = {
     'Confirm by its address and configuration that the shared environment is not production before the first action. If that is not clear, do not enter it and record the limitation.',
     'Whatever you see in the shared environment is reproduced in the isolated copy to find the cause. When it depends on what exists only there (configuration, real integration or loaded data), it is proven there instead: reproduced twice, with a working control and the cause shown by the configuration, response or log. Without the cause, record inconclusive.',
     'Real people may appear in shared data. Leave them out of the report: describe the case without names, documents, contacts or addresses.'],
-  security: ['Attack only the approved local environment and your isolated copy, never a shared environment or service, with the smallest safe demonstration that shows the impact. Nothing destructive, no load or denial of service, and no data leaves this machine.',
+  security: ['Attack only the approved local environment and your isolated copy, never a shared environment or service except as the rules below allow, with the smallest safe demonstration that shows the impact. Nothing destructive, no load or denial of service, and no data leaves this machine.',
     'Before recording a weakness, run audit-weakness <CWE-id> and follow its card: every condition of confirmOnlyIf was observed, nothing in notThisIf applies and minimumProof was collected. If a condition could not be observed, the verdict is inconclusive. If the card of a neighbor in confusedWith fits better, use that code. Test data and a local copy are how this investigation works, so they never rule out a weakness by themselves. When the control named in minimumProof does not exist in this system, use the nearest legitimate case that works.',
     'Check the protections along the whole path (authentication, authorization, validation, framework and configuration) before concluding: a protection that really stops the attack makes it a false alarm.'],
 }
@@ -83,11 +91,23 @@ const STEPS = [
 ]
 
 /** The part of the specialist brief that turns suspicions into proven findings during the same run. */
+/**
+ * Staging and production enter a security investigation only when the approved contract names them. Staging only repeats, once and safely, what the
+ * isolated copy already proved; production is only read, because an attack there would reach real people.
+ */
+function sharedRules(shared = {}) {
+  return [
+    ...(shared.staging ? [`The approved contract names staging at ${shared.staging}. Confirm by its address and configuration that it is not production before the first request. After a finding is proven in the isolated copy, repeat its smallest safe demonstration there once, with the test account the user provided: nothing destructive, no load, only the records the contract allows, undone at the end. Record in the proof field staging whether it happened there too, and with which published version. A finding that depends on what exists only in staging is proven there, twice, with a working control.`] : []),
+    ...(shared.production ? [`The approved contract names production at ${shared.production} for reading only. Send no attack, payload, login, form or write there, and no more requests than a visitor opening the page. Only compare what any visitor can see (published version, response headers, public pages) with the version where the finding was proven, and record in the proof field production whether production runs the same affected code, a different version or it could not be told. Real people may appear there: leave them out of the report.`] : []),
+  ]
+}
 export function investigationGuide(role, attempt) {
+  const shared = role === 'security' ? attempt.contract?.shared : undefined
+  const common = shared?.production ? COMMON_RULES.map(rule => rule.replace('never touch production', 'never act on production beyond the reading the rules below allow')) : COMMON_RULES
   return {
     goal: 'Investigate while you check: report each finding already with its proof from the environments allowed in the rules. Only proven findings can become correction tasks.',
     isolation: { directory: attempt.isolation },
-    steps: STEPS, rules: [...COMMON_RULES, ...ROLE_RULES[role]],
+    steps: STEPS, rules: [...common, ...ROLE_RULES[role], ...sharedRules(shared)],
     verdicts: {
       proven: 'Reproduced at least twice from a clean state, the control worked and the cause was found.',
       'false-alarm': 'The suspected path was executed and the product behaves correctly. Say what protects it. Report it only when knowing it helps the user.',

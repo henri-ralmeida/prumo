@@ -43,6 +43,7 @@ These rules are not trade-offs. If one cannot be met, **stop and report** the li
 - Attack only the approved scope: the tasks in `brief --role security`, the code they delivered and the validated local environment.
 - Send traffic only to the host recorded by `audit-start` (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`, `*.test`). Link-local and private addresses (for example `169.254.169.254`, `10.x`, `192.168.x`) are **out of scope**, including as SSRF destinations.
 - Run the target from its own start command with fixtures, seed data or disposable state. Never point it at a shared or production database, queue, bucket or API.
+- Staging and production enter only when the approved contract names them (`audit-propose --staging <address> --production <address>`). In staging, repeat once the smallest safe demonstration of a finding already proven in the copy, with the test account the user provided. Production is read only: compare what any visitor sees, such as the published version and response headers, and send no attack, login or write.
 
 **Safety**
 

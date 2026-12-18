@@ -46,7 +46,7 @@ const definitions = {
   'recover-replanning': [1, '', 'check confirmed-by-user'],
   skip: [1, 'reason'], note: [1, 'text'],
   'activity-start': [1, 'scope role agent'], 'activity-stop': [1, 'scope role agent'],
-  'audit-propose': [0, 'environment out', 'allow-in-progress'],
+  'audit-propose': [0, 'environment out staging production', 'allow-in-progress'],
   'audit-enable': [0, '', 'confirmed-by-user'], 'audit-skip': [0, 'reason', 'confirmed-by-user'],
   'audit-start': [0, 'agent environment contract', 'confirmed-by-user allow-in-progress'], 'audit-finish': [0, 'report'],
   'audit-accept': [1, 'reason', 'confirmed-by-user'], 'audit-status': [0], 'audit-cvss': [1], 'audit-weakness': [1], 'audit-fix-plan': [0, 'out test-command findings attempt before'],
