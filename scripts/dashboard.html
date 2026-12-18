@@ -579,7 +579,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .outcome-limited { --sev: #e3bd55; }
   .outcome-pass { --sev: #8fc98a; }
   .qa-result { margin: 0; border-bottom: 1px solid var(--line); }
-  .qa-result summary { display: flex; gap: 12px; align-items: baseline; padding: 12px 0; line-height: 1.5; list-style: none; cursor: pointer; }
+  /* O destaque passa um pouco das bordas do texto, para a seta ficar dentro dele com a mesma folga do selo. */
+  .qa-result summary { display: flex; gap: 12px; align-items: baseline; margin: 0 -12px; padding: 12px; border-radius: 8px; line-height: 1.5; list-style: none; cursor: pointer; }
   .qa-result summary::-webkit-details-marker { display: none; }
   .qa-result summary::after { content: ''; flex: none; align-self: center; width: 7px; height: 7px; margin: 0 4px 0 auto; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
   .qa-result[open] summary::after { transform: rotate(-135deg); }
@@ -588,7 +589,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .finding-overview li > *, .security-card-heading > :is(span:not(.verdict-badge), .term), #termTitle { display: block; }
   :is(.finding-overview li > *, .security-card-heading > :is(span:not(.verdict-badge), .term), #termTitle)::first-letter { text-transform: uppercase; }
   @media(max-width: 600px) { .qa-result summary { flex-wrap: wrap; gap: 6px; } .qa-result summary > :nth-child(2) { flex: 1; } .outcome-badge { margin-right: 100%; } }
-  .qa-result p { margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .qa-result p { margin: 0 0 14px; padding-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
   /* Os dois especialistas usam o mesmo bloco de correções; só a cor muda. */
   .specialist-name { color: var(--qa-accent); font-weight: 700; }
   .specialist-name.is-security { color: #6ed3b1; }
