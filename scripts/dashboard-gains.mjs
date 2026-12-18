@@ -288,6 +288,24 @@ export function renderWeaknessHelp(help, finding, tr, esc) {
 }
 
 /** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. Without an action, returns only the content, for a section that already has its own buttons. */
+/**
+ * What the security audit looked at, in the same shape as the QA scenario results: the proven problems failed, the areas left out were not checked,
+ * and the remaining areas were checked. Without this list, a report with few findings would read as proof that everything is safe.
+ */
+export function renderAreaResults(view, tr, esc) {
+  if (!view.coverage) return `<section class="finding-overview"><h3>${esc(tr('Area results'))}</h3><p class="security-empty">${esc(tr('This report does not say what was left unchecked.'))}</p></section>`
+  const failed = (view.findings ?? []).filter(item => !['false-alarm', 'inconclusive'].includes(item.proof?.verdict) && !item.accepted)
+    .map(item => ({ text: item.title, detail: item.attackPath ?? item.evidence ?? '' }))
+  const groups = [['fail', 'Failed', failed], ['limited', 'Not verified', (view.coverage.notChecked ?? []).map(item => ({ text: item.area, detail: item.reason }))],
+    ['pass', 'Checked', view.coverage.checked.map(text => ({ text, detail: tr('The auditor checked this area. Any problem found in it is listed above.') }))]].map(([outcome, text, items]) => {
+    const label = tr(text)
+    return { outcome, label: esc(label.charAt(0).toUpperCase() + label.slice(1)), items }
+  })
+  return `<section class="finding-overview"><h3>${esc(tr('Area results'))}</h3><ul>${groups.map(({ outcome, label, items }) =>
+    `<li class="outcome-${outcome}${items.length ? '' : ' is-zero'}"><b>${items.length}</b><span>${label}</span></li>`).join('')}</ul></section>` +
+    groups.map(({ outcome, label, items }) => items.map(item =>
+      `<details class="qa-result outcome-${outcome}"><summary><span class="outcome-badge">${label}</span><span>${esc(item.text)}</span></summary><p>${esc(item.detail)}</p></details>`).join('')).join('')
+}
 /** How each tested scenario ended, counted like the severities. What failed comes first, because it is what asks for a decision. */
 export function renderScenarioResults(results, tr, esc) {
   if (!results?.length) return ''
@@ -359,11 +377,7 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection, floor
       ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}
     </article>`
   }
-  const gaps = view.coverage?.notChecked ?? []
-  const gapList = gaps.length ? `<ul>${gaps.map(item => `<li><b>${esc(item.area)}</b>: ${esc(item.reason)}</li>`).join('')}</ul>`
-    : `<p class="security-empty">${esc(tr(view.coverage ? 'The auditor recorded nothing left to check.' : 'This report does not say what was left unchecked.'))}</p>`
-  const checkedList = view.coverage ? `<details><summary>${esc(tr('Checked areas ({0})', view.coverage.checked.length))}</summary><ul>${view.coverage.checked.map(item => `<li>${esc(item)}</li>`).join('')}</ul></details>` : ''
-  const coverage = view.coverage === undefined ? '' : `<section class="security-card-section security-coverage"><h3>${esc(tr('Not checked'))}</h3>${gapList}${checkedList}</section>`
+  const coverage = view.coverage === undefined ? '' : renderAreaResults(view, tr, esc)
   const findingCards = renderFindingGroups([...findings, ...previous], finding => findingCard(finding, !findings.includes(finding)), 'Recorded findings', tr, esc)
   return `<section class="security-card-section">${findingCards || `<h3>${esc(tr('Recorded findings'))}</h3><p class="security-empty">${esc(tr(view.state === 'running' ? empty : 'No findings recorded.'))}</p>`}</section>${coverage}
     <details class="security-card-section"><summary>${esc(tr('Audit attempts'))}</summary>${attempts.length ? `<div class="security-card-grid">${attemptCards}</div>` : `<p class="security-empty">${esc(tr('Not recorded'))}</p>`}</details>`

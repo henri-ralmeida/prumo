@@ -2856,5 +2856,10 @@
   "Only open tasks that have not started can wait for the corrections. In --before, use some of these: {0}": "Só tarefas em aberto que ainda não começaram podem esperar pelas correções. Em --before, use algumas destas: {0}",
   "The proven findings of an early report, from Spec QA or Spec Security, can become corrections without waiting for the plan to finish. You choose whether the open tasks, such as publishing, wait for them": "Os achados comprovados de um relatório antecipado, do Spec QA ou do Spec Segurança, podem virar correções sem esperar o fim do plano. Você escolhe se as tarefas em aberto, como a publicação, esperam por elas",
   "The phases created by the Specs have a dashed outline and the name of the Spec on the board": "As fases criadas pelos Specs têm contorno pontilhado e o nome do Spec no quadro",
-  "All scrollbars of the dashboard have the same look": "Todas as barras de rolagem do painel têm a mesma aparência"
+  "All scrollbars of the dashboard have the same look": "Todas as barras de rolagem do painel têm a mesma aparência",
+  "Area results": "Resultados das áreas",
+  "Checked": "Verificado",
+  "The auditor checked this area. Any problem found in it is listed above.": "O auditor verificou esta área. Os problemas encontrados nela aparecem acima.",
+  "Not verified": "Não verificado",
+  "Spec Security shows its area results like Spec QA: the proven problems failed, and each area was checked or left out with its reason": "O Spec Segurança mostra o resultado das áreas como o Spec QA: os problemas comprovados aparecem como falha, e cada área como verificada ou deixada de fora, com o motivo"
 }
