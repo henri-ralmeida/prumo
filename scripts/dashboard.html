@@ -6119,7 +6119,9 @@ function specialistStart(role, state = STATE) {
   const closed = tasks.every(task => ['done', 'skipped'].includes(task.state))
   if (status === 'pending-recheck') return closed ? 'again' : null
   if (status === 'outdated') return closed ? 'again' : 'early'
-  return view?.partial || ['available', 'idle', 'optional', 'enabled', 'awaiting-decision', 'skipped'].includes(status) ? closed ? 'final' : 'early' : null
+  // Depois da rodada antecipada, o convite só volta quando a entrega termina, para a verificação final.
+  if (view?.partial) return closed ? 'final' : null
+  return ['available', 'idle', 'optional', 'enabled', 'awaiting-decision', 'skipped'].includes(status) ? closed ? 'final' : 'early' : null
 }
 const START_SEEN = 'prumoSpecialistStartSeen'
 /* Sem armazenamento no navegador, o convite já visto vale enquanto a página estiver aberta. */

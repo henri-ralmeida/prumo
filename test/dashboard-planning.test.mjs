@@ -8410,4 +8410,12 @@ test('os dois Specs piscam desde o começo do plano e o convite oferece esperar 
   assert.equal(ui.nodes.get('#qaStartSection').hidden, true, 'Uma revisão em andamento não pode ser iniciada de novo')
   assert.equal(pulsing('security'), false, 'Quem dispensou a auditoria não é chamado de novo')
   assert.equal(ui.nodes.get('#securityStartSection').hidden, false, 'A pessoa ainda pode mudar de ideia')
+  const early = { tasks: { ...task('done'), T2: { ...task('pending').T1, id: 'T2' } }, qaReviewView: { state: 'partial', partial: true, attempt: 1, findings: [] },
+    securityAuditView: { state: 'partial', partial: true, graphClosed: false, attempts: [{ n: 1, partial: true, endedAt: '2026-01-01' }], findings: [] } }
+  show('done', early)
+  ui.run('paintQaReview(); paintSecurityBoard()')
+  for (const role of ['qa', 'security']) assert.equal(ui.nodes.get(`#${role}StartSection`).hidden, true, 'Depois da rodada antecipada não se pede para iniciar de novo')
+  show('done', { ...early, tasks: task('done'), securityAuditView: { ...early.securityAuditView, graphClosed: true } })
+  ui.run('paintQaReview(); paintSecurityBoard()')
+  for (const role of ['qa', 'security']) assert.equal(ui.nodes.get(`#${role}StartSection`).hidden, false, 'Com a entrega pronta, a verificação final volta a ser oferecida')
 })
