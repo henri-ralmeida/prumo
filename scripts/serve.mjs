@@ -609,12 +609,24 @@ const diagnostic = GLOBAL ? dashboardDiagnostics({ version: VERSION, port: PORT 
 diagnostic('startup', { node: process.version, platform: process.platform })
 const EMPTY_STATE = { plan: { name: '', phases: [] }, tasks: {}, derived: {}, empty: true }
 
-const engineCommand = (target, ...args) => new Promise((resolve, reject) => execFile(process.execPath, [ENGINE, ...args, '--run', target.run],
-  { cwd: target.root, env: { ...process.env, PRUMO_ROOT: target.root, GRAPH_ROOT: target.root, PRUMO_LANG: LANG }, windowsHide: true, timeout: 30000 },
-  (error, stdout, stderr) => error ? reject(new Error((stderr || stdout || error.message).trim())) : resolve()))
+const runEngine = (target, args, timeout) => new Promise((resolve, reject) => execFile(process.execPath, [ENGINE, ...args, '--run', target.run],
+  { cwd: target.root, env: { ...process.env, PRUMO_ROOT: target.root, GRAPH_ROOT: target.root, PRUMO_LANG: LANG }, windowsHide: true, timeout },
+  (error, stdout, stderr) => error ? reject(Object.assign(new Error((stderr || stdout || error.message).trim()), { timedOut: error.killed === true })) : resolve()))
+const engineCommand = (target, ...args) => runEngine(target, args, 30000)
+/* Num plano grande, sincronizar as correções confere todas as tarefas e leva dezenas de segundos; interromper no meio fazia o clique falhar sem explicação. */
+const CORRECTIONS_TIMEOUT_MS = Number(process.env.PRUMO_CORRECTIONS_TIMEOUT_MS) > 0 ? Number(process.env.PRUMO_CORRECTIONS_TIMEOUT_MS) : 300000
+const correctionCommand = (target, ...args) => runEngine(target, args, CORRECTIONS_TIMEOUT_MS)
 
 /* O clique do usuário no painel é o aceite dos achados marcados: cria as tarefas no plano pelos mesmos comandos do motor,
    com as mesmas recusas, e não autoriza nem inicia a execução. */
+function respondCreated(res, statePath, before) {
+  if (!before) return false
+  const { tasks } = JSON.parse(readFileSync(statePath, 'utf8'))
+  const created = Object.values(tasks).filter(task => !Object.hasOwn(before.tasks, task.id))
+  if (!created.length) return false
+  json(res, 200, { phase: created[0].phase, tasks: created.map(({ id, tags }) => ({ id, tags })) })
+  return true
+}
 async function createCorrections(res, selected, body) {
   let role, attempt, findings, before
   try { ({ role, attempt, findings, before } = JSON.parse(body)) } catch { return json(res, 400, { error: 'invalid JSON' }) }
@@ -623,27 +635,28 @@ async function createCorrections(res, selected, body) {
     return json(res, 400, { error: 'role, attempt and findings are required' })
   const statePath = join(selected.graphDir, selected.run, 'state.json')
   const plans = join(selected.graphDir, 'plans'), file = join(plans, `${selected.run}-${role}-${attempt}-${randomUUID()}.plan.json`)
+  let state
   try {
-    const state = JSON.parse(readFileSync(statePath, 'utf8'))
+    state = JSON.parse(readFileSync(statePath, 'utf8'))
     mkdirSync(plans, { recursive: true })
     const choice = ['--attempt', String(attempt), '--findings', findings.join(',')]
     const held = before ? ['--before', before.join(',')] : []
     if (role === 'qa') {
-      await engineCommand(selected, 'qa-fix-plan', ...choice, ...held, '--out', file)
+      await correctionCommand(selected, 'qa-fix-plan', ...choice, ...held, '--out', file)
       // The card says that the held tasks will wait and that their discussion needs a new confirmation; the click accepts that effect.
-      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', '--complete-qa', String(attempt), '--confirmed-by-user', ...(before ? ['--confirm-invalidation'] : []))
+      await correctionCommand(selected, 'sync-plan', '--plan', file, '--propose', '--complete-qa', String(attempt), '--confirmed-by-user', ...(before ? ['--confirm-invalidation'] : []))
     } else {
       // A auditoria antiga, que bloqueia a entrega, corrige todos os achados bloqueantes e não aceita seleção.
       const advisory = state.securityAudit?.advisory === true
-      await engineCommand(selected, 'audit-fix-plan', ...(advisory ? [...choice, ...held] : []), '--out', file)
-      await engineCommand(selected, 'sync-plan', '--plan', file, '--propose', ...(advisory ? ['--complete-audit', String(attempt), '--confirmed-by-user', ...(before ? ['--confirm-invalidation'] : [])] : []))
+      await correctionCommand(selected, 'audit-fix-plan', ...(advisory ? [...choice, ...held] : []), '--out', file)
+      await correctionCommand(selected, 'sync-plan', '--plan', file, '--propose', ...(advisory ? ['--complete-audit', String(attempt), '--confirmed-by-user', ...(before ? ['--confirm-invalidation'] : [])] : []))
     }
-    const { tasks } = JSON.parse(readFileSync(statePath, 'utf8'))
-    const created = Object.values(tasks).filter(task => !Object.hasOwn(state.tasks, task.id))
-    json(res, 200, { phase: created[0].phase, tasks: created.map(({ id, tags }) => ({ id, tags })) })
+    respondCreated(res, statePath, state)
   } catch (error) {
+    // Se o motor gravou as tarefas antes de falhar, elas existem: o clique deu certo e a pessoa não deve criar outras iguais.
+    try { if (respondCreated(res, statePath, state)) return } catch {}
     rmSync(file, { force: true })
-    json(res, 409, { error: error.message })
+    json(res, 409, { error: error.timedOut ? 'Creating the correction tasks took too long and was stopped. Nothing was created: try again.' : error.message })
   }
 }
 

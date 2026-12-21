@@ -16,6 +16,8 @@ Historical tag and commit corrections are documented in [Release history recover
 - Os achados comprovados de um relatório antecipado, do Spec QA ou do Spec Segurança, podem virar correções sem esperar o fim do plano. Você escolhe se as tarefas em aberto, como a publicação, esperam por elas.
 - As fases criadas pelos Specs têm contorno pontilhado e o nome do Spec no quadro.
 - Todas as barras de rolagem do painel têm a mesma aparência.
+- O botão que cria as correções não desiste mais depois de 30 segundos em planos grandes e avisa com clareza quando nada foi criado.
+- O Spec QA e o Spec Segurança escrevem o relatório no seu idioma, com acentos, porque o painel mostra o texto exatamente como foi escrito.
 - O Spec Segurança também pode verificar a homologação e, só para leitura, a produção, quando você as cita no contrato: o que a cópia isolada comprova é repetido com segurança na homologação, e a produção só é comparada pela versão publicada.
 - O Spec Segurança mostra o resultado das áreas como o Spec QA: os problemas comprovados aparecem como falha, e cada área como verificada ou deixada de fora, com o motivo.
 - Perto do fim do plano, o card do Spec e o prompt avisam quando esperar faria a verificação começar com a versão já no ar.

@@ -11,9 +11,9 @@ import { isolation, proven } from './fixtures/investigation.mjs'
 const server = fileURLToPath(new URL('../scripts/serve.mjs', import.meta.url))
 const ENV = 'http://localhost:3000'
 
-async function dashboard(f, use) {
+async function dashboard(f, use, env = {}) {
   const child = spawn(process.execPath, [server, '--port', '0'], { cwd: f.project, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, HOME: f.home, USERPROFILE: f.home, PRUMO_ROOT: f.root, PRUMO_HOME: f.home, PRUMO_LANG: 'pt-BR' } })
+    env: { ...process.env, HOME: f.home, USERPROFILE: f.home, PRUMO_ROOT: f.root, PRUMO_HOME: f.home, PRUMO_LANG: 'pt-BR', ...env } })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk })
   const closed = new Promise(resolve => child.once('close', resolve))
@@ -156,4 +156,23 @@ test('no painel, a correção entra antes da publicação, mesmo com a fase dela
     assert.equal(tasks.T2.state, 'pending')
     assert.equal(tasks.T1.state, 'done')
   })
+})
+
+test('quando criar as correções passa do tempo, o painel diz que nada foi criado em vez de falhar calado', { timeout: 120000 }, async t => {
+  const f = fixture(t)
+  delivered(f)
+  const contract = join(f.home, 'audit-contract.json')
+  f.ok('audit-propose', '--environment', ENV, '--out', contract)
+  f.ok('audit-start', '--contract', contract, '--agent', 'auditor', '--environment', ENV, '--confirmed-by-user')
+  f.ok('audit-finish', '--report', file(f, 'audit-report.json', { summary: 'Local audit completed', environment: ENV, isolation,
+    findings: [{ id: 'F1', severity: 'low', title: 'Missing header', cwe: 'CWE-693', taskRefs: ['T1'], attackPath: 'Inspect the response',
+      evidence: 'Header absent', reproduction: 'Read the response', remediation: 'Send the header', proof: proven }] }))
+  await dashboard(f, async ui => {
+    const created = await ui.create({ role: 'security', attempt: 1, findings: ['F1'] })
+    assert.equal(created.status, 409)
+    assert.equal(created.body.error, 'Creating the correction tasks took too long and was stopped. Nothing was created: try again.')
+    assert.deepEqual(Object.keys(f.state().tasks), ['T1'])
+  }, { PRUMO_CORRECTIONS_TIMEOUT_MS: '1' })
+  // O prazo maior é o que permite um plano grande terminar: o mesmo pedido, sem o prazo curto, cria a correção.
+  await dashboard(f, async ui => assert.equal((await ui.create({ role: 'security', attempt: 1, findings: ['F1'] })).status, 200))
 })
