@@ -2873,5 +2873,6 @@
   "Spec QA and Spec Security write their reports in your language with accents, as the dashboard shows them exactly as written": "O Spec QA e o Spec Segurança escrevem o relatório no seu idioma, com acentos, porque o painel mostra o texto exatamente como foi escrito",
   "Creating the correction tasks took too long and was stopped. Nothing was created: try again.": "A criação das tarefas de correção demorou demais e foi interrompida. Nada foi criado: tente de novo.",
   "The button that creates the corrections no longer gives up after 30 seconds on large plans, and says clearly when nothing was created": "O botão que cria as correções não desiste mais depois de 30 segundos em planos grandes e avisa com clareza quando nada foi criado",
-  "The Spec Security and Spec QA phases keep their dotted outline when planning adds a task to them, such as a validation in staging": "As fases do Spec Segurança e do Spec QA mantêm o contorno pontilhado quando o planejamento acrescenta uma tarefa a elas, como uma validação em homologação"
+  "The Spec Security and Spec QA phases keep their dotted outline when planning adds a task to them, such as a validation in staging": "As fases do Spec Segurança e do Spec QA mantêm o contorno pontilhado quando o planejamento acrescenta uma tarefa a elas, como uma validação em homologação",
+  "On Windows, the dashboard no longer closes without an error when Windows closes a stuck console window": "No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada"
 }

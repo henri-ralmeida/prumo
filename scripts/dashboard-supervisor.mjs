@@ -36,6 +36,16 @@ export function dashboardPortServed(port) {
   })
 }
 
+/**
+ * No Windows, o lançador inicial roda num console invisível. Quando esse console trava, o Windows o fecha e encerra junto todo processo
+ * preso a ele, sem deixar erro. Por isso o servidor roda sem console: a saída comum é descartada e os erros vão para o arquivo de diagnóstico.
+ * Fora de um console (testes, pipes) e fora do Windows, a saída continua herdada como antes.
+ */
+export function serverSpawnOptions({ platform = process.platform, console = process.stdout.isTTY === true, errorFd } = {}) {
+  const detached = platform === 'win32' && console
+  return { stdio: ['ignore', detached ? 'ignore' : 'inherit', errorFd ?? (detached ? 'ignore' : 'inherit')], windowsHide: true, ...(detached ? { detached: true } : {}) }
+}
+
 export function serverPort(args) {
   const index = args.indexOf('--port')
   const port = index === -1 ? NaN : Number(args[index + 1])

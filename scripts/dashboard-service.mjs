@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { closeSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { openDashboardErrorLog, recordDashboardEvent } from './dashboard-diagnostics.mjs'
-import { dashboardDisabled, dashboardPortServed, serverPort, stopRequestedSince, superviseDashboard } from './dashboard-supervisor.mjs'
+import { dashboardDisabled, dashboardPortServed, serverPort, serverSpawnOptions, stopRequestedSince, superviseDashboard } from './dashboard-supervisor.mjs'
 
 const home = homedir()
 const args = process.argv.slice(2)
@@ -13,9 +13,7 @@ function launch() {
   try { fd = openDashboardErrorLog({ home }) }
   catch (error) { recordDashboardEvent('log-unavailable', { message: error.message }, { home }) }
   return new Promise(resolve => {
-    const child = spawn(process.execPath, args, {
-      stdio: ['ignore', 'inherit', fd ?? 'inherit'], windowsHide: true,
-    })
+    const child = spawn(process.execPath, args, serverSpawnOptions({ errorFd: fd }))
     if (fd !== undefined) closeSync(fd)
     child.once('spawn', () => recordDashboardEvent('process-started', { launcherPid: process.pid }, { home, pid: child.pid }))
     child.once('error', error => {

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { lastDashboardExit, recordDashboardEvent } from '../scripts/dashboard-diagnostics.mjs'
 import {
   RESTART_BASE_DELAY_MS, RESTART_LIMIT, RESTART_MAX_DELAY_MS, RESTART_WINDOW_MS,
-  dashboardDisabled, dashboardPortServed, serverPort, stopRequestedSince, superviseDashboard,
+  dashboardDisabled, dashboardPortServed, serverPort, serverSpawnOptions, stopRequestedSince, superviseDashboard,
 } from '../scripts/dashboard-supervisor.mjs'
 
 const crash = { code: 3221226505, signal: null }
@@ -168,4 +168,12 @@ test('a queda é a última saída depois do último início, mesmo com eventos d
   assert.equal(lastDashboardExit([exited, { event: 'process-restart' }, started]), null)
   assert.equal(lastDashboardExit([{ event: 'enable-requested' }]), null)
   assert.equal(lastDashboardExit([]), null)
+})
+
+test('no Windows, o servidor do painel não fica preso ao console invisível que o Windows pode fechar', () => {
+  // As duas quedas sem erro coincidiram com o Windows fechando um console travado, que leva junto os processos presos a ele.
+  assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: true, errorFd: 9 }), { stdio: ['ignore', 'ignore', 9], windowsHide: true, detached: true })
+  assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: true }).stdio, ['ignore', 'ignore', 'ignore'], 'Sem console, escrever nele falharia')
+  assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: false, errorFd: 9 }), { stdio: ['ignore', 'inherit', 9], windowsHide: true })
+  assert.deepEqual(serverSpawnOptions({ platform: 'linux', console: true }), { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
 })
