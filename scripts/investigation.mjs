@@ -60,6 +60,7 @@ export function readSettlement(attempt, { finding, report, decision, setAside },
 }
 
 const COMMON_RULES = [
+  'Write every text of the report in the language the user speaks with you, with its normal spelling and accents (in Portuguese: homologa\u00e7\u00e3o, n\u00e3o, inv\u00e1lido). The dashboard shows the report exactly as written, so text without accents reaches the user that way.',
   'Evaluate only the tasks in prumo, whose state is done. The other tasks exist and are not ready: do not test them, and do not report what they still have to deliver as a problem.',
   'Everything you suspect is tested before it is reported. Do not plan the correction, do not change the original project and do not create tasks. Changing one factor in your copy to confirm a cause is part of the proof.',
   'Prove inside isolation.directory. Copy the delivered code there, including changes that are not committed, and install or start it there. Never run the proof in the original checkout or in the folder of the other specialist, which may be working at the same time.',

@@ -168,4 +168,6 @@ test('só o QA entra em homologação, só quando o contrato aprovado a cita, e 
   assert.match(rules('security'), /never a shared environment or service/, 'Um ataque simulado não pode atrapalhar quem usa homologação')
   assert.doesNotMatch(rules('security'), /such as staging/)
   for (const role of ['qa', 'security']) assert.match(rules(role), /never touch production/)
+  // O painel mostra o relatório como foi escrito: sem a regra, homologação chegava como "homologacao".
+  for (const role of ['qa', 'security']) assert.match(rules(role), /normal spelling and accents \(in Portuguese: homologação/)
 })
