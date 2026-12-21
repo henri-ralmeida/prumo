@@ -358,6 +358,11 @@ test('a fase criada por um Spec aparece cercada e com o nome dele, e as outras n
   assert.equal(phase('security-finding:1:F1'), 'security')
   assert.equal(phase('qa-finding:1:Q1', null), '', 'Uma fase com trabalho do plano original não é do Spec')
   assert.equal(phase(), '')
+  const named = (id, ...tags) => ui.run('specialistPhase(tasks, id)', { id, tasks: tags.map(tag => ({ tags: tag ? [tag] : undefined })) })
+  assert.equal(named('FS', 'security-finding:2:F1', null), 'security', 'Uma validação acrescentada depois às correções não apaga o contorno')
+  assert.equal(named('FQA', 'qa-finding:1:Q1', null), 'qa')
+  assert.equal(named('F3', 'security-finding:2:F1', null), '', 'Fora dos nomes reservados, a fase misturada continua sendo do plano')
+  assert.equal(named('FS', null), '')
 })
 
 test('os cenários do Spec QA têm resumo por resultado, o que falhou primeiro e o mesmo nome nos dois lugares', () => {
