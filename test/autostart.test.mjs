@@ -572,6 +572,7 @@ test('no Windows, o atalho de login é aberto pelo Explorer para o painel não m
   const f = fixture(t, 'win32', {
     env: { APPDATA: appData },
     openStartupWithShell: true,
+    signedInStartup: startup,
     exec(file, args) {
       if (file === 'schtasks' && args[0] === '/Create') return { status: 5, stderr: 'denied' }
       return { status: file === 'schtasks' && args[0] === '/Query' ? 1 : 0, stdout: '' }
@@ -596,6 +597,17 @@ test('no Windows, o atalho de login é aberto pelo Explorer para o painel não m
   const restarted = await restartDashboard(f.options)
   assert.equal(restarted.ok, true)
   assert.deepEqual(f.calls.filter(([file]) => file === 'explorer.exe').length, 2)
+
+
+  // Um atalho fora da pasta Inicializar do perfil logado (como o de uma instalação isolada) nunca vai para o Explorer,
+  // para o Windows não rodar um atalho que ele não rodaria no login.
+  const other = fixture(t, 'win32', { env: { APPDATA: appData }, openStartupWithShell: true, signedInStartup: join(appData, 'outro.vbs'),
+    exec: f.options.exec, spawn(file, args, settings) { other.calls.push([file, args, settings]); running = true; currentPid = 6100; return { pid: 6100 } },
+    fetch: f.options.fetch, listProcessIds: f.options.listProcessIds, readProcessCommand: () => [other.node, other.script, '--global', '--port', '4949'], kill: f.options.kill })
+  running = false; currentPid = null
+  assert.equal((await enableDashboard(other.options)).ok, true)
+  assert.equal(other.calls.some(([file]) => file === 'explorer.exe'), false)
+  assert.equal(other.calls.some(([file]) => file === other.node), true)
 })
 
 test('Windows falls back to one hidden per-user Startup entry when task creation is unavailable', async t => {
