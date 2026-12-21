@@ -16,6 +16,7 @@ Historical tag and commit corrections are documented in [Release history recover
 - Os achados comprovados de um relatório antecipado, do Spec QA ou do Spec Segurança, podem virar correções sem esperar o fim do plano. Você escolhe se as tarefas em aberto, como a publicação, esperam por elas.
 - As fases criadas pelos Specs têm contorno pontilhado e o nome do Spec no quadro.
 - Todas as barras de rolagem do painel têm a mesma aparência.
+- O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.
 - As fases do Spec Segurança e do Spec QA mantêm o contorno pontilhado quando o planejamento acrescenta uma tarefa a elas, como uma validação em homologação.
 - O botão que cria as correções não desiste mais depois de 30 segundos em planos grandes e avisa com clareza quando nada foi criado.

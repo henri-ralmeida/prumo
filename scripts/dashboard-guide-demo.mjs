@@ -26,10 +26,24 @@ export function createGuideDemoData(mode = 'board') {
   if (mode === 'board') tasks.T14 = { id: 'T14', title: 'Review handoff', state: 'running', phase: 'F3', deps: ['T2'], agent: 'executor-1', summary: 'Execution is complete; the independent Reviewer is next.', validation: 'echo validation', notes: [], validations: [], planningAttempts: [], attempts: [{ n: 1, agent: 'executor-1', startedAt: at(120), activityTiming: 'explicit', activityIntervals: [{ role: 'execution', agent: 'executor-1', startedAt: at(120), endedAt: at(130) }] }] }
   const derived = Object.fromEntries(Object.values(tasks).map(task => [task.id, { effective: task.state }]))
   return { run: 'checkout', createdAt: at(0), plan: { name: 'Checkout', description: 'An approved checkout plan.', maxParallel: 3, phases: [{ id: 'F1', title: 'Scope and contracts' }, { id: 'F2', title: 'Implementation and review' }, { id: 'F3', title: 'Validation and release' }] }, tasks, derived,
-    ...(mode === 'security' ? { securityAuditView: { state: 'running', graphClosed: true, gate: false, advisory: true,
-      attempts: [{ n: 1, agent: 'auditor-1', environment: 'http://localhost:3000', startedAt: at(150), endedAt: at(160), result: 'blocked' },
-        { n: 2, agent: 'auditor-2', environment: 'http://localhost:3000', startedAt: at(175), endedAt: null, result: null }],
-      findings: [], counts: {}, blocking: [], previousBlocking: [{ id: 'SEC-1', severity: 'medium', title: 'Input validation', cwe: 'CWE-20', taskRefs: ['T1'], status: 'fix-task', fixTask: 'T1' }],
+    // O guia mostra o relatório que pede uma decisão: achados comprovados para marcar, um alarme falso que não entra e o resultado das áreas.
+    ...(mode === 'security' ? { securityAuditView: { state: 'done', graphClosed: true, gate: false, advisory: true,
+      attempts: [{ n: 1, agent: 'auditor-1', environment: 'http://localhost:3000', startedAt: at(150), endedAt: at(175), result: 'done' }],
+      findings: [
+        { id: 'F1', severity: 'high', title: 'A customer can read another customer\'s order', cwe: 'CWE-639', taskRefs: ['T8'], attackPath: 'Open an order number that belongs to someone else.',
+          evidence: 'The order of another customer was returned.', reproduction: 'Create an order as Ana and read it as Bruno.', remediation: 'Check the owner before answering.',
+          proof: { verdict: 'proven', steps: ['Create an order as Ana', 'Read the same order as Bruno'], runs: 2, observed: 'Bruno received Ana\'s order in both runs.', control: 'Ana reading her own order worked.',
+            cause: 'The order lookup does not compare the owner.', affected: 'Every customer with an order.', regression: 'Reading another customer\'s order is refused.' } },
+        { id: 'F2', severity: 'medium', title: 'The price sent by the browser is accepted', cwe: 'CWE-602', taskRefs: ['T7'], attackPath: 'Send a lower price with the order.',
+          evidence: 'The order was saved with price 1.', reproduction: 'Send the order with price 1.', remediation: 'Calculate the price on the server.',
+          proof: { verdict: 'proven', steps: ['Send the order with price 1'], runs: 2, observed: 'The order was saved with price 1.', control: 'The normal price was kept without changes.',
+            cause: 'The server trusts the price field.', affected: 'Every paid order.', regression: 'The saved price always comes from the price table.' } },
+        { id: 'F3', severity: 'low', title: 'Malformed postal code reaches the address service', cwe: 'CWE-20', taskRefs: ['T9'], attackPath: 'Send letters as postal code.',
+          evidence: 'The request was refused before the service.', reproduction: 'Send ABC as postal code.', remediation: 'Keep the current validation.',
+          proof: { verdict: 'false-alarm', tried: 'Sent letters and symbols as postal code.', reason: 'The validation refuses them before the address service.' } },
+      ], counts: { high: 1, medium: 1, low: 1 }, blocking: [], previousBlocking: [],
+      coverage: { checked: ['Who can read and change each order', 'Prices and totals sent by the browser', 'Input validation', 'Error messages'],
+        notChecked: [{ area: 'Real login', reason: 'The demonstration identifies the customer with a simple header' }] },
     } } : {}),
     events: mode === 'board' ? [{type:'run_init',at:at(0)}, {type:'phase_planning',phase:'F2',at:at(10)}, {type:'task_check',task:'T1',by:'review',status:'started',at:at(15),current:5,total:6}, {type:'task_check',task:'T1',by:'review',status:'passed',at:at(20),current:5,total:6}, {type:'task_note',task:'T14',at:at(130),text:'T1 → T14 · F3'}] : [],
     commandMetrics: { total: 39, complete: true, byCommand: { 'plan-task': 13, start: 13, review: 13 } },

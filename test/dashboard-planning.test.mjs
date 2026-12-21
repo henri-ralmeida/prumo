@@ -24,7 +24,9 @@ test('auditoria independente abre painel sem criar cards nem filtros de tarefas'
   assert.equal(dialog.open, true)
   assert.match(ui.nodes.get('#securityIntro').innerHTML, /^O <b class="specialist-name is-security">Spec Segurança<\/b> procura/, 'O nome do especialista aparece destacado na cor dele')
   assert.notEqual(ui.nodes.get('#viewport').hidden, true)
-  assert.match(ui.nodes.get('#securityCards').innerHTML, /auditor-2|Em revalidação/)
+  // O guia mostra um relatório que pede decisão: achados comprovados para marcar e o resultado de cada área.
+  assert.match(ui.nodes.get('#securityCards').innerHTML, /data-audit-finding="F1"/)
+  assert.match(ui.nodes.get('#securityCards').innerHTML, /Input validation/)
   const refreshed = structuredClone(state)
   refreshed.securityAuditView.findings = [{ id: 'F-NOVO', title: 'Novo achado registrado', severity: 'low', cwe: 'CWE-20', taskRefs: ['T1'], resolution: 'open' }]
   ui.render(refreshed)
@@ -1215,11 +1217,13 @@ test('guia da auditoria abre os resultados independentes após concluir todas as
   dialog.showModal = () => { dialog.open = true }
   ui.run("window.prumoGuideDemo.focus('security')")
   assert.equal(dialog.open, true)
-  assert.match(ui.nodes.get('#securityCards').innerHTML, /auditor-2/)
+  assert.match(ui.nodes.get('#securityCards').innerHTML, /A customer can read another customer/)
 })
 
 test('carregamento atrasado de outro quadro não esconde a demonstração de segurança', () => {
   const ui = dashboard('en', 1000, new Map(), { state: null, urls: [] }, { full: true })
+  // Um quadro que ainda não foi pedido fica escondido, para não aparecer vazio acima da demonstração aberta.
+  assert.match(html, /<iframe id="guideBoardFrame"[^>]* hidden>/)
   ui.run("showGuideDemo('board', 'board'); showGuideDemo('security', 'security'); $('#guideBoardFrame').onload()")
   const panel = ui.nodes.get('#guideExamplePanel')
   assert.equal(panel.dataset.guideMode, 'security')
@@ -6334,7 +6338,7 @@ test('onboarding inline abre, percorre um papel e fecha o guia', async () => {
   const finishOnboarding = ui.run('createPrumoOnboarding(input)', { input })
   finishOnboarding.open()
   assert.equal(root.hidden, false)
-  for (let step = 0; step < 20; step += 1) children.get('#guideNext').emit('click')
+  for (let step = 0; step < 18; step += 1) children.get('#guideNext').emit('click')
   assert.equal(children.get('#guideTitle').textContent, 'Start here')
   assert.equal(children.get('#guideNext').textContent, 'finish guide')
   assert.equal(root.hidden, false)
