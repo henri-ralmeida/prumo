@@ -174,6 +174,7 @@ test('no Windows, o servidor do painel não fica preso ao console invisível que
   // As duas quedas sem erro coincidiram com o Windows fechando um console travado, que leva junto os processos presos a ele.
   assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: true, errorFd: 9 }), { stdio: ['ignore', 'ignore', 9], windowsHide: true, detached: true })
   assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: true }).stdio, ['ignore', 'ignore', 'ignore'], 'Sem console, escrever nele falharia')
-  assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: false, errorFd: 9 }), { stdio: ['ignore', 'inherit', 9], windowsHide: true })
+  assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: false, errorFd: 9 }), { stdio: ['ignore', 'inherit', 9], windowsHide: true, detached: true },
+    'Iniciado sem console, o servidor também não pode ganhar um console próprio')
   assert.deepEqual(serverSpawnOptions({ platform: 'linux', console: true }), { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
 })

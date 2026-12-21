@@ -37,13 +37,13 @@ export function dashboardPortServed(port) {
 }
 
 /**
- * No Windows, o lançador inicial roda num console invisível. Quando esse console trava, o Windows o fecha e encerra junto todo processo
- * preso a ele, sem deixar erro. Por isso o servidor roda sem console: a saída comum é descartada e os erros vão para o arquivo de diagnóstico.
- * Fora de um console (testes, pipes) e fora do Windows, a saída continua herdada como antes.
+ * No Windows, um processo iniciado com janela oculta ganha um console invisível. Quando esse console trava, o Windows o fecha e encerra junto
+ * todo processo preso a ele, sem deixar erro. Por isso o servidor roda sem console nenhum. Ele não pode escrever num console que não tem:
+ * se o lançador estiver num console, a saída comum é descartada, e os erros continuam no arquivo de diagnóstico.
  */
 export function serverSpawnOptions({ platform = process.platform, console = process.stdout.isTTY === true, errorFd } = {}) {
-  const detached = platform === 'win32' && console
-  return { stdio: ['ignore', detached ? 'ignore' : 'inherit', errorFd ?? (detached ? 'ignore' : 'inherit')], windowsHide: true, ...(detached ? { detached: true } : {}) }
+  const windows = platform === 'win32', quiet = windows && console
+  return { stdio: ['ignore', quiet ? 'ignore' : 'inherit', errorFd ?? (quiet ? 'ignore' : 'inherit')], windowsHide: true, ...(windows ? { detached: true } : {}) }
 }
 
 export function serverPort(args) {
