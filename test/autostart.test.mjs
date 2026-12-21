@@ -563,6 +563,41 @@ test('O idioma escolhido para o dashboard continua após reiniciar, mantendo a i
   assert.deepEqual(invocation, [service, f.script, '--global', '--port', '4949', '--lang', 'pt-BR'])
 })
 
+test('no Windows, o atalho de login é aberto pelo Explorer para o painel não morrer junto com quem o religou', async t => {
+  // Um processo iniciado direto fica no grupo de processos de quem o chamou; quando esse aplicativo fecha ou se
+  // atualiza, o Windows encerra o grupo inteiro e o painel cai sem erro. O Explorer abre o atalho como no login.
+  let running = false, currentPid = null
+  const appData = join(tmpdir(), `Prumo Shell ${process.pid}-${Date.now()}`)
+  const startup = join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Prumo Dashboard.vbs')
+  const f = fixture(t, 'win32', {
+    env: { APPDATA: appData },
+    openStartupWithShell: true,
+    exec(file, args) {
+      if (file === 'schtasks' && args[0] === '/Create') return { status: 5, stderr: 'denied' }
+      return { status: file === 'schtasks' && args[0] === '/Query' ? 1 : 0, stdout: '' }
+    },
+    spawn(file, args, settings) { f.calls.push([file, args, settings]); running = true; currentPid = 6100; return { pid: 999 } },
+    fetch: async () => {
+      if (!running) throw new Error('stopped')
+      return { ok: true, json: async () => ({ product: 'prumo', mode: 'global', readOnly: true, version: '1.3.0' }) }
+    },
+    listProcessIds: () => currentPid ? [currentPid] : [],
+    readProcessCommand: () => [f.node, f.script, '--global', '--port', '4949'],
+    kill() { running = false; currentPid = null },
+  })
+  t.after(() => rmSync(appData, { recursive: true, force: true }))
+
+  const enabled = await enableDashboard(f.options)
+  assert.equal(enabled.ok, true)
+  assert.deepEqual(f.calls.filter(([file]) => file !== 'schtasks').map(([file, args]) => [file, args]), [['explorer.exe', [startup]]])
+  assert.equal(f.calls.some(([file]) => file === f.node), false, 'o painel não é iniciado direto por quem o religou')
+  assert.equal(preference(f.home).pid, 6100, 'o PID registrado é o do painel, descoberto depois, e não o do Explorer')
+
+  const restarted = await restartDashboard(f.options)
+  assert.equal(restarted.ok, true)
+  assert.deepEqual(f.calls.filter(([file]) => file === 'explorer.exe').length, 2)
+})
+
 test('Windows falls back to one hidden per-user Startup entry when task creation is unavailable', async t => {
   let running = false
   let nextPid = 4300
