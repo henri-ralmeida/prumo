@@ -98,14 +98,14 @@ import {
   auditSyncPlan, contractChanges, displayIdentifier, formatContractChange,
   sanitizeChanges, sanitizeDiagnostics, sanitizeTaskIds,
 } from './sync-plan-audit.mjs'
-import { businessContract, contractDrift, preservedContractDrift, preservesCompletedContract, GLOBAL_PLAN_FIELDS, TASK_CONTRACT_FIELDS } from './contract-drift.mjs'
+import { businessContract, contractDrift, normalizedValidation, preservedContractDrift, preservesCompletedContract, GLOBAL_PLAN_FIELDS, TASK_CONTRACT_FIELDS } from './contract-drift.mjs'
 import * as engineArgs from './engine-args.mjs'
 const { parseEngineArgs, engineCommandHelp, engineGeneralHelp } = engineArgs
 import { replanningRecovery } from './replanning-recovery.mjs'
 import { taskIdentifierProblem, phaseIdentifierProblem } from './task-identifiers.mjs'
 import { parseTaskMapping, parsePhaseOrder, renumberTasks, renumberBlockers, RenumberError, eventLogPath, renumberEventHistory } from './task-renumber.mjs'
 import { terminalAttemptRepairs, repairTerminalAttempts, attemptsForContext } from './legacy-attempts.mjs'
-import { captureDelivery, checkDelivery, verifyNumericProvenance, assertEvidenceContract, assertReviewedDelivery, readingLimitMessage, changedTouches } from './delivery-evidence.mjs'
+import { captureBaseline, captureDelivery, assertReadingLimit, checkDelivery, verifyNumericProvenance, assertEvidenceContract, assertReviewedDelivery, readingLimitMessage, changedTouches } from './delivery-evidence.mjs'
 import { assertRolePreferences, recordDispatchMetadata, dispatchOwners, reportedUsageTotals, pauseRun, resumeRun, shellCommand, taskBrief, agentRoles, repeatedPlanQuestions, recordedPlanIdentity } from './run-metadata.mjs'
 import { scoreCvss4 } from './cvss4.mjs'
 import { settleAuditFinding, refusalText, proposeAuditContract, completeAuditCorrections, graphClosed, openAuditAttempt, validateAuditReport, securityAuditView, securityBrief, securityFixPlan, SECURITY_FINDING_TAG, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice } from './security-audit.mjs'
@@ -877,9 +877,9 @@ function closestTouchPath(root, parts) {
   return null
 }
 
-function warnPlanTouchPaths(plan, cwd) {
+function warnPlanTouchPaths(plan, cwd, state) {
   let unknownRootWarned = false
-  // Nada é gravado no projeto durante os avisos: a lista de arquivos do Git de cada projeto vale para todas as tarefas.
+  // Nada é gravado no projeto durante os avisos: a lista de arquivos do Git e o tamanho de cada um valem para todas as tarefas.
   const inventory = new Map()
   for (const task of plan.tasks) {
     for (const directory of new Set((Array.isArray(task.validation) ? task.validation : [])
@@ -889,7 +889,10 @@ function warnPlanTouchPaths(plan, cwd) {
     }
     if (!Array.isArray(task.touches) || !task.touches.length) continue
     // O start lê a evidência da entrega no projeto da tarefa; avisar aqui evita discutir e planejar touches que ele recusará.
-    try { captureDelivery(task, task.project ?? cwd, false, false, inventory) } catch (error) { if (error.readingLimit) log('[prumo] ' + readingLimitMessage(task.id, error)) }
+    // Tarefa encerrada não volta a passar pelo start, então não há o que medir.
+    if (!preservesCompletedContract(state?.tasks[task.id])) {
+      try { assertReadingLimit(task, cwd, inventory) } catch (error) { if (error.readingLimit) log('[prumo] ' + readingLimitMessage(task.id, error)) }
+    }
     const roots = validationRoots(task, cwd)
     if (!roots.length) {
       if (!unknownRootWarned) log('[prumo] ' + tr('touches check skipped: project directory is unknown; use sync-plan --cwd <project> or declare validation step.cwd'))
@@ -1395,13 +1398,13 @@ function approvedTaskRemovals(state, plan) {
 // the same folder as the single-separator form but are stored as a different text: keep the single-separator form.
 function contractValidation(validation) {
   if (!Array.isArray(validation)) return validation
-  return validation.map(step => {
+  validation.forEach(step => {
     const cwd = step?.cwd
-    if (typeof cwd !== 'string') return step
+    if (typeof cwd !== 'string') return
     if (/^[A-Za-z]:(?![\\/])/.test(cwd))
       die(tr('Validation cwd "{0}" looks like a Windows path whose backslashes were consumed by the shell; use a quoted absolute path with forward slashes, for example "C:/work/project"', cwd))
-    return /^[A-Za-z]:\\/.test(cwd) ? { ...step, cwd: cwd.replace(/\\{2,}/g, '\\') } : step
   })
+  return normalizedValidation(validation)
 }
 
 function taskFromPlan(t) {
@@ -1925,9 +1928,9 @@ function scopeAttributionHint(id, paths) {
 /** Tells the orchestrator what to do with the report: warn that tasks are still open, or ask the user about the doubts. */
 function printReportFollowUp(state, attempt) {
   const open = openTasks(state), doubts = openDoubts(attempt)
-  if (attempt.partial ?? attempt.contract?.partial) {
-    if (open.length) log('[prumo] ' + tr('Only the tasks in prumo were checked. Still open: {0}. If any of them changes what the user receives, tell the user that the functional tasks are not finished and recommend waiting for the final check.', open.join(', ')))
-  } else if (doubts.length) log('[prumo] ' + tr('Corrections are locked. Ask the user about all these doubts in a single message, investigate them together and settle only these findings: {0}', doubts.join(', ')))
+  if ((attempt.partial ?? attempt.contract?.partial) && open.length)
+    log('[prumo] ' + tr('Only the tasks in prumo were checked. Still open: {0}. If any of them changes what the user receives, tell the user that the functional tasks are not finished and recommend waiting for the final check.', open.join(', ')))
+  if (doubts.length) log('[prumo] ' + tr('Corrections are locked. Ask the user about all these doubts in a single message, investigate them together and settle only these findings: {0}', doubts.join(', ')))
 }
 
 function readQaArtifact(file, guidance) {
@@ -3021,12 +3024,25 @@ function assertCurrentExecutionInputs(state, task) {
   if (!task.taskPlan?.phaseId && !currentPlanningSkip(state, task)) return
   let receipt
   try { receipt = executionInputReceipt(state, task) } catch (error) { die(error.message) }
-  const accepted = currentPlanningSkip(state, task)?.contractAcceptance
+  const skip = currentPlanningSkip(state, task), attempt = task.attempts.at(-1)
   // O aceite cobre apenas o recibo de entradas apresentado ao usuário; qualquer mudança posterior volta a ser recusada.
-  const acceptedDependencies = accepted?.attempt === task.attempts.length && accepted.attemptInputDigest === task.attempts.at(-1).inputDigest &&
-    accepted.inputDigest === receipt.digest
-  if (task.attempts.at(-1).inputDigest !== receipt.digest && !acceptedDependencies)
-    die(task.id + ' dependency input receipt changed after execution started')
+  // Ele vale até o fim da tentativa, mesmo que uma nova pausa seja dispensada depois sem repetir o aceite.
+  const acceptances = (task.planningSkips ?? []).map(item => item.contractAcceptance).filter(item => item?.attempt === task.attempts.length)
+  const acceptedDependencies = acceptances.some(item => item.attemptInputDigest === (attempt.inputDigest ?? null) && item.inputDigest === receipt.digest)
+  if (acceptedDependencies || attempt.inputDigest === receipt.digest) return
+  // Tentativa gravada sem recibo (plano individual) não tem com o que comparar: vale o que o estado prova sobre o início.
+  if (attempt.inputDigest === undefined && skip && !acceptances.length && !inputsChangedSince(state, task, attempt.startedAt)) return
+  die(task.id + ' dependency input receipt changed after execution started')
+}
+
+// Há mudança quando a lista de dependências mudou ou alguma dependência foi refeita ou encerrada depois do instante dado.
+function inputsChangedSince(state, task, since) {
+  const history = task.contractHistory ?? []
+  if (history.some(item => item.at > since && item.fields?.includes('deps')) || history.length >= 20 && history[0].at > since) return true
+  return (task.deps ?? []).some(id => {
+    const dep = state.tasks[id]
+    return [dep?.validations?.at(-1)?.at, dep?.completionDecision?.at, dep?.attempts?.at(-1)?.endedAt].some(at => at > since)
+  })
 }
 
 /** Visão derivada: estado efetivo por tarefa (ready é calculado, nunca armazenado). */
@@ -3383,7 +3399,7 @@ const commands = {
       log('[prumo] ' + tr('Phase order: {0}; dependencies remain explicit; execution readiness follows deps, not array position', phaseOrder.order.join(' -> ')))
     }
     const cwd = projectCwd(state.plan.cwd)
-    warnPlanTouchPaths(plan, cwd)
+    warnPlanTouchPaths(plan, cwd, state)
     const removed = approvedTaskRemovals(state, plan)
     const missingSummaries = plan.tasks.filter(task => !Object.hasOwn(state.tasks, task.id) && task.summary === undefined)
     if (missingSummaries.length) die(tr(
@@ -3414,11 +3430,12 @@ const commands = {
         else current[field] = next[field]
       }
       if (metadataChanges.length) metadataUpdated.push(planTask.id)
+      // Estados gravados com separador duplicado no cwd são equivalentes: a forma guardada é mantida.
       const changed = contractFields.filter(
-        (field) => JSON.stringify(current[field]) !== JSON.stringify(next[field]),
+        (field) => JSON.stringify(field === 'validation' ? normalizedValidation(current[field]) : current[field]) !== JSON.stringify(next[field]),
       )
       if (!changed.length) continue
-      const fields = contractChanges(current, next, contractFields)
+      const fields = contractChanges(current, next, changed)
       if (preservesCompletedContract(current)) {
         preserved.push(planTask.id)
         changes.push({ task: planTask.id, applied: false, preserved: true, fields })
@@ -4884,12 +4901,16 @@ const commands = {
     let inputReceipt
     if (t.taskPlan?.phaseId || currentPlanningSkip(state, t)) {
       try { inputReceipt = executionInputReceipt(state, t) } catch (error) { die(error.message) }
+    } else {
+      // O plano individual não exige recibo para começar, mas registrá-lo permite conferir as entradas se o
+      // replanejamento for dispensado numa pausa. Dependência antiga sem recibo não impede o início.
+      try { inputReceipt = executionInputReceipt(state, t) } catch { /* sem evidência para registrar */ }
     }
     const planDigest = t.taskPlan ? taskPlanDigest(t.taskPlan) : undefined
     if (planDigest) t.taskPlan.digest = planDigest
     let deliveryBaseline
     if (t.project && captureScopeBaseline(t.project).method !== 'git') die(tr('task {0} project must be an accessible Git repository root: {1}', id, t.project))
-    try { deliveryBaseline = captureDelivery(t, t.project ?? state.plan.cwd) } catch (error) { die(readingLimitMessage(id, error)) }
+    try { deliveryBaseline = captureBaseline(t, t.project ?? state.plan.cwd) } catch (error) { die(readingLimitMessage(id, error)) }
     const concurrentScopes = recordConcurrentScopes(state, t)
     const previous = t.attempts.at(-1)
     const redo = previous?.result === 'cancelled' && previous.redoRequest?.confirmedByUser === true &&
@@ -4978,7 +4999,7 @@ const commands = {
       const input = t.taskPlan?.phaseId || currentPlanningSkip(state, t) ? executionInputReceipt(state, t) : null
       t.attempts.push({ n: t.attempts.length + 1, agent: null, kind: 'review-only', startedAt: new Date().toISOString(),
         executionWaiver: currentStageSkip(state, t, 'execution').decisionId,
-        deliveryBaseline: captureDelivery(t, t.project ?? state.plan.cwd),
+        deliveryBaseline: captureBaseline(t, t.project ?? state.plan.cwd),
         ...(state.plan.scopePolicy === 'explicit' || externalTouchPaths(t).length ? { scopeBaseline: captureScopeBaseline(t.project ?? state.plan.cwd) } : {}),
         ...(input ? { inputDigest: input.digest, inputReceipt: input.inputs } : {}), activityTiming: 'explicit', activityIntervals: [] })
       t.agent = t.attempts.findLast(attempt => attempt.kind !== 'review-only')?.agent ?? null
@@ -5079,7 +5100,8 @@ const commands = {
     const fields = ['validation', 'validationMode', 'inspectionReason']
     const changes = Object.fromEntries(fields.map((field) => [field, matches[0][field]]))
     try { validationContract({ ...task, ...changes }) } catch (e) { die(e.message) }
-    if (fields.every((field) => JSON.stringify(task[field]) === JSON.stringify(changes[field]))) {
+    const comparable = value => JSON.stringify(normalizedValidation(value))
+    if (fields.every((field) => comparable(task[field]) === comparable(changes[field]))) {
       log('[prumo] ' + id + ' validation contract already matches; state and attempt unchanged')
       return
     }
@@ -5809,9 +5831,11 @@ const commands = {
     if (args['confirmed-by-user'] !== true) die(tr('audit-skip requires --confirmed-by-user'))
     const reason = typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : die(tr('audit-skip requires --reason <text>'))
     state.securityAudit = auditAction(() => skipAudit(state, reason, new Date().toISOString()))
-    const declined = state.securityAudit.state === 'done'
-    saveState(name, state); emit(name, 'security_audit_skipped', null, { reason, ...(declined ? { decision: state.securityAudit.correctionDecision } : {}) })
-    log('[prumo] ' + tr(declined ? 'security audit completed without correction tasks: {0}' : 'security audit skipped: {0}', reason))
+    const next = state.securityAudit
+    // Recusar as correções de uma varredura antecipada não dispensa a auditoria final, e a mensagem diz isso.
+    const declined = next.state !== 'skipped'
+    saveState(name, state); emit(name, 'security_audit_skipped', null, { reason, ...(declined ? { decision: next.correctionDecision } : {}) })
+    log('[prumo] ' + tr(next.state === 'done' ? 'security audit completed without correction tasks: {0}' : declined ? 'corrections of the early scan declined; the final security audit remains, run audit-skip again to dispense with it too: {0}' : 'security audit skipped: {0}', reason))
   },
 
   'audit-start'() {

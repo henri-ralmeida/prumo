@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseTaskMapping, parsePhaseOrder, renumberTasks, eventLogPath, renumberEventHistory } from '../scripts/task-renumber.mjs'
+import { phaseIdentifierProblem } from '../scripts/task-identifiers.mjs'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -220,4 +221,22 @@ test('histórico versionado recusa caminhos externos e links e preserva o caminh
   const target = join(directory, 'target'); mkdirSync(target)
   symlinkSync(target, join(directory, 'task-id-backups'), 'junction')
   assert.throws(() => eventLogPath(directory, { eventLog }), /linked/)
+})
+
+// Os nomes reservados identificam as correções de cada especialista; reordenar muda a posição, não o nome.
+test('reordenar fases preserva os nomes das correções de Spec e numera só as demais', () => {
+  const phases = ['F1', 'F2', 'FQA', 'FS2'].map(id => ({ id }))
+  assert.deepEqual(parsePhaseOrder('F2,FQA,F1,FS2', phases).mapping, { F2: 'F1', FQA: 'FQA', F1: 'F2', FS2: 'FS2' })
+  assert.deepEqual(parsePhaseOrder('F1', [{ id: 'F1' }]).mapping, { F1: 'F1' })
+  assert.deepEqual(parsePhaseOrder('build', [{ id: 'build' }]).mapping, { build: 'F1' })
+})
+
+test('plano reiniciado aceita várias rodadas de correções e fase mista, sem liberar nomes sem achado', () => {
+  const task = (phase, tag) => ({ id: 'T', phase, tags: tag ? [tag] : [] })
+  const phases = ['F1', 'FQA', 'FQA2'].map(id => ({ id }))
+  const tasks = [task('F1'), task('FQA', 'qa-finding:1:Q1'), task('FQA'), task('FQA2', 'qa-finding:2:Q1')]
+  assert.equal(phaseIdentifierProblem(phases, [], tasks), null)
+  assert.ok(phaseIdentifierProblem(phases.slice(0, 2), [], [task('F1'), task('FQA')]), 'sem achado o nome continua recusado')
+  assert.ok(phaseIdentifierProblem([{ id: 'F1' }, { id: 'FQA2' }], [], [task('F1'), task('FQA2', 'qa-finding:2:Q1')]), 'a rodada não pode ser pulada')
+  assert.ok(phaseIdentifierProblem([{ id: 'F1' }, { id: 'FQA' }], ['F1'], [task('FQA', 'qa-finding:1:Q1'), task('FQA')]), 'em execução existente a fase nova só recebe correções')
 })

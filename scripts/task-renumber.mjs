@@ -109,13 +109,19 @@ export function parseTaskMapping(value) {
   return mapping
 }
 
+// As fases de correções dos especialistas (FQA, FS) são reconhecidas pelo nome; só as demais são numeradas pela posição.
+function orderedPhaseMapping(order) {
+  let next = 0
+  return Object.fromEntries(order.map(id => [id, /^(?:FQA|FS)\d*$/.test(id) ? id : `F${++next}`]))
+}
+
 export function parsePhaseOrder(value, phases) {
   requireRenumber(typeof value === 'string', 'Provide --order F1,F2,... using every current phase')
   const order = value.split(',').map(id => id.trim())
   const existing = phases.map(phase => phase.id)
   requireRenumber(order.length === existing.length && new Set(order).size === order.length &&
     order.every(id => existing.includes(id)), 'Phase order must list every current phase exactly once')
-  return { order, mapping: Object.fromEntries(order.map((id, index) => [id, `F${index + 1}`])) }
+  return { order, mapping: orderedPhaseMapping(order) }
 }
 
 // Somente referências tipadas mudam; texto livre e artefatos de origem permanecem históricos.
@@ -135,7 +141,7 @@ export function renumberTasks(original, originalPlan, mapping, { contextDigests 
     const phaseIds = (original.plan.phases ?? []).map(phase => phase.id)
     requireRenumber(Array.isArray(phaseOrder) && phaseOrder.length === phaseIds.length &&
       new Set(phaseOrder).size === phaseOrder.length && phaseOrder.every(id => phaseIds.includes(id)) &&
-      phaseOrder.every((id, index) => phaseMapping[id] === `F${index + 1}`) &&
+      Object.entries(orderedPhaseMapping(phaseOrder)).every(([id, target]) => phaseMapping[id] === target) &&
       Object.keys(phaseMapping).length === phaseIds.length, 'Phase order must list every current phase exactly once')
     requireRenumber(JSON.stringify(original.plan.phases ?? []) === JSON.stringify(originalPlan.phases ?? []), 'Synchronize the phase definitions before reordering')
   } else requireRenumber(!Object.keys(phaseMapping).length, 'Phase order must list every current phase exactly once')

@@ -23,6 +23,13 @@ function globalPlanValues(plan = {}) {
   }
 }
 
+// Separador duplicado depois da letra da unidade nomeia o mesmo diretório; o contrato guarda e compara a forma simples.
+export function normalizedValidation(validation) {
+  if (!Array.isArray(validation)) return validation
+  return validation.map(step => typeof step?.cwd === 'string' && /^[A-Za-z]:\\/.test(step.cwd)
+    ? { ...step, cwd: step.cwd.replace(/\\{2,}/g, '\\') } : step)
+}
+
 function sourceTask(task) {
   return {
     id: task.id,
@@ -80,8 +87,9 @@ export function contractDrift(state, { plan: suppliedPlan, preserveCompleted = f
       tasks.push({ task: task.id, fields: ['notSynchronized'] })
       continue
     }
-    const persisted = planTaskFromState(current)
-    const planned = sourceTask(task)
+    const comparable = value => ({ ...value, validation: normalizedValidation(value.validation) })
+    const persisted = comparable(planTaskFromState(current))
+    const planned = comparable(sourceTask(task))
     const fields = TASK_CONTRACT_FIELDS.filter(field =>
       JSON.stringify(persisted[field]) !== JSON.stringify(planned[field]))
     if (fields.length && !(preserveCompleted && preservesCompletedContract(current)))

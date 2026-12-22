@@ -169,6 +169,53 @@ export function captureDelivery(task, cwd, content = false, declaredOnly = false
   return { files, ...(externalPaths.length ? { externalPaths } : {}),
     ...(nestedRepositories.length ? { nestedRepositories } : {}), ...(limitations.length ? { limitation: limitations.join(' ') } : {}) }
 }
+// Mesmo critério de texto da captura (byte nulo ou UTF-8 inválido), lendo em blocos e sem calcular hash.
+function isBinaryFile(absolute) {
+  const fd = openSync(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const chunk = Buffer.alloc(64 * 1024), decoder = new TextDecoder('utf-8', { fatal: true })
+    let count
+    do {
+      count = readSync(fd, chunk, 0, chunk.length, null)
+      const data = chunk.subarray(0, count)
+      if (data.includes(0)) return true
+      try { decoder.decode(data, { stream: count > 0 }) } catch { return true }
+    } while (count)
+    return false
+  } finally { closeSync(fd) }
+}
+// Aviso de init e sync-plan: os tamanhos bastam enquanto tudo cabe nos limites; só quando algum pode estourar os arquivos
+// são lidos, uma vez por comando, para descartar binários. O mesmo Map do comando guarda o que já foi medido.
+export function assertReadingLimit(task, cwd, inventory = new Map()) {
+  cwd = task.project ?? cwd
+  assertEvidenceContract(task)
+  if (!cwd || !(task.touches ?? []).length) return
+  const entries = []
+  for (const path of new Set(deliveryFiles(task, cwd, inventory).map(gitInventoryPath))) {
+    const key = 'size:' + resolve(cwd, path)
+    try {
+      if (!inventory.has(key)) {
+        const absolute = evidenceLocation(cwd, path), stat = lstatSync(absolute)
+        const entry = { absolute, size: stat.size, directory: stat.isDirectory() }
+        if (entry.directory) {
+          const budget = { bytes: 0 }
+          gitDirectoryEvidence(cwd, path, budget)
+          entry.size = budget.bytes
+        }
+        inventory.set(key, entry)
+      }
+      entries.push([path, inventory.get(key)])
+    } catch (error) { if (error.code !== 'ENOENT') throw error }
+  }
+  if (entries.every(([, entry]) => entry.directory || entry.size <= MAX_FILE) &&
+      entries.reduce((total, [, entry]) => total + entry.size, 0) <= MAX_TOTAL) return
+  let total = 0
+  for (const [path, entry] of entries) {
+    if (!entry.directory && (entry.binary ??= isBinaryFile(entry.absolute))) continue
+    if (!entry.directory && entry.size > MAX_FILE) throw limitError(`Evidence reading limit: ${path}`, { kind: 'file', path, count: entry.size, limit: MAX_FILE })
+    if ((total += entry.size) > MAX_TOTAL) throw limitError(`Evidence reading limit: ${path}`, { kind: 'total', path, count: total, limit: MAX_TOTAL })
+  }
+}
 function csharpFormattingText(text) {
   // Apenas a posicao de formato numerico deixa de ser metadado; comentarios e texto comum continuam inspecionados.
   let previousEnd = 0
@@ -188,15 +235,35 @@ function csharpFormattingText(text) {
     })
   })
 }
+// A base guarda também os touches medidos: sem isso, um touch acrescentado depois pareceria inteiro novo.
+export const captureBaseline = (task, cwd) => ({ ...captureDelivery(task, cwd), touches: [...(task.touches ?? [])] })
 // Um touch declarado só comprova entrega no projeto aprovado quando algum arquivo dentro dele mudou desde o início da
 // tentativa. Tentativas antigas sem baseline mantêm os touches declarados, pois não há como medir a mudança.
 export function changedTouches(task, cwd) {
-  const baseline = task.attempts?.at(-1)?.deliveryBaseline
-  if (!baseline) return task.touches ?? []
+  let attempt = task.attempts?.at(-1)
+  if (!attempt?.deliveryBaseline) return task.touches ?? []
+  // A correção de uma tentativa reprovada entrega o conjunto: cada touch é comparado com a tentativa mais antiga da cadeia
+  // que já o media. Base sem os touches gravados não prova o que mediu, e a comparação para antes dela.
+  const baselines = [attempt.deliveryBaseline]
+  while (attempt?.correctionOf < attempt?.n) {
+    attempt = task.attempts.find(item => item.n === attempt.correctionOf)
+    if (attempt?.deliveryBaseline) baselines.push(attempt.deliveryBaseline)
+  }
   const current = captureDelivery(task, cwd)
-  const changed = [...new Set([...Object.keys(current.files), ...Object.keys(baseline.files ?? {})])]
-    .filter(path => current.files[path]?.digest !== baseline.files?.[path]?.digest)
-  return (task.touches ?? []).filter(touch => changed.some(path => insideTouches(path, [touch])))
+  const digests = delivery => Object.fromEntries([...Object.entries(delivery.files ?? {}).map(([path, file]) => [path, file.digest]),
+    ...(delivery.nestedRepositories ?? []).map(repository => [repository.path, repository.digest])])
+  const after = digests(current), changes = new Map()
+  const changedSince = baseline => {
+    if (!changes.has(baseline)) {
+      const before = digests(baseline)
+      changes.set(baseline, [...new Set([...Object.keys(after), ...Object.keys(before)])].filter(path => after[path] !== before[path]))
+    }
+    return changes.get(baseline)
+  }
+  return (task.touches ?? []).filter(touch => {
+    const gap = baselines.findIndex((baseline, index) => index > 0 && !baseline.touches?.includes(touch))
+    return changedSince(baselines[(gap < 0 ? baselines.length : gap) - 1]).some(path => insideTouches(path, [touch]))
+  })
 }
 export function assertReviewedDelivery(task, delivery) {
   const attempt = task.attempts?.at(-1)

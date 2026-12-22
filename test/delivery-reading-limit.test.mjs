@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fixture } from './fixtures/approved-graph.mjs'
@@ -91,4 +91,40 @@ test('repositório aninhado informa o limite por arquivo e o limite das diferen�
   try { captureDelivery({ id: 'T1', touches: ['staged/'] }, f.project) } catch (caught) { error = caught }
   assert.equal(error.message, 'Evidence reading limit: staged/repo')
   assert.match(readingLimitMessage('T1', error), /T1.*8\.\d MiB.*staged\/repo.*8 MiB.*touches/)
+})
+
+// O aviso só precisa de tamanhos: ler o conteúdo de cada touch a cada sync-plan segurava a trava da execução por
+// dezenas de segundos e recusava os outros comandos.
+test('o aviso de limite não lê o conteúdo de touches que cabem no limite e ignora tarefas encerradas', t => {
+  const f = fixture(t, { git: true, tasks: [{ id: 'T1', touches: ['src/'] }, { id: 'T2', deps: ['T1'], touches: ['src/'] }] })
+  mkdirSync(join(f.project, 'src'))
+  writeFileSync(join(f.project, 'src', 'pequeno.txt'), 'texto\n')
+  f.gitCommand('add', 'src'); f.gitCommand('commit', '-m', 'Texto pequeno')
+  const opened = join(f.home, 'abertos.txt'), preload = join(f.home, 'observar.cjs')
+  writeFileSync(preload, `const fs = require('fs'), open = fs.openSync
+fs.openSync = (path, ...rest) => { if (String(path).includes('pequeno.txt')) fs.appendFileSync(${JSON.stringify(opened)}, 'x'); return open(path, ...rest) }
+require('module').syncBuiltinESMExports()`)
+  const previous = process.env.NODE_OPTIONS
+  t.after(() => { if (previous === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = previous })
+  process.env.NODE_OPTIONS = `--require ${JSON.stringify(preload.replaceAll('\\', '/'))}`
+  f.ok('sync-plan', '--plan', f.source)
+  assert.equal(existsSync(opened), false, 'nenhum arquivo dentro do limite é aberto só para avisar')
+
+  for (let index = 0; index < 10; index++) writeFileSync(join(f.project, 'src', `g${index}.txt`), largeText)
+  const warning = /T1[\s\S]*above the reading limit of 8 MiB[\s\S]*T2[\s\S]*above the reading limit of 8 MiB/
+  assert.match(f.ok('sync-plan', '--plan', f.source, '--dry-run'), warning)
+  const state = f.state(); state.tasks.T1.state = 'done'; f.importState(state)
+  const output = f.ok('sync-plan', '--plan', f.source, '--dry-run')
+  assert.doesNotMatch(output, /T1[^\n]*reading limit/)
+  assert.match(output, /T2[^\n]*reading limit of 8 MiB/)
+})
+
+test('binários grandes continuam sem aviso e um texto acima do limite por arquivo continua avisando', t => {
+  const f = fixture(t, { git: true, tasks: [{ id: 'T1', touches: ['src/'] }] })
+  mkdirSync(join(f.project, 'src'))
+  for (let index = 0; index < 10; index++) writeFileSync(join(f.project, 'src', `b${index}.bin`), Buffer.alloc(950000))
+  writeFileSync(join(f.project, 'src', 'grande.bin'), Buffer.alloc(2 * 1024 * 1024))
+  assert.doesNotMatch(f.ok('sync-plan', '--plan', f.source, '--dry-run'), /reading limit/)
+  writeFileSync(join(f.project, 'src', 'um.txt'), largeText + largeText)
+  assert.match(f.ok('sync-plan', '--plan', f.source, '--dry-run'), /T1[^\n]*um\.txt[^\n]*per-file reading limit of 1 MiB/)
 })
