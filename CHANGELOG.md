@@ -26,6 +26,8 @@ Historical tag and commit corrections are documented in [Release history recover
 - O prompt de correção é sempre da execução em que você clicou, mesmo que você abra outra enquanto as tarefas são criadas.
 - O nome da execução continua legível no cabeçalho em janelas de largura média.
 - No Windows, Ctrl+C fecha o painel iniciado no terminal, e o endereço aparece ali.
+- Toda linha da lateral abre o que descreve: o plano, os passos do executor, a revisão, o relatório do Spec ou um resumo do que mudou.
+- Tarefas e fases têm o botão Mostrar plano, e os cards em execução mostram o passo atual do executor.
 - No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza.
 - O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.

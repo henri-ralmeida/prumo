@@ -2098,11 +2098,11 @@ test('reprovação concluída sai da revisão ativa e entra no resumo vermelho s
   ui.run("POP = { id: 'T1', pinned: false }; fillPop('T1')")
   assert.equal(ui.nodes.get('#popStatus').textContent, 'Reprovado')
   assert.match(ui.nodes.get('#counts').innerHTML, /data-state="failed"[^]*Falhou \/ Reprovado[^]*<b>2<\/b>/)
-  assert.doesNotMatch(ui.nodes.get('#parallel').innerHTML, /onclick="openTask\('T1'\)/)
+  assert.doesNotMatch(ui.nodes.get('#parallel').innerHTML, /onclick="openAgentWork\('T1','[a-z]+'\)/)
   delete rejected.validations[0].error
   ui.render(state)
   assert.equal(ui.run("eff('T1')"), 'reviewing', 'um resultado provisório não é uma reprovação concluída')
-  assert.match(ui.nodes.get('#parallel').innerHTML, /onclick="openTask\('T1'\)/)
+  assert.match(ui.nodes.get('#parallel').innerHTML, /onclick="openAgentWork\('T1','[a-z]+'\)/)
 })
 
 test('status do plano acompanha a cor da etapa e atualiza mesmo sem mudar contagens', () => {
@@ -3376,8 +3376,8 @@ test('dashboard renders separate planning queues, active planner hub and executi
     const values = colors.map((cssVar) => html.match(new RegExp(`${cssVar.slice(4, -1)}: (#[a-f0-9]+)`))[1])
     assert.deepEqual([...values], ['#8a7bd6', '#b69cff', '#f5b58a'])
     assert.notEqual(ui.run('ST_COLOR.ready_for_discussion'), ui.run('ST_COLOR.discussing'), 'a queued discussion must not look like one in progress')
-    assert.match(ui.nodes.get('#parallel').innerHTML, /class="plan"[^>]*openTask\('A'\)[\s\S]*@planner-1/)
-    assert.doesNotMatch(ui.nodes.get('#parallel').innerHTML, /openTask\('[PEWDFBS]'\)/)
+    assert.match(ui.nodes.get('#parallel').innerHTML, /class="plan"[^>]*openAgentWork\('A','plan'\)[\s\S]*@planner-1/)
+    assert.doesNotMatch(ui.nodes.get('#parallel').innerHTML, /openAgentWork\('[PEWDFBS]'/)
     assert.match(ui.nodes.get('#planSub').textContent, /1: A/)
     assert.equal(ui.nodes.get('#planNode').classList.contains('live'), true)
     assert.doesNotMatch(ui.nodes.get('#edgePaths').innerHTML, /data-from="__/, 'roles light up in the hub; only dependencies draw lines')
@@ -5701,7 +5701,7 @@ test('agentes ativos acompanham somente as tarefas em atividade ao atualizar o p
   const tasks = { T1: task('T1', 'running'), T2: task('T2', 'ready'), T3: task('T3', 'waiting') }
   const state = { run: 'agentes', plan: { phases: [] }, tasks }
   ui.render(state)
-  const rows = () => ui.nodes.get('#parallel').innerHTML.match(/onclick="openTask\('/g)?.length ?? 0
+  const rows = () => ui.nodes.get('#parallel').innerHTML.match(/onclick="openAgentWork\('/g)?.length ?? 0
   assert.equal(rows(), 1)
   tasks.T2.state = 'planning'
   tasks.T3.state = 'reviewing'
@@ -6578,6 +6578,7 @@ test('o momento do evento preserva revisao azul e aprovacao verde na tarefa hoje
   assert.match(log,/data-event-key="aprovado"[\s\S]*?ev-task" style="color:var\(--done\)"[\s\S]*?ev-count" style="color:var\(--done\)"> \[5\/6\]/)
   assert.match(log,/data-event-key="executor"[\s\S]*?ev-task" style="color:var\(--running\)"/)
   assert.equal((log.match(/class="ev-open"/g)??[]).length,5)
+  ui.run("$('#readDialog')").showModal = () => {}
   ui.run('selectHistoryEvent("global","","")')
   assert.equal(ui.run('SELECTED_EVENT'),'global')
   ui.run('selectHistoryEvent("fase","","F1")')
@@ -8501,4 +8502,115 @@ test('os dois Specs piscam desde o começo do plano e o convite oferece esperar 
   show('done', { ...early, tasks: task('done'), securityAuditView: { ...early.securityAuditView, graphClosed: true } })
   ui.run('paintQaReview(); paintSecurityBoard()')
   for (const role of ['qa', 'security']) assert.equal(ui.nodes.get(`#${role}StartSection`).hidden, false, 'Com a entrega pronta, a verificação final volta a ser oferecida')
+})
+
+function readingBoard() {
+  const ui = dashboard('pt-BR')
+  for (const name of ['read', 'security', 'qa']) {
+    const dialog = ui.run(`$('#${name}Dialog')`)
+    dialog.showModal = () => { dialog.open = true }
+    dialog.close = () => { dialog.open = false }
+  }
+  const plan = { planner: 'planejador', completedAt: instant(1), digest: 'plano-atual', summary: 'Abordagem escolhida', steps: ['1. Preparar', 'Alterar <b>tela</b>', 'Conferir'],
+    decisions: [{ question: 'Onde?', answer: 'No painel' }], openQuestions: [{ question: 'Qual cor?', blocking: false }] }
+  const state = { run: 'leitura', plan: { phases: [{ id: 'F1', title: 'Fase com plano' }, { id: 'F2', title: 'Fase sem plano' }] }, derived: {}, tasks: {
+    T1: task('T1', 'running', { phase: 'F1', taskPlan: plan, attempts: [{ n: 1, agent: 'exec', startedAt: instant(2), planDigest: 'plano-atual', executionStep: 2, executionSteps: [1, 2] }] }),
+    T2: task('T2', 'done', { phase: 'F1', taskPlan: plan, attempts: [{ n: 1, agent: 'exec', startedAt: instant(2), endedAt: instant(3), planDigest: 'plano-antigo', executionStep: 3 }] }),
+    T3: task('T3', 'waiting', { phase: 'F2' }),
+    T4: task('T4', 'reviewing', { phase: 'F1', attempts: [{ n: 1, agent: 'exec', startedAt: instant(2), reviewer: 'rev' }] }),
+  } }
+  return { ui, state, open: () => ui.run("$('#readDialog').open") === true, body: () => ui.nodes.get('#readBody').innerHTML, close: () => ui.run("$('#readDialog').close()") }
+}
+
+test('toda linha do histórico abre o assunto que descreve', () => {
+  const { ui, state, open, body, close } = readingBoard()
+  const events = [
+    { id: 'plano-fase', type: 'phase_planned', phase: 'F1' }, { id: 'plano-tarefa', type: 'task_planned', task: 'T1' },
+    { id: 'passo', type: 'task_progress', task: 'T1', attempt: 1, current: 1, total: 3 },
+    { id: 'sincronia', type: 'plan_sync', added: [], removed: ['T9'], updated: ['T1'], changes: [{ task: 'T1', fields: [{ field: 'validation' }] }] },
+    { id: 'sincronia-vazia', type: 'plan_sync', added: [], removed: [], updated: [], changes: [] },
+    { id: 'autorizacao', type: 'run_authorized', mode: 'auto', confirmedByUser: true, tasks: ['T1'] },
+    { id: 'limite', type: 'agent_limit_changed', previous: 4, maxAgents: 10 }, { id: 'vaga', type: 'slot_freed', cause: 'done', freedBy: 'T2', slots: 2, next: ['T1'] },
+    { id: 'inicio', type: 'run_init' }, { id: 'fora', type: 'task_note', task: 'T99', text: 'Nota <img src=x>' },
+  ].map((event, i) => ({ at: instant(i), ...event }))
+  ui.render(state, events)
+  const click = id => { ui.run(`selectHistoryEvent(${JSON.stringify(id)}, ${JSON.stringify(events.find(event => event.id === id).task ?? '')}, ${JSON.stringify(events.find(event => event.id === id).phase ?? '')})`); return body() }
+  const expected = { 'plano-fase': /Plano da fase F1[\s\S]*openPlan\('T1','F1'\)/, 'plano-tarefa': /Plano da T1[\s\S]*Abordagem escolhida/,
+    passo: /Passo 1 de 3[\s\S]*class="here"><span class="step-mark">Passo deste registro<\/span>Preparar/, sincronia: /Tarefas retiradas[\s\S]*T9[\s\S]*jumpTo\('T1'\)[\s\S]*Contrato de validação/,
+    'sincronia-vazia': /nada mudou/, autorizacao: /jumpTo\('T1'\)[\s\S]*Sozinho[\s\S]*Sim/, limite: /de 4 para 10/, vaga: /jumpTo\('T2'\)[\s\S]*jumpTo\('T1'\)/, inicio: /id="readTitle"/, fora: /Nota &lt;img src=x&gt;/ }
+  for (const [id, content] of Object.entries(expected)) {
+    assert.match(click(id), content, id)
+    assert.equal(open(), true, id)
+    close()
+  }
+  assert.deepEqual(Object.keys(expected).sort(), events.map(event => event.id).sort())
+})
+
+test('eventos dos Specs abrem o relatório e os da revisão abrem o detalhe completo da tarefa', () => {
+  const { ui, state, open } = readingBoard()
+  ui.render(state, [
+    { id: 'seg', type: 'security_audit_finish', at: instant(1) }, { id: 'qa', type: 'qa_review_start', at: instant(2) },
+    { id: 'achado', type: 'finding_resolved', role: 'qa', finding: 'F1', verdict: 'proven', at: instant(3) }, { id: 'revisao', type: 'task_validate', task: 'T4', by: 'review', ok: true, at: instant(4) },
+  ])
+  for (const [id, name] of [['seg', 'security'], ['qa', 'qa'], ['achado', 'qa']]) {
+    ui.run(`selectHistoryEvent('${id}', '', '')`)
+    assert.equal(ui.run(`$('#${name}Dialog').open`), true, id)
+    ui.run(`$('#${name}Dialog').close()`)
+  }
+  ui.run("selectHistoryEvent('revisao', 'T4', '')")
+  assert.equal(ui.run('POP.id'), 'T4')
+  assert.equal(ui.run('POP_EXPANDED'), true)
+  assert.match(ui.nodes.get('#popBody').innerHTML, /<dt data-review>/)
+  assert.notEqual(open(), true)
+})
+
+test('os passos dizem onde o executor está sem apresentar os anteriores como aprovados', () => {
+  const { ui, state, body } = readingBoard()
+  ui.render(state)
+  ui.run("openSteps('T1')")
+  assert.match(body(), /Passo 2 de 3/)
+  assert.match(body(), /<li><span class="step-mark">Informado pelo executor<\/span>Preparar<\/li><li class="here"><span class="step-mark">O executor está aqui<\/span>Alterar &lt;b&gt;tela&lt;\/b&gt;<\/li><li>Conferir<\/li>/)
+  assert.match(body(), /Não significa que os anteriores foram aprovados/)
+  assert.doesNotMatch(body(), /guardou só o último passo|O plano mudou/)
+  // Tentativa antiga: só a última posição existe, então nenhum passo anterior recebe marca.
+  ui.run("openSteps('T2')")
+  assert.match(body(), /<li>Preparar<\/li><li>[^]*Último passo informado<\/span>Conferir/)
+  assert.match(body(), /guardou só o último passo[^]*O plano mudou depois desta tentativa/)
+  // A janela aberta acompanha o avanço do executor.
+  ui.run("openSteps('T1')")
+  state.tasks.T1.attempts[0].executionStep = 3
+  state.tasks.T1.attempts[0].executionSteps.push(3)
+  ui.render(state)
+  assert.match(body(), /Passo 3 de 3/)
+})
+
+test('plano e passo aparecem nos cards só quando existem', () => {
+  const { ui, state, open } = readingBoard()
+  ui.render(state)
+  const nodes = ui.nodes.get('#nodes').innerHTML, lanes = ui.nodes.get('#lanes').innerHTML
+  assert.deepEqual(nodes.match(/class="step">[^<]*/g), ['class="step">Passo 2 de 3'], 'Só a tarefa em execução mostra o passo atual')
+  state.derived.T1 = { effective: 'ready_for_review' }
+  ui.render(state)
+  assert.doesNotMatch(ui.nodes.get('#nodes').innerHTML, /class="step"/, 'Entregue para revisão, a tarefa não mostra passo atual')
+  delete state.derived.T1
+  ui.render(state)
+  assert.match(lanes, /openPhasePlan\('F1'\)/)
+  assert.doesNotMatch(lanes, /openPhasePlan\('F2'\)/)
+  ui.run("openPop('T3', true)")
+  ui.nodes.get('#pop').scrollTop = 300
+  ui.run("openPop('T1', true)")
+  assert.equal(ui.nodes.get('#pop').scrollTop, 0, 'Um card novo abre no começo')
+  assert.match(ui.nodes.get('#popBody').innerHTML, /Mostrar plano[^]*Mostrar passos do executor/)
+  ui.run("openPop('T3', true)")
+  assert.doesNotMatch(ui.nodes.get('#popBody').innerHTML, /Mostrar plano|passos do executor/)
+  ui.run("openAgentWork('T1', 'exec')")
+  assert.equal(open(), true)
+  ui.dispatchDocument('keydown', { key: 'Escape' })
+  assert.equal(ui.run('POP?.id'), 'T1', 'Fechar a janela de leitura com Esc conserva o card aberto')
+  ui.run("jumpTo('T2')")
+  assert.equal(open(), false)
+  ui.run("openPlan('T3')")
+  assert.equal(open(), false, 'Sem plano registrado, nenhuma janela vazia é aberta')
+  ui.run("openPlan('T1'); showRunLoading('outra-execucao')")
+  assert.equal(open(), false, 'O plano de uma execução não permanece aberto em outra')
 })
