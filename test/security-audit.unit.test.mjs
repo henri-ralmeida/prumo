@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AuditError, refusalText, BLOCKING_SEVERITIES, graphClosed, openAuditAttempt, isLocalAuditEnvironment, validateAuditReport, auditCounts, blockingFindings, securityAuditView, securityBrief, auditAgentsInUse, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice, findingTag, findingFixTask, SECURITY_FINDING_TAG, securityFixPlan } from '../scripts/security-audit.mjs'
+import { blockingCorrections, AuditError, refusalText, BLOCKING_SEVERITIES, graphClosed, openAuditAttempt, isLocalAuditEnvironment, validateAuditReport, auditCounts, blockingFindings, securityAuditView, securityBrief, auditAgentsInUse, markAuditDecisionIfClosed, enableAudit, skipAudit, startAudit, recordAuditReport, acceptFinding, auditActivityTarget, auditNotices, auditGateNotice, findingTag, findingFixTask, SECURITY_FINDING_TAG, securityFixPlan } from '../scripts/security-audit.mjs'
 import { dispatchOwners, assertRolePreferences, pauseRun } from '../scripts/run-metadata.mjs'
 import { occupancy } from '../scripts/execution-readiness.mjs'
 import { isSafeTouch } from '../scripts/task-scope.mjs'
@@ -306,7 +306,7 @@ test('securityFixPlan refuses without a blocked finished audit, a blocking findi
 
 test('securityFixPlan appends one phase with a task per blocking finding and keeps the persisted plan intact', () => {
   const state = blockedState([finding({ id: 'A', title: 'IDOR', taskRefs: ['T1'], cwe: 'CWE-639' }), finding({ id: 'B', severity: 'critical', taskRefs: ['T5'] }), finding({ id: 'C', accepted: true }), finding({ id: 'D', severity: 'medium' })],
-    { T5: { id: 'T5', phase: 'F1', title: 'Lib', state: 'done', deps: ['T1'], touches: ['lib', '../escape', '/abs', 'C:/win', 7], project: '/other', tags: [] } })
+    { T5: { id: 'T5', phase: 'F1', title: 'Lib', state: 'done', deps: ['T1'], touches: ['lib', '../escape', '/abs', 'C:/win', 7], project: '/other', tags: [], validation: [{ kind: 'functional', run: 'cargo test', expect: 'passes' }] } })
   state.removedTasks = { T7: {} }; state.taskIdAliases = { T8: 'T5' }
   const plan = securityFixPlan(state)
   assert.deepEqual(plan.phases, [{ id: 'F1', title: 'Build' }, { id: 'FS', title: 'Security fixes (audit #1)' }])
@@ -324,6 +324,23 @@ test('securityFixPlan appends one phase with a task per blocking finding and kee
   assert.match(first.summary, /IDOR.*CWE-639.*high.*a$/); assert.match(first.validationSummary, /fails before the fix and passes after it.*m$/)
   assert.deepEqual(first.securityFinding, { audit: 1, id: 'A', severity: 'high', cwe: 'CWE-639', evidence: 'e', reproduction: 'r', remediation: 'm' })
   assert.deepEqual(second.deps, [], 'different projects never collide')
+  // A correção de outro projeto é validada pela checagem dele, e sem nenhuma o motor pede o comando.
+  assert.equal(second.validation[0].run, 'cargo test')
+  // Achado que cita dois projetos: a correção roda no primeiro, com a checagem dele, e não com a da última tarefa citada.
+  const shared = structuredClone(state)
+  shared.securityAudit.attempts.at(-1).report.findings[0].taskRefs = ['T1', 'T5']
+  assert.deepEqual(securityFixPlan(shared).tasks[2].validation[0].run, 'npm run unit')
+  delete state.tasks.T5.validation
+  refusal(() => securityFixPlan(state), /--test-command/)
+})
+
+test('auditoria bloqueante cria sem seleção só as correções comprovadas que ainda não têm tarefa', () => {
+  const state = blockedState([finding({ id: 'A' }), finding({ id: 'B' })]), attempt = state.securityAudit.attempts.at(-1)
+  assert.deepEqual(blockingCorrections(state, attempt).map(item => item.id), ['A', 'B'])
+  attempt.provesFindings = true; attempt.report.proofs = [{ id: 'A', verdict: 'proven' }, { id: 'B', verdict: 'inconclusive' }]
+  assert.deepEqual(blockingCorrections(state, attempt).map(item => item.id), ['A'], 'esperar o achado em dúvida negaria tarefas que foram criadas')
+  state.tasks.T9 = { id: 'T9', state: 'pending', tags: [findingTag(attempt.n, 'A')] }
+  assert.deepEqual(blockingCorrections(state, attempt), [])
 })
 
 test('securityFixPlan chains colliding scopes, resolves aliases and honors the test command without inventing one', () => {
@@ -703,4 +720,20 @@ test('o Spec Segurança só verifica homologação e lê produção quando o con
   assert.throws(() => readFindingProofs(report, fail, {}), /does not name/, 'Sem produção no contrato, a prova não pode dizer que a verificou')
   assert.throws(() => readFindingProofs({ ...report, findings: [{ id: 'F1', proof: { ...proof, staging: ' ' } }] }, fail, contract.shared), /must say what was seen/)
   assert.equal(readFindingProofs(report, fail)[0].staging, undefined, 'O Spec QA continua com o formato de prova que já tinha')
+})
+
+test('plano de correção resolve a espera de cada tarefa uma única vez, mesmo em grafo denso', () => {
+  let reads = 0
+  const tasks = {}
+  for (let phase = 0; phase < 6; phase++) for (let item = 0; item < 4; item++) {
+    const id = 'T' + (phase * 4 + item + 1)
+    const deps = phase ? [1, 2, 3, 4].map(n => 'T' + ((phase - 1) * 4 + n)) : []
+    tasks[id] = { id, title: id, state: phase < 5 ? 'done' : 'pending', get deps() { reads++; return deps },
+      validation: [{ kind: 'functional', run: 'node --version', expect: 'ok' }] }
+  }
+  const state = { plan: { cwd: process.cwd(), phases: [] }, tasks, securityAudit: { state: 'blocked', advisory: true, attempts: [{ n: 1, endedAt: 'x', taskIds: Object.keys(tasks),
+    report: { findings: [{ id: 'F1', severity: 'high', title: 'Falha', cwe: 'CWE-639', taskRefs: ['T1'] }] } }] } }
+  securityFixPlan(state, undefined, { before: 'T21' })
+  // São 24 tarefas: sem guardar o resultado, o número de leituras passa de mil e cresce a cada fase.
+  assert.ok(reads < 300, `leituras de dependências: ${reads}`)
 })

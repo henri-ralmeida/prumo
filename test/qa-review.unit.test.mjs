@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { join, resolve } from 'node:path'
 import { cancelQaReview, finishQaReview, openQaReview, proposeQaReview, qaCorrectionPlan, qaReviewBrief,
   qaReviewView, startQaReview, verifyQaCorrectionPlan } from '../scripts/qa-review.mjs'
 import { occupancy } from '../scripts/execution-readiness.mjs'
@@ -123,4 +124,55 @@ test('QA carrega decisões de negócio, usa o projeto do achado e preserva o rel
   assert.equal(proposal.tasks.at(-1).project, undefined)
   state.qaReview.attempts[0].corrections = { findings: ['Q1'] }
   assert.equal(qaReviewView(state).findings[0].correctionTask, null)
+})
+
+test('contrato antecipado continua válido quando só muda o andamento de tarefa não avaliada', () => {
+  const base = complete()
+  base.tasks.T2 = { id: 'T2', state: 'pending', title: 'Exportar', summary: 'Exportar as reservas' }
+  const contract = proposeQaReview(base, 'Agenda de teste', { allowInProgress: true })
+  const moved = structuredClone(base)
+  Object.assign(moved.tasks.T2, { state: 'running', discovery: { decisions: [{ answer: 'Em planilha' }] }, validations: [{ ok: false, summary: 'Revisão pendente' }] })
+  const attempt = startQaReview(moved, contract, opts)
+  assert.deepEqual(attempt.contract, contract, 'A revisão registra exatamente o contrato aprovado')
+  // O que muda o escopo aprovado continua exigindo novo aceite.
+  for (const change of [
+    state => { state.tasks.T2.state = 'done' },
+    state => { state.tasks.T2.state = 'skipped' },
+    state => { state.tasks.T2.title = 'Importar' },
+    state => { state.tasks.T1.title = 'Outra entrega' },
+    state => { state.plan.description = 'Outra regra de negócio' },
+    state => { state.tasks.T3 = { id: 'T3', state: 'pending', title: 'Nova tarefa' } },
+  ]) {
+    const changed = structuredClone(base)
+    change(changed)
+    assert.throws(() => startQaReview(changed, contract, opts), /does not match/)
+  }
+  assert.throws(() => startQaReview(structuredClone(base), { ...contract, delivery: 'alterado' }, opts), /does not match/)
+})
+
+test('correção usa o comando e a pasta da tarefa de origem, nunca os de outro projeto', () => {
+  const state = complete()
+  const api = resolve('projetos', 'api'), web = resolve('projetos', 'web'), app = join(web, 'app')
+  const check = (run, cwd) => [{ kind: 'functional', run, expect: 'Passa', ...(cwd ? { cwd } : {}) }]
+  state.plan.cwd = api
+  Object.assign(state.tasks.T1, { project: api, validation: check('dotnet test') })
+  state.tasks.T3 = { id: 'T3', state: 'done', title: 'Tela', project: web, validation: check('npm test', app) }
+  const contract = artifact(state)
+  startQaReview(state, contract, opts)
+  finishQaReview(state, { attempt: 1, delivery: contract.delivery, summary: 'Duas divergências', isolation,
+    results: contract.scenarios.map(({ id }) => ({ id, outcome: 'fail', evidence: 'Dados sintéticos conferidos' })),
+    findings: [{ ...finding, proof: proven }, { ...finding, id: 'Q2', scenarios: ['delivery-T3'], proof: proven }],
+  }, at)
+  const request = { attempt: '1', findings: 'Q1,Q2' }
+  const proposal = qaCorrectionPlan(state, request)
+  const steps = proposal.tasks.slice(-2).map(task => [task.validation[0].run, task.validation[0].cwd])
+  assert.deepEqual(steps, [['dotnet test', undefined], ['npm test', app]])
+  assert.deepEqual(verifyQaCorrectionPlan(state, proposal, '1', approved), proposal.qaCorrections)
+  // Sem checagem no projeto do achado, o motor pede o comando em vez de tomar o de outro projeto.
+  delete state.tasks.T1.validation
+  const stale = structuredClone(state)
+  stale.qaReview.attempts[0].contract.scope = proposeQaReview(state, 'Agenda de teste').scope
+  stale.qaReview.attempts[0].contract.delivery = proposeQaReview(state, 'Agenda de teste').delivery
+  assert.throws(() => qaCorrectionPlan(stale, { attempt: '1', findings: 'Q1' }), /Finding Q1 .*--test-command/)
+  assert.equal(qaCorrectionPlan(stale, { attempt: '1', findings: 'Q1', testCommand: 'dotnet test' }).tasks.at(-1).validation[0].run, 'dotnet test')
 })

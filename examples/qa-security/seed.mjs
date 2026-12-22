@@ -59,20 +59,28 @@ contract.scenarios.push({ id: 'provedor-real', tasks: ['T2'], behavior: 'Entrega
   expected: 'A confirmação chega ao destinatário pelo provedor externo.' })
 call('qa-start', '--agent', 'fixture-spec-qa', '--contract', file('qa-contract.json', contract), '--confirmed-by-user')
 const pedido = { id: 'reserva-demo', sala: 'Ipê', inicio: 540, fim: 570, contato: 'reserva@example.invalid' }
-const agenda = criarAgenda()
-assert.equal(agenda.reservar(pedido).aceito, true)
-assert.equal(agenda.reservar({ ...pedido, id: 'sobreposicao' }).aceito, false)
-assert.equal(agenda.reservar(pedido).aceito, true)
-const quantidadeAvisos = agenda.avisos().length
-assert.equal(quantidadeAvisos, 2)
-assert.equal(agenda.cancelar(pedido.id), true)
-const ocupacao = agenda.totalAtivas()
-assert.equal(ocupacao, 1)
+// Cada divergência só vira correção se repetir a partir de uma agenda nova; a primeira ocorrência pode ser acaso.
+function reproduzir() {
+  const agenda = criarAgenda()
+  assert.equal(agenda.reservar(pedido).aceito, true)
+  assert.equal(agenda.avisos().length, 1)
+  assert.equal(agenda.totalAtivas(), 1)
+  assert.equal(agenda.reservar({ ...pedido, id: 'sobreposicao' }).aceito, false)
+  assert.equal(agenda.reservar(pedido).aceito, true)
+  const avisos = agenda.avisos().length
+  assert.equal(agenda.cancelar(pedido.id), true)
+  return { avisos, ocupacao: agenda.totalAtivas() }
+}
+const [primeira, segunda] = [reproduzir(), reproduzir()]
+assert.deepEqual(primeira, { avisos: 2, ocupacao: 1 })
+assert.deepEqual(segunda, primeira)
+const { avisos: quantidadeAvisos, ocupacao } = primeira
 const resultadoAvisos = 'Reenviei a mesma reserva e a caixa de avisos registrou ' + quantidadeAvisos + ' confirmações.'
 const resultadoOcupacao = 'Cancelei a única reserva e o resumo ainda mostrou ' + ocupacao + ' ativa.'
 call('qa-finish', '--report', file('qa-report.json', {
   attempt: json('brief', '--role', 'qa').attempt, delivery: contract.delivery,
   summary: 'O horário foi protegido contra sobreposição. A repetição duplicou o aviso e o resumo contou uma reserva cancelada.',
+  isolation: 'Cópia do aplicativo no espaço fictício, com uma agenda nova em memória a cada repetição e dados sintéticos.',
   results: [
     { id: 'delivery-T1', outcome: 'pass', evidence: 'Reservei um horário livre e uma segunda reserva sobreposta foi recusada.' },
     { id: 'delivery-T2', outcome: 'fail', evidence: resultadoAvisos },
@@ -81,9 +89,17 @@ call('qa-finish', '--report', file('qa-report.json', {
   ],
   findings: [
     { id: 'Q1', severity: 'medium', title: 'Enviar uma confirmação por reserva', scenarios: ['delivery-T2'],
-      expected: 'A repetição do pedido mantém uma única confirmação.', observed: 'A repetição gerou duas confirmações.', evidence: resultadoAvisos },
+      expected: 'A repetição do pedido mantém uma única confirmação.', observed: 'A repetição gerou duas confirmações.', evidence: resultadoAvisos,
+      proof: { verdict: 'proven', steps: ['Criar uma agenda nova e reservar um horário livre.', 'Repetir o mesmo pedido e contar as confirmações.'], runs: 2,
+        observed: 'Nas duas repetições, o mesmo pedido gerou duas confirmações.', control: 'Um único pedido gerou uma única confirmação.',
+        cause: 'agenda.mjs:11 envia outro aviso quando a reserva ativa se repete.', affected: 'Quem repete o pedido recebe a confirmação em dobro.',
+        regression: 'Repetir o pedido mantém uma única confirmação.' } },
     { id: 'Q2', severity: 'medium', title: 'Contar somente reservas ativas', scenarios: ['delivery-T3'],
-      expected: 'Depois de cancelar a única reserva, o total ativo fica em zero.', observed: 'O total ativo continuou em um.', evidence: resultadoOcupacao },
+      expected: 'Depois de cancelar a única reserva, o total ativo fica em zero.', observed: 'O total ativo continuou em um.', evidence: resultadoOcupacao,
+      proof: { verdict: 'proven', steps: ['Criar uma agenda nova e reservar um horário livre.', 'Cancelar a reserva e consultar o total ativo.'], runs: 2,
+        observed: 'Nas duas repetições, o total ativo continuou em um depois do cancelamento.', control: 'Antes do cancelamento, o total ativo era um, como esperado.',
+        cause: 'agenda.mjs:29 conta todas as reservas, inclusive as canceladas.', affected: 'Quem consulta a ocupação deixa de oferecer um horário livre.',
+        regression: 'Cancelar a única reserva zera o total ativo.' } },
   ],
 }))
 

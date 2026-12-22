@@ -235,6 +235,8 @@ export function securityAuditView(state) {
   // Quality corrections added after this report do not reopen the delivery it audited.
   const closed = last?.endedAt && !last.partial ? deliveryClosed(state, 'security', last.taskIds) : graphClosed(state)
   const proofs = findingProofs(last), finished = attempts.findLast(item => item.endedAt)
+  // Um relatório parcial não dispensa a auditoria final pré-autorizada: ela mantém o aviso e a trava para não ser esquecida.
+  const advisory = audit.advisory === true && !(audit.state === 'enabled' && last?.partial)
   const effective = audit.state === 'blocked' && !closed ? 'pending-recheck' : audit.state
   const findings = (last?.report?.findings ?? []).map(finding => ({ ...finding, ...findingResolution(state, last, finding), ...(proofs.has(finding.id) ? { proof: proofs.get(finding.id) } : {}) }))
   // A new attempt starts without findings; the previous blocking ones are what it must revalidate.
@@ -245,8 +247,8 @@ export function securityAuditView(state) {
   return {
     state: effective, stored: audit.state, graphClosed: closed,
     // The run stays complete for the dashboard; the gate says the demand must not be declared closed yet.
-    gate: audit.advisory !== true && (['running', 'pending-recheck'].includes(effective) || closed && GATE_STATES.includes(effective)),
-    ...(audit.advisory === true ? { advisory: true } : {}),
+    gate: !advisory && (['running', 'pending-recheck'].includes(effective) || closed && GATE_STATES.includes(effective)),
+    ...(advisory ? { advisory: true } : {}),
     ...(last?.partial ? { partial: true } : {}),
     ...(acceptsEarlyCorrections(audit, last) ? { earlyCorrections: true } : {}),
     ...(last?.endedAt && audit.correctionDecision?.attempt !== last.n ? { holdable: holdableTasks(state) } : {}),
@@ -339,6 +341,11 @@ export function enableAudit(state, at) {
 export function skipAudit(state, reason, at) {
   const audit = state.securityAudit
   if (audit?.state === 'running') throw new AuditError('security audit is running; audit-finish it first')
+  // Com achado comprovado de varredura antecipada ainda sem decisão, o comando recusa só as correções dele: a auditoria da entrega
+  // pronta continua oferecida ou pré-autorizada. Repetido depois dessa recusa, ele dispensa a auditoria.
+  const early = audit?.attempts?.at(-1)
+  if (acceptsEarlyCorrections(audit, early) && early.report.findings.some(item => !item.accepted && isProven(early, item.id)))
+    return { ...audit, correctionDecision: { choice: 'no-corrections', attempt: early.n, reason, at, confirmedByUser: true } }
   if (audit?.advisory && audit.correctionDecision?.choice === 'corrections-created' && audit.state !== 'awaiting-decision' && audit.correctionDecision.attempt === audit.attempts?.at(-1)?.n && !audit.attempts.at(-1).partial) throw new AuditError('Correction tasks created')
   if (audit?.advisory && audit.state !== 'awaiting-decision' && audit.attempts?.at(-1)?.endedAt && !audit.attempts.at(-1).partial)
     return { ...audit, state: 'done', correctionDecision: { choice: 'no-corrections', attempt: audit.attempts.at(-1).n, reason, at, confirmedByUser: true } }
@@ -371,7 +378,10 @@ export function startAudit(state, { agent, environment, contract, at, dispatchOw
     ...(acceptedContract ? { contract: structuredClone(acceptedContract) } : {}),
     ...(partial ? { partial: true, stateBefore: audit?.state ?? null } : {}) }
   // The contract of an early scan stays on its attempt: the finished delivery needs its own approved contract.
-  return { audit: { ...(audit ?? {}), ...(acceptedContract ? { ...(partial ? {} : { contract: structuredClone(acceptedContract) }), advisory: true } : {}), state: 'running', attempts: [...(audit?.attempts ?? []), attempt] }, attempt }
+  const next = { ...(audit ?? {}), ...(acceptedContract ? { ...(partial ? {} : { contract: structuredClone(acceptedContract) }), advisory: true } : {}), state: 'running', attempts: [...(audit?.attempts ?? []), attempt] }
+  // A auditoria final pré-autorizada volta a travar o fechamento mesmo quando a varredura antecipada usou contrato.
+  if (!partial && !acceptedContract && audit?.state === 'enabled' && audit.attempts?.at(-1)?.partial) delete next.advisory
+  return { audit: next, attempt }
 }
 /** Stores the validated report on the running attempt and derives the audit result from the blocking findings. */
 export function recordAuditReport(state, attempt, { report, findings, path, digest, at }) {
@@ -401,7 +411,7 @@ export function settleAuditFinding(state, { attempt: selected, at, ...input }) {
   if (!attempt?.endedAt || String(attempt.n) !== selected || !early && (!['done', 'blocked'].includes(audit.state) || audit.correctionDecision?.attempt === attempt.n ||
       !deliveryClosed(state, 'security', attempt.taskIds)) || attempt.report?.findings.find(item => item.id === input.finding)?.accepted)
     throw new AuditError('Select an inconclusive finding from the current finished report')
-  settleFinding(attempt, input.finding, { ...readSettlement(attempt, input, (...problem) => { throw new AuditError(...problem) }), at })
+  settleFinding(attempt, input.finding, { ...readSettlement(attempt, input, (...problem) => { throw new AuditError(...problem) }, attempt.contract?.shared ?? {}), at })
   if (!early) attempt.result = audit.state = blockingFindings(attempt).length ? 'blocked' : 'done'
   return attempt
 }
@@ -431,7 +441,9 @@ export function auditNotices(state) {
   const view = securityAuditView(state)
   if (!view) return []
   if (view.advisory && view.state === 'awaiting-decision') return [['Delivery is DONE. Offer an optional independent audit: explain its importance, prepare audit-propose --environment <local URL>, show the complete business contract and ask the user before audit-start --contract <file.json> --agent <auditor> --environment <local URL> --confirmed-by-user.']]
-  if (view.advisory && !openAuditAttempt(state) && state.securityAudit.attempts?.at(-1)?.endedAt) {
+  // Sem entrega em aberto, a auditoria pré-autorizada vem antes do relatório antecipado; uma varredura dispensada não pede correções.
+  if ((view.advisory || view.earlyCorrections) && !(view.state === 'enabled' && view.graphClosed) && view.state !== 'skipped' &&
+      !openAuditAttempt(state) && state.securityAudit.attempts?.at(-1)?.endedAt) {
     if (state.securityAudit.correctionDecision?.attempt === state.securityAudit.attempts.at(-1).n || !view.findings.some(item => !item.accepted && item.proof?.verdict !== 'false-alarm')) return []
     return [['Delivery remains DONE. The audit report is finished. Present its findings with the proof of each one and ask in the main chat which proven ones should become correction tasks: audit-fix-plan --attempt {0} --findings <ids> --out <file.json>, then sync-plan --plan <file.json> --propose --complete-audit {0} --confirmed-by-user. Declining corrections does not accept risks implicitly.', state.securityAudit.attempts.at(-1).n]]
   }
@@ -465,6 +477,10 @@ function refuseOpenDoubts(attempt) {
   if (doubts.length) throw new AuditError('Settle these inconclusive findings before creating corrections: {0}', doubts.join(', '))
 }
 
+/** Correções que a auditoria que bloqueia a entrega cria sem seleção: as que ainda não têm tarefa e, quando há prova exigida, só as comprovadas. */
+export const blockingCorrections = (state, attempt) => blockingFindings(attempt).filter(finding =>
+  !findingFixTask(state, attempt.n, finding.id) && (!requiresProof(attempt) || isProven(attempt, finding.id)))
+
 export function securityFixPlan(state, testCommand, { findings, attempt: selectedAttempt, before, translate = fillTemplate } = {}) {
   const audit = state.securityAudit, attempt = audit?.attempts?.findLast(item => item.endedAt)
   const early = acceptsEarlyCorrections(audit, attempt)
@@ -494,15 +510,19 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
   }
   if (!pending.length) throw new AuditError('fix tasks for security audit {0} already exist: {1}', attempt.n, blocking.map(finding => `${finding.id}=${findingFixTask(state, attempt.n, finding.id)}`).join(', '))
   const held = readHeldTasks(state, before, (...problem) => { throw new AuditError(...problem) })
-  const run = testCommand ?? lastFunctionalCheck(state)
-  if (!run) throw new AuditError('no functional validation command can be derived from the plan; pass --test-command <command>')
   const numbers = pattern => id => Number(pattern.exec(id)?.[1] ?? 0)
   const ids = [...Object.keys(state.tasks), ...Object.keys(state.removedTasks ?? {}), ...Object.keys(advisory ? {} : state.taskIdAliases ?? {})]
   let next = Math.max(0, ...ids.map(numbers(/^T(\d+)/i))) + 1
   const phaseId = specialistPhaseId('FS', (state.plan.phases ?? []).map(phase => phase.id))
   const aliases = state.taskIdAliases ?? {}
   // An open task that touches the same files finishes first, unless it waits for the corrections, directly or through another task.
-  const waits = task => held.includes(task.id) || (task.deps ?? []).some(id => state.tasks[id] && waits(state.tasks[id]))
+  // Cada tarefa é resolvida uma única vez: em grafos densos, percorrer todos os caminhos cresce exponencialmente.
+  const waiting = new Map()
+  const waits = task => {
+    if (!held.length) return false
+    if (!waiting.has(task.id)) waiting.set(task.id, held.includes(task.id) || (task.deps ?? []).some(id => state.tasks[id] && waits(state.tasks[id])))
+    return waiting.get(task.id)
+  }
   const open = Object.values(state.tasks).filter(task => !['done', 'skipped'].includes(task.state) && !waits(task))
   const fixes = [], resolved = new Map()
   for (const finding of pending) {
@@ -511,16 +531,19 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
     const project = refs.find(task => task.touches?.some(isSafeTouch))?.project
     const touches = [...new Set(refs.filter(task => task.project === project).flatMap(task => task.touches ?? []).filter(isSafeTouch))]
     const proof = proofs.get(finding.id)
+    const check = testCommand ? { run: testCommand } : functionalCheck(state, refs, project)
+    if (!check && selecting) throw new AuditError('Finding {0} has no functional check in its project. Ask in the main chat to create its correction with --test-command <command>, or leave it unselected to create the others', finding.id)
+    if (!check) throw new AuditError('no functional validation command can be derived from the plan; pass --test-command <command>')
     const fix = {
       id: 'T' + next++, phase: phaseId, title: translate('Fix {0} ({1})', finding.title, finding.cwe), deps: [],
       summary: `Correct "${finding.title}" (${finding.cwe}, ${finding.severity}) so the attack path no longer works: ${finding.attackPath}`,
       validationSummary: `The reproduction no longer works, a regression test reproducing the attack path fails before the fix and passes after it, and the existing tests stay green. Remediation advice: ${finding.remediation}`,
-      validation: [{ kind: 'functional', run, expect: `All tests pass, including a regression test that reproduces the attack path of finding ${finding.id} (${finding.cwe}) and fails without the fix` }],
+      validation: [{ kind: 'functional', ...check, expect: `All tests pass, including a regression test that reproduces the attack path of finding ${finding.id} (${finding.cwe}) and fails without the fix` }],
       ...(selecting ? {
         requireReview: true,
         summary: translate('Correct the recorded issue {0} ({1}, {2}) within the approved scope.', finding.id, finding.cwe, translate(finding.severity)) + ' ' + (proof ? translate('Proven cause: {0}', proof.cause).replace(/[.\s]+$/, '') + '. ' : '') + translate(CONFIRM_BEFORE_FIX),
         validationSummary: translate('Independently review the correction and run safe regression checks against the expected behavior.'),
-        validation: [{ kind: 'functional', run, expect: proof ? translate('A test that fails without the correction passes: {0}', proof.regression) : translate('The corrected behavior and existing functional checks pass') }],
+        validation: [{ kind: 'functional', ...check, expect: proof ? translate('A test that fails without the correction passes: {0}', proof.regression) : translate('The corrected behavior and existing functional checks pass') }],
       } : {}),
       tags: [findingTag(attempt.n, finding.id), 'security-fix'], touches, writeScope: touches.length ? 'files' : 'unknown',
       ...(project === undefined ? {} : { project }),
@@ -542,9 +565,24 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
   }
 }
 
-/** The functional check of the last finished task: the correction is validated the way the delivery already was. */
-export function lastFunctionalCheck(state) {
-  return Object.values(state.tasks).findLast(task => task.state === 'done' && Array.isArray(task.validation) && task.validation.some(step => step.kind === 'functional'))?.validation.findLast(step => step.kind === 'functional').run
+/**
+ * A correção é validada como a tarefa de origem já foi: mesmo comando e mesma pasta. Sem checagem nas tarefas citadas, vale a
+ * de outra tarefa concluída do mesmo projeto, nunca a de outro projeto. Sem nenhuma, quem pede a correção informa o comando.
+ */
+export function functionalCheck(state, refs, project) {
+  const projectOf = task => task?.project ?? state.plan.cwd ?? null
+  const checked = Object.values(state.tasks).filter(task => task.state === 'done' && Array.isArray(task.validation) && task.validation.some(step => step.kind === 'functional'))
+  // Correção sem projeto próprio (achado de vários projetos ou sem tarefa citada) segue a tarefa citada, na pasta dela.
+  const target = projectOf({ project })
+  const origins = project === undefined ? new Set(refs.map(projectOf)) : new Set([target])
+  const single = new Set(checked.map(projectOf)).size === 1
+  const cited = checked.filter(task => refs.includes(task) && (project === undefined || projectOf(task) === target))
+  const source = cited.findLast(task => projectOf(task) === target) ?? cited.at(-1) ?? checked.findLast(task => origins.size ? origins.has(projectOf(task)) : single)
+  if (!source) return null
+  const step = source.validation.findLast(item => item.kind === 'functional')
+  // A pasta só é fixada quando a correção, sozinha, não cairia no projeto da tarefa de origem.
+  const cwd = step.cwd ?? (projectOf(source) === projectOf({ project }) ? undefined : projectOf(source) ?? undefined)
+  return { run: step.run, ...(cwd === undefined ? {} : { cwd }) }
 }
 
 function auditScope(state) {
@@ -576,10 +614,11 @@ function validateAuditContract(state, contract, environment) {
     try { shared = typeof contract.shared === 'object' && contract.shared && sharedEnvironments(contract.shared) } catch {}
     if (!shared || !isDeepStrictEqual(shared, contract.shared)) throw new AuditError('Invalid audit contract: staging and production must be remote addresses')
   }
+  // O andamento de uma tarefa aberta não muda o que foi aprovado; concluir ou dispensar uma tarefa muda.
   const bind = scope => ({ plan: scope?.plan, tasks: Array.isArray(scope?.tasks) ? scope.tasks.map(task => {
     const idFor = id => state.taskIdAliases?.[id] ?? id
     const { phase, ...business } = task
-    return { ...business, id: idFor(task.id), deps: (task.deps ?? []).map(idFor).sort() }
+    return { ...business, state: ['done', 'skipped'].includes(task.state) ? task.state : 'open', id: idFor(task.id), deps: (task.deps ?? []).map(idFor).sort() }
   }).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true })) : null })
   if (!isDeepStrictEqual(bind(contract.source), bind(auditScope(state))))
     throw new AuditError('The delivered business scope changed; prepare and approve a current audit contract')

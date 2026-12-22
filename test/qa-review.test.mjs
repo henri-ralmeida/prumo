@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { fixture } from './fixtures/approved-graph.mjs'
 import { isolation, proven } from './fixtures/investigation.mjs'
 
@@ -174,17 +177,40 @@ test('as skills das entidades Spec só ensinam comandos e opções que o motor a
   // A skill orienta o agente: um comando ou uma opção inexistente faria o fluxo falhar na hora de executar.
   const known = new Set(engineGeneralHelp().map(item => item.command))
   const seen = []
+  // Um comando de registro incompleto é recusado pelo motor, e o leitor de opções não acusa a falta de uma obrigatória.
+  const required = {
+    'audit-start': ['contract', 'agent', 'environment', 'confirmed-by-user'],
+    'audit-skip': ['reason', 'confirmed-by-user'],
+    'audit-accept': ['reason', 'confirmed-by-user'],
+    'qa-start': ['contract', 'agent', 'confirmed-by-user'],
+    'qa-finish': ['report'],
+    'finding-resolve': ['role', 'attempt', 'finding', 'decision', 'confirmed-by-user'],
+    'sync-plan': ['plan'],
+  }
   for (const name of ['spec-qa', 'spec-security']) {
     const text = readFileSync(new URL(`../references/${name}/SKILL.md`, import.meta.url), 'utf8')
     for (const [, span] of text.matchAll(/`([a-z][a-z-]+(?: [^`]*)?)`/g)) {
       const [command, ...rest] = span.replace(/<[^>]*>/g, 'value').match(/"[^"]*"|\S+/g)
       if (!known.has(command)) continue
       seen.push(command)
+      // Menções sem nenhuma opção citam o comando; com opções, ele é ensinado para ser executado.
+      if (rest.some(token => token.startsWith('--')))
+        assert.deepEqual((required[command] ?? []).filter(option => !rest.includes('--' + option)), [], `${name}: ${span}`)
       assert.doesNotThrow(() => parseEngineArgs(command, rest.map(token => token.replace(/^"|"$/g, ''))), `${name}: ${span}`)
     }
   }
   for (const command of ['qa-propose', 'qa-start', 'qa-finish', 'qa-cancel', 'qa-fix-plan', 'audit-propose', 'audit-start', 'audit-fix-plan', 'audit-skip', 'audit-accept', 'sync-plan'])
     assert.ok(seen.includes(command), `as skills Spec descrevem ${command}`)
+})
+
+test('a demonstração de QA e segurança termina com os dois relatórios registrados', t => {
+  const temporary = mkdtempSync(join(tmpdir(), 'prumo-seed-test-'))
+  t.after(() => rmSync(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
+  // Sem --dashboard, o exemplo cria tudo na pasta temporária e não toca no armazenamento do usuário.
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../examples/qa-security/seed.mjs', import.meta.url))],
+    { env: { ...process.env, HOME: temporary, USERPROFILE: temporary, TMPDIR: temporary, TEMP: temporary, TMP: temporary }, encoding: 'utf8', windowsHide: true })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /Demonstração concluída/)
 })
 
 test('o relatório de exemplo da skill Spec QA passa pela mesma validação do qa-finish', async () => {

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { businessContract } from './contract-drift.mjs'
-import { AuditError, CONFIRM_BEFORE_FIX, auditAgentsInUse, graphClosed, lastFunctionalCheck, openAuditAttempt } from './security-audit.mjs'
+import { AuditError, CONFIRM_BEFORE_FIX, auditAgentsInUse, functionalCheck, graphClosed, openAuditAttempt } from './security-audit.mjs'
 import { investigationGuide, isolationDirectory, readFindingProofs, readSettlement } from './investigation.mjs'
 import { deliveredTasks, deliveryClosed, findingProofs, inPrumo, heldDeps, holdableTasks, isProven, openDoubts, readHeldTasks, requiresProof, settleFinding } from './specialist-findings.mjs'
 import { specialistPhaseId } from './task-identifiers.mjs'
@@ -43,6 +43,12 @@ function isCurrent(state, attempt) {
   if (!contract.partial) return contract.delivery === digest(now)
   return contract.scope.tasks.filter(inPrumo).every(task => isDeepStrictEqual(now.tasks.find(item => item.id === task.id), task))
 }
+/* No contrato antecipado, o andamento de uma tarefa aberta não muda o que foi aprovado; o contrato de negócio dela continua valendo. */
+const approvedScope = (scope, partial) => !partial || !Array.isArray(scope?.tasks) ? scope : { ...scope, tasks: scope.tasks.map(task => {
+  if (['done', 'skipped'].includes(task.state)) return task
+  const { state, review, decisions, skipReason, completionDecision, ...business } = task
+  return business
+}) }
 const isClosed = (state, attempt) => deliveryClosed(state, 'qa', attempt.contract.scope.tasks.map(task => task.id))
 
 export function openQaReview(state) {
@@ -75,8 +81,9 @@ export function startQaReview(state, contract, { agent, at, dispatchOwners, used
     throw new AuditError('Spec QA requires an independent agent; {0} already worked on the delivery or is running its security review', agent)
   if (used >= cap) throw new AuditError('no agent slot available for Spec QA ({0}/{1} in use)', used, cap)
   const current = proposeQaReview(state, contract?.environment, { allowInProgress: contract?.partial === true })
-  if (contract.schema !== current.schema || contract.run !== state.run || contract.delivery !== current.delivery ||
-      contract.partial !== current.partial || !isDeepStrictEqual(contract.scope, current.scope))
+  if (contract.schema !== current.schema || contract.run !== state.run || contract.partial !== current.partial ||
+      contract.delivery !== (contract.partial ? digest(contract.scope) : current.delivery) ||
+      !isDeepStrictEqual(approvedScope(contract.scope, contract.partial), approvedScope(current.scope, contract.partial)))
     throw new AuditError('Spec QA contract does not match the current delivery; propose it again')
   const delivered = new Set(current.scenarios.flatMap(scenario => scenario.tasks))
   const ids = new Set(), covered = new Set()
@@ -93,7 +100,7 @@ export function startQaReview(state, contract, { agent, at, dispatchOwners, used
   if (covered.size !== delivered.size) throw new AuditError('Spec QA contract requires approved scenarios for the whole delivery')
   const attempts = state.qaReview?.attempts ?? []
   const n = attempts.length + 1
-  const attempt = { n, agent: agent.trim(), startedAt: at, confirmedByUser: true, provesFindings: true, isolation: isolationDirectory(state, 'qa', n, at), contract: { ...current, scenarios } }
+  const attempt = { n, agent: agent.trim(), startedAt: at, confirmedByUser: true, provesFindings: true, isolation: isolationDirectory(state, 'qa', n, at), contract: { ...current, delivery: contract.delivery, scope: contract.scope, scenarios } }
   state.qaReview = { attempts: [...attempts, attempt] }
   return attempt
 }
@@ -208,8 +215,7 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
   const doubts = openDoubts(attempt)
   if (doubts.length) throw new AuditError('Settle these inconclusive findings before creating corrections: {0}', doubts.join(', '))
   const held = readHeldTasks(state, before, (...problem) => { throw new AuditError(...problem) })
-  testCommand ??= lastFunctionalCheck(state)
-  if (!hasText(testCommand)) throw new AuditError('Provide a trusted functional check with --test-command')
+  if (testCommand !== undefined && !hasText(testCommand)) throw new AuditError('Provide a trusted functional check with --test-command')
   const plan = state.plan
   const phases = plan.phases ?? []
   const taskIds = [...Object.keys(state.tasks), ...Object.keys(state.removedTasks ?? {})]
@@ -222,11 +228,13 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
     const projects = new Set(references.map(id => state.tasks[id].project))
     const project = projects.size === 1 ? [...projects][0] : undefined
     const proof = proofs.get(finding.id)
+    const check = testCommand === undefined ? functionalCheck(state, references.map(id => state.tasks[id]), project) : { run: testCommand.trim() }
+    if (!check) throw new AuditError('Finding {0} has no functional check in its project. Ask in the main chat to create its correction with --test-command <command>, or leave it unselected to create the others', finding.id)
     return {
       id: 'T' + next++, phase: phaseId, title: finding.title, deps: [], requireReview: true,
       summary: finding.observed + ' → ' + finding.expected.replace(/[.\s]+$/, '') + '. ' + (proof ? translate('Proven cause: {0}', proof.cause).replace(/[.\s]+$/, '') + '. ' : '') + translate(CONFIRM_BEFORE_FIX),
       validationSummary: finding.expected,
-      validation: [{ kind: 'functional', run: testCommand.trim(), expect: proof ? translate('A test that fails without the correction passes: {0}', proof.regression) : finding.expected }],
+      validation: [{ kind: 'functional', ...check, expect: proof ? translate('A test that fails without the correction passes: {0}', proof.regression) : finding.expected }],
       tags: [tagFor(attempt.n, finding.id), 'qa-fix'], touches: [], writeScope: 'unknown',
       ...(project === undefined ? {} : { project }),
     }
@@ -242,7 +250,7 @@ export function qaCorrectionPlan(state, { attempt: selected, findings: list, tes
     requireReview: plan.requireReview, scopePolicy: plan.scopePolicy, rolePreferences: plan.rolePreferences,
     phases: [...phases, { id: phaseId, title: translate('QA corrections') }],
     tasks: [...existing, ...fixes],
-    qaCorrections: { attempt: attempt.n, findings: findings.map(item => item.id).join(','), testCommand: testCommand.trim(),
+    qaCorrections: { attempt: attempt.n, findings: findings.map(item => item.id).join(','), ...(testCommand === undefined ? {} : { testCommand: testCommand.trim() }),
       ...(held.length ? { before: held.join(',') } : {}), reportDigest: digest(attempt.report), delivery: attempt.contract.delivery },
   })
 }

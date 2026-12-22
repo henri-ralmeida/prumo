@@ -48,13 +48,13 @@ export function readFindingProofs(report, refuse, shared) {
 }
 
 /** The new proof of one inconclusive finding. It has to close the doubt: without a verdict, the finding stays as it was. */
-export function readSettlement(attempt, { finding, report, decision, setAside }, refuse) {
+export function readSettlement(attempt, { finding, report, decision, setAside }, refuse, shared) {
   if (findingProofs(attempt).get(finding)?.verdict !== 'inconclusive') refuse('Select an inconclusive finding from the current finished report')
   if (!hasText(decision)) refuse('finding-resolve requires --decision <what the user answered or provided>')
   // Some answers are not available, such as a missing environment. The user may set the doubt aside so it does not hold the proven corrections.
   if (setAside) return { proof: { ...findingProofs(attempt).get(finding), setAside: decision.trim() }, decision: decision.trim() }
   if (!isRecord(report)) refuse('finding-resolve requires --proof <proof.json> with isolation and proof')
-  const [proof] = readFindingProofs({ isolation: report.isolation, findings: [{ id: finding, proof: report.proof }] }, refuse)
+  const [proof] = readFindingProofs({ isolation: report.isolation, findings: [{ id: finding, proof: report.proof }] }, refuse, shared)
   if (proof.verdict === 'inconclusive') refuse('The finding is still inconclusive; keep it open and tell the user what is missing')
   return { proof: { ...proof, isolation: report.isolation.trim() }, decision: decision.trim() }
 }

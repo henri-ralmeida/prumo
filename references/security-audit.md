@@ -342,7 +342,10 @@ No secrets, tokens or personal data anywhere in the report. Use placeholders suc
    the demand; tasks use the existing filters and normal planning, execution, authorization and independent
    review controls. Record the approval already given through the usual commands without asking twice.
 5. If the user declines corrections, keep the report. `audit-skip --reason <text> --confirmed-by-user`
-   records the decision without adding tasks or implicitly accepting risks. Explicit risk acceptance still
+   records the decision without adding tasks or implicitly accepting risks. After an early scan with a proven
+   finding, it declines only those corrections: the audit of the finished delivery stays offered or
+   pre-authorized, and running it again dispenses with that audit too. When the early scan proved nothing,
+   there is nothing to decline, so run it only to dispense with the audit. Explicit risk acceptance still
    uses `audit-accept <finding> --reason <text> --confirmed-by-user` for critical/high findings.
 6. `audit-status`, `graph` and `brief --role security` expose the persisted audit evidence. Once all chosen
    corrections finish, delivery is DONE again. Another audit remains optional.

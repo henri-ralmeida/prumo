@@ -459,7 +459,7 @@ with `sync-plan --plan <fixes.json> --propose --complete-audit <attempt> --confi
 Only these tasks reactivate the demand; they follow the normal planning, execution, authorization and
 independent review controls until everything is DONE again. Record existing consent through the usual
 commands without asking for the same approval again. If the user declines corrections, keep the findings;
-`audit-skip --reason <text> --confirmed-by-user` records that decision without implicitly accepting risks.
+`audit-skip --reason <text> --confirmed-by-user` records that decision without implicitly accepting risks. After an early scan with a proven finding, it declines only the early corrections and keeps the final audit; run it again only to dispense with the audit too.
 Historical audits without the advisory flag retain their existing gates and re-audit requirements.
 Route selection and remediation of recorded findings through the bundled [spec-security](references/spec-security/SKILL.md) role. See [security-audit.md](references/security-audit.md) for safety, scoring and compatibility. For a requested quality review across the entire delivery, use [spec-qa](references/spec-qa/SKILL.md). Present the QA scope before starting the review, and let the user select the proven findings in the Spec QA card and create their corrections there.
 

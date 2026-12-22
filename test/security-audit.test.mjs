@@ -663,3 +663,85 @@ test('a varredura antecipada preserva a auditoria pré-autorizada, permite recus
   start(reopened, ['--allow-in-progress'])
   assert.equal(reopened.read().securityAudit.attempts[1].stateBefore, 'done')
 })
+
+const earlyScan = (f, findings = []) => {
+  const contract = join(f.home, 'early-contract.json')
+  f.cli(['audit-propose', '--environment', ENV, '--allow-in-progress', '--out', contract])
+  start(f, ['--allow-in-progress', '--contract', contract])
+  f.cli(['audit-finish', '--report', f.reportFile(report(findings, findings.length ? { isolation } : {}), 'early.json')])
+}
+
+test('varredura antecipada com contrato não apaga o aviso nem a trava da auditoria final pré-autorizada', t => {
+  for (const findings of [[], [finding({ proof: proven })]]) {
+    const f = fixture(t, { T1: 'done', T2: 'pending' })
+    f.cli(['audit-enable', '--confirmed-by-user'])
+    earlyScan(f, findings)
+    f.cli(['skip', 'T2', '--reason', 'Out of scope'])
+    const closing = f.cli(['status'])
+    assert.match(closing, /pre-authorized: dispatch/)
+    assert.match(closing, /GATE OPEN/)
+    start(f)
+    assert.equal(JSON.parse(f.cli(['audit-status'])).gate, true, 'a auditoria final em andamento continua travando o fechamento')
+  }
+  // Sem autorização prévia, a auditoria final segue como oferta, sem trava.
+  const offered = fixture(t, { T1: 'done', T2: 'pending' })
+  earlyScan(offered)
+  offered.cli(['skip', 'T2', '--reason', 'Out of scope'])
+  const closing = offered.cli(['status'])
+  assert.match(closing, /optional independent audit/)
+  assert.doesNotMatch(closing, /pre-authorized|GATE OPEN/)
+})
+
+test('recusar correções de varredura antecipada registra a recusa e mantém a auditoria final', t => {
+  const skip = f => f.cli(['audit-skip', '--reason', 'Corrigir depois', '--confirmed-by-user'])
+  for (const enabled of [false, true]) {
+    const f = fixture(t, { T1: 'done', T2: 'pending' })
+    if (enabled) f.cli(['audit-enable', '--confirmed-by-user'])
+    earlyScan(f, [finding({ proof: proven })])
+    assert.match(skip(f), /the final security audit remains/, 'a mensagem não pode dizer que a auditoria final foi dispensada')
+    const audit = f.read().securityAudit
+    assert.equal(audit.state, enabled ? 'enabled' : 'partial')
+    assert.equal(audit.correctionDecision.choice, 'no-corrections')
+    assert.equal(audit.attempts[0].report.findings[0].accepted, undefined)
+    assert.match(f.cli(['audit-fix-plan', '--test-command', 'node --version'], 1), /no blocked security audit/)
+    assert.doesNotMatch(f.cli(['status']), /audit-fix-plan/)
+    assert.match(f.cli(['skip', 'T2', '--reason', 'Out of scope']), enabled ? /pre-authorized: dispatch/ : /optional independent audit/)
+    // Quem também quer dispensar a auditoria final repete o comando.
+    assert.match(skip(f), /security audit skipped/)
+    assert.equal(f.read().securityAudit.state, 'skipped')
+    assert.doesNotMatch(f.cli(['status']), /audit-fix-plan|GATE OPEN|pre-authorized/)
+  }
+})
+
+test('contrato antecipado aprovado continua válido quando só muda o andamento de tarefa aberta', t => {
+  const proposed = () => {
+    const f = fixture(t, { T1: 'done', T2: 'running' })
+    const contract = join(f.home, 'contract.json')
+    f.cli(['audit-propose', '--environment', ENV, '--allow-in-progress', '--out', contract])
+    return { f, go: status => f.cli(['audit-start', '--agent', 'auditor', '--environment', ENV, '--confirmed-by-user', '--allow-in-progress', '--contract', contract], status) }
+  }
+  const moved = proposed()
+  moved.f.mutate(state => { state.tasks.T2.state = 'reviewing' })
+  moved.go()
+  for (const change of [
+    state => { state.tasks.T2.state = 'done' },
+    state => { state.tasks.T2.title = 'Nova regra' },
+    state => { state.tasks.T3 = task('T3', { state: 'pending', attempts: [], agent: undefined, reviewer: undefined }) },
+  ]) {
+    const { f, go } = proposed()
+    f.mutate(change)
+    assert.match(go(1), /business scope changed/)
+  }
+})
+
+test('dúvida resolvida guarda o que foi visto no ambiente que o contrato cita e recusa o que não cita', t => {
+  const f = fixture(t), contract = join(f.home, 'contract.json')
+  f.cli(['audit-propose', '--environment', ENV, '--staging', 'https://staging.example.com', '--out', contract])
+  start(f, ['--contract', contract])
+  f.cli(['audit-finish', '--report', f.reportFile(report([finding({ proof: { verdict: 'inconclusive', tried: 'Duas tentativas', missing: 'Um acesso de teste' } })], { isolation }))])
+  const settle = (extra, status) => f.cli(['finding-resolve', '--role', 'security', '--attempt', '1', '--finding', 'F1', '--decision', 'Acesso entregue', '--confirmed-by-user',
+    '--proof', f.reportFile({ isolation, proof: { ...proven, ...extra } }, 'proof.json')], status)
+  assert.match(settle({ production: 'Mesma versão' }, 1), /does not name production/)
+  settle({ staging: 'Ocorreu na v2' })
+  assert.equal(f.read().securityAudit.attempts[0].report.proofs[0].staging, 'Ocorreu na v2')
+})
