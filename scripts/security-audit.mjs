@@ -504,7 +504,7 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
   // An open task that touches the same files finishes first, unless it waits for the corrections, directly or through another task.
   const waits = task => held.includes(task.id) || (task.deps ?? []).some(id => state.tasks[id] && waits(state.tasks[id]))
   const open = Object.values(state.tasks).filter(task => !['done', 'skipped'].includes(task.state) && !waits(task))
-  const fixes = []
+  const fixes = [], resolved = new Map()
   for (const finding of pending) {
     while (Object.hasOwn(aliases, 'T' + next)) next++
     const refs = finding.taskRefs.map(ref => state.tasks[Object.hasOwn(aliases, ref) ? aliases[ref] : ref]).filter(Boolean)
@@ -528,7 +528,7 @@ export function securityFixPlan(state, testCommand, { findings, attempt: selecte
       securityFinding: { audit: attempt.n, id: finding.id, severity: finding.severity, cwe: finding.cwe, evidence: finding.evidence, reproduction: finding.reproduction, remediation: finding.remediation, ...(proof ? { proof } : {}), ...Object.fromEntries(['cvss', 'severityRationale', 'severityFloor', 'wstg', 'location', 'lgpd'].filter(key => finding[key] !== undefined).map(key => [key, finding[key]])) },
     }
     // Findings that touch the same files cannot run in parallel; the later one waits for the earlier one.
-    fix.deps = [...open, ...fixes].filter(other => scopeConflicts(other, fix, state.plan.cwd).paths.length).map(other => other.id)
+    fix.deps = [...open, ...fixes].filter(other => scopeConflicts(other, fix, state.plan.cwd, resolved).paths.length).map(other => other.id)
     fixes.push(fix)
   }
   const existing = Object.values(state.tasks).map(task => ({ ...planTaskFromState(task), ...heldDeps(task, held, fixes), ...Object.fromEntries(['label', 'summary', 'validationSummary', 'timeCondition', 'manualEstimate'].filter(key => task[key] !== undefined).map(key => [key, task[key]])) }))

@@ -7,6 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { fixture } from './fixtures/approved-graph.mjs'
 import { isolation, proven } from './fixtures/investigation.mjs'
+import { newCorrections } from '../scripts/specialist-findings.mjs'
 
 const server = fileURLToPath(new URL('../scripts/serve.mjs', import.meta.url))
 const ENV = 'http://localhost:3000'
@@ -69,6 +70,12 @@ test('o clique no painel cria as correções do Spec QA na fase FQA sem autoriza
   const unknown = await ui.create({ ...request, findings: ['Q9'] })
   assert.equal(unknown.status, 409)
   assert.match(unknown.body.error, /Q|achados/)
+  // Num plano grande, o pedido cita centenas de tarefas que vão esperar; ele precisa chegar ao motor, que decide.
+  const waiting = count => Array.from({ length: count }, (_, i) => 'T' + (i + 1000))
+  const large = await ui.create({ ...request, before: waiting(1000) })
+  assert.equal(large.status, 409, JSON.stringify(large.body))
+  assert.match(large.body.error, /--before/)
+  assert.equal((await ui.create({ ...request, before: waiting(5000) })).status, 413, 'O tamanho continua limitado')
   assert.deepEqual(f.state(), before, 'Uma recusa não altera o plano')
 
   const created = await ui.create(request)
@@ -117,6 +124,14 @@ test('o clique no painel cria as correções do Spec Segurança na fase FS', { t
   assert.ok(existsSync(plans))
   assert.equal(readdirSync(plans).length, 1, 'Só a proposta aplicada fica guardada')
   })
+})
+
+test('o prompt de correção leva só as correções do especialista escolhido, mesmo que outro agente acrescente tarefas ao plano', () => {
+  const before = { T1: { id: 'T1' }, T2: { id: 'T2', tags: ['qa-finding:1:Q1'] } }
+  const tasks = { ...before, T3: { id: 'T3', tags: ['qa-finding:2:Q1'] }, T4: { id: 'T4' }, T5: { id: 'T5', tags: ['security-finding:1:F1'] } }
+  assert.deepEqual(newCorrections('qa', before, tasks).map(task => task.id), ['T3'])
+  assert.deepEqual(newCorrections('security', before, tasks).map(task => task.id), ['T5'])
+  assert.deepEqual(newCorrections('qa', before, { ...before, T4: { id: 'T4' } }), [])
 })
 
 test('os nomes FQA e FS são reservados às correções vinculadas a achados', async () => {

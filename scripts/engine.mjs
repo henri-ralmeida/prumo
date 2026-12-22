@@ -939,6 +939,7 @@ function warnCodeClaim(task, criterion, label) {
 }
 
 function warnValidationProse(plan, historical, cwd) {
+  const found = new Map()
   for (const task of plan.tasks) {
     if (historical.has(task.id)) continue
     for (const [index, step] of (Array.isArray(task.validation) ? task.validation : []).entries()) {
@@ -946,7 +947,7 @@ function warnValidationProse(plan, historical, cwd) {
       if (task.validationMode === 'inspection') continue
       const prose = /^\s*(?:inspecionar|conferir|revisar|verificar|inspect|review|verify|check)\s+(?:o|a|os|as|the|that|if)\s/iu.test(step.run)
       // Só avisa: o comando pode existir apenas no ambiente de execução, então nunca recusa.
-      const unresolved = prose ? null : unresolvedValidationCommand(step.run, resolve(cwd ?? process.cwd(), step.cwd ?? '.'))
+      const unresolved = prose ? null : unresolvedValidationCommand(step.run, resolve(cwd ?? process.cwd(), step.cwd ?? '.'), { found })
       if (prose)
         log('[prumo] ' + tr('WARNING: task {0} validation step {1} looks like inspection prose. run executes a shell command; confirm an executable check before dispatch. For a justified manual inspection, approve validationMode: inspection and inspectionReason; no command was executed and no receipt was recorded', task.id, index + 1))
       else if (unresolved)
@@ -1208,13 +1209,13 @@ function validatePlan(plan, allowOverlap = false, historical = new Set(), defaul
   }
 
   const byId = Object.fromEntries(plan.tasks.map((t) => [t.id, t]))
-  const conflicts = []
+  const conflicts = [], resolved = new Map()
   for (let i = 0; i < plan.tasks.length; i++) {
     for (let j = i + 1; j < plan.tasks.length; j++) {
       const a = plan.tasks[i]
       const b = plan.tasks[j]
       if (historical.has(a.id) || historical.has(b.id)) continue
-      const shared = scopeConflicts(a, b).resources
+      const shared = scopeConflicts(a, b, undefined, resolved).resources
       if (shared.length && !allowOverlap && !reaches(byId, a.id, b.id) && !reaches(byId, b.id, a.id)) {
         // Um escritor exige ordem tanto contra outro escritor quanto contra um leitor; a mensagem
         // separa os dois casos para indicar qual tarefa lê e qual escreve o recurso.
@@ -1234,8 +1235,8 @@ function validatePlan(plan, allowOverlap = false, historical = new Set(), defaul
       }
       if (!a.touches?.length || !b.touches?.length) continue
       if (reaches(byId, a.id, b.id) || reaches(byId, b.id, a.id)) continue
-      const clash = plan.scopePolicy === 'explicit' ? scopeConflicts(a, b, defaultProject).paths[0] :
-        sameProject(a, b, defaultProject) && a.touches.find((pa) => b.touches.some((pb) => pathsCollide(pa, pb)))
+      const clash = plan.scopePolicy === 'explicit' ? scopeConflicts(a, b, defaultProject, resolved).paths[0] :
+        sameProject(a, b, defaultProject, resolved) && a.touches.find((pa) => b.touches.some((pb) => pathsCollide(pa, pb)))
       if (clash && !allowOverlap)
         conflicts.push(tr('{0} and {1} can run in parallel but both touch "{2}" — add a dep between them (or --allow-overlap)', a.id, b.id, clash))
     }

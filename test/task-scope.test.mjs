@@ -103,6 +103,17 @@ test('projetos diferentes isolam caminhos, mas recursos compartilhados permanece
   assert.deepEqual(scopeConflicts(a, { ...b, project: a.project }).paths, ['src'])
   assert.equal(sameProject(a, { touches: ['src'] }, a.project), true)
   assert.equal(sameProject({}, {}), true)
+  // Comparar muitos pares não pode consultar o disco de novo para o mesmo projeto: isso fazia planos grandes levarem minutos.
+  const native = fs.realpathSync.native, asked = []
+  fs.realpathSync.native = path => { asked.push(path); return native(path) }
+  try {
+    const resolved = new Map(), project = tmpdir(), other = dirname(project)
+    for (let i = 0; i < 5; i++) {
+      assert.equal(sameProject({ project }, { project }, undefined, resolved), true)
+      assert.deepEqual(scopeConflicts({ project, touches: ['a'] }, { project: other, touches: ['a'] }, undefined, resolved).paths, [])
+    }
+    assert.equal(asked.length, 2)
+  } finally { fs.realpathSync.native = native }
   for (const project of ['', 'relative/repo', null, 1, '/repo\0'])
     assert.throws(() => assertExplicitScope({ project }), /absolute Git repository root/)
   assert.doesNotThrow(() => assertExplicitScope({ project: a.project }))

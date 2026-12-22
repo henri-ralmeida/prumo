@@ -16,6 +16,8 @@ Historical tag and commit corrections are documented in [Release history recover
 - Os achados comprovados de um relatório antecipado, do Spec QA ou do Spec Segurança, podem virar correções sem esperar o fim do plano. Você escolhe se as tarefas em aberto, como a publicação, esperam por elas.
 - As fases criadas pelos Specs têm contorno pontilhado e o nome do Spec no quadro.
 - Todas as barras de rolagem do painel têm a mesma aparência.
+- Conferir um plano grande ficou várias vezes mais rápido: cada pasta de projeto e cada programa é consultado uma só vez.
+- Criar tarefas e copiar prompt funciona quando centenas de tarefas abertas vão esperar, e o prompt traz só as correções escolhidas.
 - No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza.
 - O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.

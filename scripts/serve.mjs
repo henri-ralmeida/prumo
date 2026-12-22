@@ -19,6 +19,7 @@ import { readCommandMetrics } from './command-metrics.mjs'
 import { isReviewRejected, isReadyForReview } from './review-readiness.mjs'
 import { securityAuditView, graphClosed } from './security-audit.mjs'
 import { qaReviewView } from './qa-review.mjs'
+import { newCorrections } from './specialist-findings.mjs'
 import { currentStageSkips } from './stage-skips.mjs'
 import { executionReadiness, isExternalBlock, occupancy, pendingUserAnswers } from './execution-readiness.mjs'
 import { dashboardUpdate } from './dashboard-update.mjs'
@@ -615,14 +616,16 @@ const runEngine = (target, args, timeout) => new Promise((resolve, reject) => ex
 const engineCommand = (target, ...args) => runEngine(target, args, 30000)
 /* Num plano grande, sincronizar as correções confere todas as tarefas e leva dezenas de segundos; interromper no meio fazia o clique falhar sem explicação. */
 const CORRECTIONS_TIMEOUT_MS = Number(process.env.PRUMO_CORRECTIONS_TIMEOUT_MS) > 0 ? Number(process.env.PRUMO_CORRECTIONS_TIMEOUT_MS) : 300000
+/* As correções podem citar todas as tarefas abertas que vão esperar; o teto cabe na linha de comando do Windows, que aceita cerca de 32 mil caracteres. */
+const CORRECTIONS_BODY_LIMIT = 28 * 1024, CONTROL_BODY_LIMIT = 2048
 const correctionCommand = (target, ...args) => runEngine(target, args, CORRECTIONS_TIMEOUT_MS)
 
 /* O clique do usuário no painel é o aceite dos achados marcados: cria as tarefas no plano pelos mesmos comandos do motor,
    com as mesmas recusas, e não autoriza nem inicia a execução. */
-function respondCreated(res, statePath, before) {
+function respondCreated(res, statePath, before, role) {
   if (!before) return false
   const { tasks } = JSON.parse(readFileSync(statePath, 'utf8'))
-  const created = Object.values(tasks).filter(task => !Object.hasOwn(before.tasks, task.id))
+  const created = newCorrections(role, before.tasks, tasks)
   if (!created.length) return false
   json(res, 200, { phase: created[0].phase, tasks: created.map(({ id, tags }) => ({ id, tags })) })
   return true
@@ -651,10 +654,11 @@ async function createCorrections(res, selected, body) {
       await correctionCommand(selected, 'audit-fix-plan', ...(advisory ? [...choice, ...held] : []), '--out', file)
       await correctionCommand(selected, 'sync-plan', '--plan', file, '--propose', ...(advisory ? ['--complete-audit', String(attempt), '--confirmed-by-user', ...(before ? ['--confirm-invalidation'] : [])] : []))
     }
-    respondCreated(res, statePath, state)
+    // Sem resposta, o botão ficaria esperando para sempre.
+    if (!respondCreated(res, statePath, state, role)) throw new Error('No correction task was created. Reload the dashboard and try again.')
   } catch (error) {
     // Se o motor gravou as tarefas antes de falhar, elas existem: o clique deu certo e a pessoa não deve criar outras iguais.
-    try { if (respondCreated(res, statePath, state)) return } catch {}
+    try { if (respondCreated(res, statePath, state, role)) return } catch {}
     rmSync(file, { force: true })
     json(res, 409, { error: error.timedOut ? 'Creating the correction tasks took too long and was stopped. Nothing was created: try again.' : error.message })
   }
@@ -693,8 +697,9 @@ const server = createServer((req, res) => {
       return json(res, 403, { error: 'same-origin user control required' })
     if (!run) return json(res, 404, { error: 'no run' })
     if (req.headers['content-type'] !== 'application/json') return json(res, 415, { error: 'JSON required' })
+    const limit = url.pathname === '/api/corrections' ? CORRECTIONS_BODY_LIMIT : CONTROL_BODY_LIMIT
     let body = '', oversized = false
-    req.on('data', chunk => { if (!oversized) { body += chunk; if (Buffer.byteLength(body) > 2048) { oversized = true; body = '' } } })
+    req.on('data', chunk => { if (!oversized) { body += chunk; if (Buffer.byteLength(body) > limit) { oversized = true; body = '' } } })
     req.on('end', async () => {
       if (oversized) return json(res, 413, { error: 'request too large' })
       if (url.pathname === '/api/corrections') return createCorrections(res, selected, body)

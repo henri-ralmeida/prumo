@@ -36,14 +36,19 @@ export function assertExplicitScope(task, policy) {
   if (task.sharedResources !== undefined && (!Array.isArray(task.sharedResources) || task.sharedResources.some(resource => !resource || typeof resource.id !== 'string' || !resource.id.trim() || !['read', 'write'].includes(resource.access))))
     throw new Error('sharedResources requires nonempty id and access read or write')
 }
-export function sameProject(task, other, defaultProject) {
+// Consultar o sistema de arquivos é caro: quem compara muitos pares de tarefas passa o mesmo mapa e consulta cada projeto uma só vez.
+export function sameProject(task, other, defaultProject, resolved = new Map()) {
   const key = value => {
     if (!value) return ''
-    let path = resolve(value)
-    try { path = realpathSync.native(path) } catch { /* O início verifica a raiz Git antes de executar. */ }
-    return process.platform === 'win32' ? path.toLowerCase() : path
+    if (!resolved.has(value)) resolved.set(value, realProject(value))
+    return resolved.get(value)
   }
   return key(task.project ?? defaultProject) === key(other.project ?? defaultProject)
+}
+function realProject(value) {
+  let path = resolve(value)
+  try { path = realpathSync.native(path) } catch { /* O início verifica a raiz Git antes de executar. */ }
+  return process.platform === 'win32' ? path.toLowerCase() : path
 }
 // As verificações podem usar outro projeto; a evidência de escopo continua presa ao contrato aprovado.
 export function validationProjectMismatch(task, defaultProject, validationCwd) {
@@ -57,8 +62,8 @@ export function validationProjectMismatch(task, defaultProject, validationCwd) {
   if (!approved || !actual || sameProject({ project: approved }, { project: actual })) return null
   return { project: resolve(approved), validationProject: resolve(actual), validationCwd: resolve(validationCwd) }
 }
-export function scopeConflicts(task, other, defaultProject) {
-  const paths = sameProject(task, other, defaultProject) ? (task.touches ?? []).filter(path => (other.touches ?? []).some(candidate => insideTouches(path, [candidate]) || insideTouches(candidate, [path]))) : []
+export function scopeConflicts(task, other, defaultProject, resolved) {
+  const paths = sameProject(task, other, defaultProject, resolved) ? (task.touches ?? []).filter(path => (other.touches ?? []).some(candidate => insideTouches(path, [candidate]) || insideTouches(candidate, [path]))) : []
   const resources = (task.sharedResources ?? []).filter(resource => (other.sharedResources ?? []).some(candidate => candidate.id === resource.id && (resource.access === 'write' || candidate.access === 'write'))).map(resource => resource.id)
   return { paths, resources: [...new Set(resources)] }
 }

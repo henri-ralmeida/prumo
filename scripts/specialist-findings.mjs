@@ -2,6 +2,11 @@
 const CORRECTION_TAGS = { qa: /^qa-finding:\d+:/, security: /^security-finding:\d+:/ }
 const otherRole = role => role === 'qa' ? 'security' : 'qa'
 
+/** The corrections of one specialist that did not exist before; tasks that anyone else added meanwhile are left out. */
+export function newCorrections(role, before, tasks) {
+  return Object.values(tasks).filter(task => !Object.hasOwn(before, task.id) && task.tags?.some(tag => CORRECTION_TAGS[role].test(tag)))
+}
+
 /**
  * The delivery a report covers. Corrections that came from the other specialist after the report do not change it,
  * so quality and security can work and be corrected at the same time without invalidating each other.

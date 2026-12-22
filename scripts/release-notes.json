@@ -22,6 +22,8 @@
           "On Windows, the dashboard no longer closes without an error when Windows closes a stuck console window",
           "The guide explains each Spec once, with how they work today: staging, read-only production and corrections before the plan ends",
           "On Windows, the dashboard no longer stops when the app or terminal that restarted it closes or updates",
+          "Checking a large plan is several times faster: each project folder and program is looked up only once",
+          "Create tasks and copy prompt works when hundreds of open tasks will wait, and its prompt lists only the chosen corrections",
           "Near the end of the plan, the Spec card and its prompt warn when waiting would make the check start with the version already live",
           "Opening a Spec QA review shows the approved environment, the number of scenarios and what is still open. If the contract file already exists, the message says that nothing was saved and what to do",
           "In staging, Spec QA undoes what the product lets it undo and lists in the report every record that stays",

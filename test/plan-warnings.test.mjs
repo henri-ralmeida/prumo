@@ -159,6 +159,13 @@ test('a resolucao do comando respeita o cwd do passo e o shell de cada plataform
   // Expansoes, subshells, operadores e comandos vazios nao sao analisados.
   for (const run of ['$HOME/bin/x', '%TOOL% --x', '(cd pacote && ausente)', '`x`', '', '   ', '"" x', '<entrada', 'ausente*']) assert.equal(unresolvedIn(run, posix), null, run)
   assert.equal(unresolvedIn('"sem extensao" x', posix), 'sem extensao')
+  // Com o mapa compartilhado, cada programa é procurado uma vez por pasta, e a pasta do passo continua decidindo o resultado.
+  const found = new Map(), shared = { ...posix, found }
+  for (let i = 0; i < 3; i++) {
+    assert.equal(unresolvedIn('./run.sh --' + i, shared, join(directory, 'pacote')), null)
+    assert.equal(unresolvedIn('./run.sh --' + i, shared), './run.sh')
+  }
+  assert.equal(found.size, 2)
 })
 
 test('sem projeto conhecido, o caminho relativo e o cwd do passo partem do diretorio do processo', t => {

@@ -768,15 +768,20 @@ function leadingWord(run, posix) {
 }
 
 // Retorna a primeira palavra quando ela não pode ser executada; palavras com expansão ou operadores não são analisadas.
-export function unresolvedValidationCommand(run, cwd, { platform = process.platform, env = process.env } = {}) {
+export function unresolvedValidationCommand(run, cwd, { platform = process.platform, env = process.env, found = new Map() } = {}) {
   const windows = platform === 'win32'
   const word = windows ? leadingWord(run, false).replace(/^@/, '') : leadingWord(run, true)
   if (!word || /[$%`(){}<>|&;*?~^]/.test(word)) return null
   if ((windows ? CMD_BUILTINS : POSIX_BUILTINS).has(windows ? word.toLowerCase() : word)) return null
+  // Planos grandes repetem o mesmo programa em quase toda tarefa; quem passa o mesmo mapa procura cada um uma só vez por pasta.
+  const key = JSON.stringify([word, cwd])
+  if (!found.has(key)) found.set(key, executableExists(word, cwd, windows, env))
+  return found.get(key) ? null : word
+}
+function executableExists(word, cwd, windows, env) {
   const isFile = path => { try { return statSync(path).isFile() } catch { return false } }
-  if (existsSync(resolve(cwd, word))) return null
+  if (existsSync(resolve(cwd, word))) return true
   const extensions = windows ? ['', ...(env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)] : ['']
   const directories = (env.PATH ?? '').split(delimiter).filter(Boolean)
-  if (!/[\/]/.test(word) && directories.some(directory => extensions.some(extension => isFile(join(directory, word + extension))))) return null
-  return word
+  return !/[\/]/.test(word) && directories.some(directory => extensions.some(extension => isFile(join(directory, word + extension))))
 }
