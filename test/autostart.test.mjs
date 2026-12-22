@@ -4,7 +4,7 @@ import net from 'node:net'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const service = fileURLToPath(new URL('../scripts/dashboard-service.mjs', import.meta.url))
 import { stopRequestedSince } from '../scripts/dashboard-supervisor.mjs'
@@ -608,6 +608,16 @@ test('no Windows, o atalho de login é aberto pelo Explorer para o painel não m
   assert.equal((await enableDashboard(other.options)).ok, true)
   assert.equal(other.calls.some(([file]) => file === 'explorer.exe'), false)
   assert.equal(other.calls.some(([file]) => file === other.node), true)
+
+  // Com a pasta de dados redirecionada pela empresa, vale a pasta Inicializar que o próprio Windows informa.
+  const redirected = fixture(t, 'win32', { env: { APPDATA: appData }, openStartupWithShell: true, signedInStartup: join(appData, 'outro.vbs'),
+    exec: (file, args) => file === 'reg' ? { status: 0, stdout: `\r\nHKEY_CURRENT_USER\\Shell Folders\r\n    Startup    REG_SZ    ${dirname(startup)}\r\n\r\n` } : f.options.exec(file, args),
+    spawn(file, args, settings) { redirected.calls.push([file, args, settings]); running = true; currentPid = 6100; return { pid: 6100 } },
+    fetch: f.options.fetch, listProcessIds: f.options.listProcessIds, readProcessCommand: () => [redirected.node, redirected.script, '--global', '--port', '4949'], kill: f.options.kill })
+  running = false; currentPid = null
+  assert.equal((await enableDashboard(redirected.options)).ok, true)
+  assert.deepEqual(redirected.calls.filter(([file]) => file === 'explorer.exe').map(([, args]) => args), [[startup]])
+  assert.equal(redirected.calls.some(([file]) => file === redirected.node), false)
 })
 
 test('Windows falls back to one hidden per-user Startup entry when task creation is unavailable', async t => {
