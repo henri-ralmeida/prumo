@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
+import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { lastDashboardExit, recordDashboardEvent } from '../scripts/dashboard-diagnostics.mjs'
 import {
   RESTART_BASE_DELAY_MS, RESTART_LIMIT, RESTART_MAX_DELAY_MS, RESTART_WINDOW_MS,
@@ -176,5 +178,60 @@ test('no Windows, o servidor do painel não fica preso ao console invisível que
   assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: true }).stdio, ['ignore', 'ignore', 'ignore'], 'Sem console, escrever nele falharia')
   assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: false, errorFd: 9 }), { stdio: ['ignore', 'inherit', 9], windowsHide: true, detached: true },
     'Iniciado sem console, o servidor também não pode ganhar um console próprio')
+  assert.deepEqual(serverSpawnOptions({ platform: 'win32', console: true, errorFd: 9, foreground: true }), { stdio: ['ignore', 'inherit', 9], windowsHide: true },
+    'Em primeiro plano, o servidor fica no terminal da pessoa')
   assert.deepEqual(serverSpawnOptions({ platform: 'linux', console: true }), { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
+})
+
+const service = fileURLToPath(new URL('../scripts/dashboard-service.mjs', import.meta.url))
+const running = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+async function until(done, limit = 15000) {
+  const deadline = Date.now() + limit
+  while (!done() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 30))
+  return done()
+}
+
+// Sobe o lançador real com um servidor de mentira, numa pasta de usuário isolada, e devolve o que o terminal receberia.
+async function launchService(t, foreground) {
+  const home = mkdtempSync(join(tmpdir(), 'prumo-foreground-'))
+  const pidFile = join(home, 'server.pid'), server = join(home, 'server.mjs')
+  writeFileSync(server, `import { writeFileSync } from 'node:fs'
+console.log('http://localhost:0')
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
+setTimeout(() => {}, 60000)
+`)
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PRUMO_DASHBOARD_RESTART_LIMIT: '0' }
+  delete env.PRUMO_DASHBOARD_FOREGROUND
+  if (foreground) env.PRUMO_DASHBOARD_FOREGROUND = '1'
+  const launcher = spawn(process.execPath, [service, server], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  let output = '', pid
+  launcher.stdout.on('data', chunk => { output += chunk })
+  t.after(async () => {
+    launcher.kill()
+    if (pid && running(pid)) process.kill(pid)
+    if (pid) await until(() => !running(pid))
+    launcher.stdout.destroy()
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+  assert.ok(await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8')), 'o servidor não subiu')
+  pid = Number(readFileSync(pidFile, 'utf8'))
+  return { launcher, pid, output: () => output }
+}
+
+test('em primeiro plano, o endereço aparece no terminal e o painel termina junto com o comando', { timeout: 60000 }, async t => {
+  const { launcher, pid, output } = await launchService(t, true)
+  assert.ok(await until(() => output().includes('http://localhost:0')), 'o endereço não chegou ao terminal')
+  // Fora do Windows, quem encerra os dois juntos é o sinal que o terminal envia ao grupo de processos.
+  if (process.platform !== 'win32') return
+  launcher.kill()
+  assert.ok(await until(() => !running(pid)), 'o servidor ficou ocupando a porta depois que o comando terminou')
+})
+
+test('no início automático, o painel continua vivo depois que o lançador termina', { timeout: 60000, skip: process.platform !== 'win32' && 'a separação do console é do Windows' }, async t => {
+  const { launcher, pid } = await launchService(t, false)
+  const exited = new Promise(resolve => launcher.once('exit', resolve))
+  launcher.kill()
+  await exited
+  await new Promise(resolve => setTimeout(resolve, 500))
+  assert.equal(running(pid), true)
 })

@@ -40,8 +40,12 @@ export function dashboardPortServed(port) {
  * No Windows, um processo iniciado com janela oculta ganha um console invisível. Quando esse console trava, o Windows o fecha e encerra junto
  * todo processo preso a ele, sem deixar erro. Por isso o servidor roda sem console nenhum. Ele não pode escrever num console que não tem:
  * se o lançador estiver num console, a saída comum é descartada, e os erros continuam no arquivo de diagnóstico.
+ *
+ * Em primeiro plano (`prumo dashboard`), o console é o terminal da pessoa: o servidor fica preso a ele, para que Ctrl+C ou fechar o
+ * terminal encerre o painel e o endereço apareça. O console do início automático também se diz terminal, por isso o modo é informado.
  */
-export function serverSpawnOptions({ platform = process.platform, console = process.stdout.isTTY === true, errorFd } = {}) {
+export function serverSpawnOptions({ platform = process.platform, console = process.stdout.isTTY === true, errorFd, foreground = false } = {}) {
+  if (foreground) return { stdio: ['ignore', 'inherit', errorFd ?? 'inherit'], windowsHide: true }
   const windows = platform === 'win32', quiet = windows && console
   return { stdio: ['ignore', quiet ? 'ignore' : 'inherit', errorFd ?? (quiet ? 'ignore' : 'inherit')], windowsHide: true, ...(windows ? { detached: true } : {}) }
 }

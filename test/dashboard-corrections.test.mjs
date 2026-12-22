@@ -99,6 +99,19 @@ test('o clique no painel cria as correções do Spec QA na fase FQA sem autoriza
   })
 })
 
+test('um pedido recusado não responde sucesso com as tarefas que um pedido simultâneo criou', { timeout: 180000 }, async t => {
+  const f = fixture(t)
+  delivered(f)
+  qaReport(f, 'first', ['Q1', 'Q2'])
+  await dashboard(f, async ({ create }) => {
+    const choose = id => create({ role: 'qa', attempt: 1, findings: [id] })
+    const answers = await Promise.all(['Q1', 'Q2'].map(async id => ({ id, ...(await choose(id)) })))
+    assert.deepEqual(answers.map(answer => answer.status).sort(), [200, 409], JSON.stringify(answers))
+    const accepted = answers.find(answer => answer.status === 200)
+    assert.deepEqual(accepted.body.tasks.flatMap(task => task.tags).filter(tag => tag.startsWith('qa-finding:')), ['qa-finding:1:' + accepted.id])
+  })
+})
+
 test('o clique no painel cria as correções do Spec Segurança na fase FS', { timeout: 120000 }, async t => {
   const f = fixture(t)
   delivered(f)

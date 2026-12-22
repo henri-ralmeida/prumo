@@ -17,7 +17,7 @@ import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readCommandMetrics } from './command-metrics.mjs'
 import { isReviewRejected, isReadyForReview } from './review-readiness.mjs'
-import { securityAuditView, graphClosed } from './security-audit.mjs'
+import { securityAuditView, graphClosed, blockingCorrections } from './security-audit.mjs'
 import { qaReviewView } from './qa-review.mjs'
 import { newCorrections } from './specialist-findings.mjs'
 import { currentStageSkips } from './stage-skips.mjs'
@@ -622,10 +622,15 @@ const correctionCommand = (target, ...args) => runEngine(target, args, CORRECTIO
 
 /* O clique do usuário no painel é o aceite dos achados marcados: cria as tarefas no plano pelos mesmos comandos do motor,
    com as mesmas recusas, e não autoriza nem inicia a execução. */
-function respondCreated(res, statePath, before, role) {
+function respondCreated(res, statePath, before, role, expected) {
   if (!before) return false
   const { tasks } = JSON.parse(readFileSync(statePath, 'utf8'))
-  const created = newCorrections(role, before.tasks, tasks)
+  let created = newCorrections(role, before.tasks, tasks)
+  // Depois de uma recusa, as tarefas novas podem ser de um pedido simultâneo; só há sucesso se cada achado deste pedido virou tarefa.
+  if (expected) {
+    if (!expected.every(tag => created.some(task => task.tags.includes(tag)))) return false
+    created = created.filter(task => task.tags.some(tag => expected.includes(tag)))
+  }
   if (!created.length) return false
   json(res, 200, { phase: created[0].phase, tasks: created.map(({ id, tags }) => ({ id, tags })) })
   return true
@@ -658,7 +663,11 @@ async function createCorrections(res, selected, body) {
     if (!respondCreated(res, statePath, state, role)) throw new Error('No correction task was created. Reload the dashboard and try again.')
   } catch (error) {
     // Se o motor gravou as tarefas antes de falhar, elas existem: o clique deu certo e a pessoa não deve criar outras iguais.
-    try { if (respondCreated(res, statePath, state, role)) return } catch {}
+    try {
+      // A auditoria que bloqueia a entrega não aceita seleção: o pedido vale por todos os achados bloqueantes.
+      const chosen = role === 'security' && state?.securityAudit?.advisory !== true ? blockingCorrections(state, state?.securityAudit?.attempts?.at(-1)).map(finding => finding.id) : findings
+      if (respondCreated(res, statePath, state, role, chosen.map(id => `${role}-finding:${attempt}:${id}`))) return
+    } catch {}
     rmSync(file, { force: true })
     json(res, 409, { error: error.timedOut ? 'Creating the correction tasks took too long and was stopped. Nothing was created: try again.' : error.message })
   }

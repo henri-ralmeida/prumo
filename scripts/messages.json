@@ -2885,5 +2885,18 @@
   "On Windows, the dashboard no longer stops when the app or terminal that restarted it closes or updates": "No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza",
   "No correction task was created. Reload the dashboard and try again.": "Nenhuma tarefa de correção foi criada. Recarregue o painel e tente de novo.",
   "Checking a large plan is several times faster: each project folder and program is looked up only once": "Conferir um plano grande ficou várias vezes mais rápido: cada pasta de projeto e cada programa é consultado uma só vez",
-  "Create tasks and copy prompt works when hundreds of open tasks will wait, and its prompt lists only the chosen corrections": "Criar tarefas e copiar prompt funciona quando centenas de tarefas abertas vão esperar, e o prompt traz só as correções escolhidas"
+  "Create tasks and copy prompt works when hundreds of open tasks will wait, and its prompt lists only the chosen corrections": "Criar tarefas e copiar prompt funciona quando centenas de tarefas abertas vão esperar, e o prompt traz só as correções escolhidas",
+  "Run \"{0}\": {1}": "Execução \"{0}\": {1}",
+  "Tasks created in run \"{0}\" and prompt copied": "Tarefas criadas na execução \"{0}\" e prompt copiado",
+  "Tasks created in run \"{0}\". Open it and use Copy prompt again": "Tarefas criadas na execução \"{0}\". Abra-a e use Copiar prompt de novo",
+  "corrections of the early scan declined; the final security audit remains, run audit-skip again to dispense with it too: {0}": "correções da varredura antecipada recusadas; a auditoria final continua valendo, execute audit-skip de novo para dispensá-la também: {0}",
+  "Synchronizing a plan no longer reads every file of every task just to warn about size": "Sincronizar um plano não lê mais todos os arquivos de todas as tarefas só para avisar sobre o tamanho",
+  "A task paused for a new plan can resume after you waive that planning or accept a changed dependency": "Uma tarefa pausada para replanejar pode ser retomada depois que você dispensa esse planejamento ou aceita uma dependência alterada",
+  "An early Spec Security scan, or declining its corrections, no longer cancels the final audit": "Uma varredura antecipada do Spec Segurança, ou recusar as correções dela, não cancela mais a auditoria final",
+  "An approved early Spec contract stays valid while tasks outside the check move forward": "O contrato antecipado de um Spec continua aprovado enquanto tarefas fora da verificação avançam",
+  "Corrections created by the Specs run the test of the task or project they came from": "As correções criadas pelos Specs rodam o teste da tarefa ou do projeto de onde vieram",
+  "The correction prompt always belongs to the run where you clicked, even if you open another one while the tasks are created": "O prompt de correção é sempre da execução em que você clicou, mesmo que você abra outra enquanto as tarefas são criadas",
+  "The run name stays readable in the header of medium-width windows": "O nome da execução continua legível no cabeçalho em janelas de largura média",
+  "On Windows, Ctrl+C closes a dashboard started in the terminal, and its address is shown there": "No Windows, Ctrl+C fecha o painel iniciado no terminal, e o endereço aparece ali",
+  "Finding {0} has no functional check in its project. Ask in the main chat to create its correction with --test-command <command>, or leave it unselected to create the others": "O achado {0} não tem verificação funcional no projeto dele. Peça no chat principal a criação da correção com --test-command <comando>, ou deixe-o desmarcado para criar as outras"
 }

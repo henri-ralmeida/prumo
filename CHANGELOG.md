@@ -18,6 +18,14 @@ Historical tag and commit corrections are documented in [Release history recover
 - Todas as barras de rolagem do painel têm a mesma aparência.
 - Conferir um plano grande ficou várias vezes mais rápido: cada pasta de projeto e cada programa é consultado uma só vez.
 - Criar tarefas e copiar prompt funciona quando centenas de tarefas abertas vão esperar, e o prompt traz só as correções escolhidas.
+- Sincronizar um plano não lê mais todos os arquivos de todas as tarefas só para avisar sobre o tamanho.
+- Uma tarefa pausada para replanejar pode ser retomada depois que você dispensa esse planejamento ou aceita uma dependência alterada.
+- Uma varredura antecipada do Spec Segurança, ou recusar as correções dela, não cancela mais a auditoria final.
+- O contrato antecipado de um Spec continua aprovado enquanto tarefas fora da verificação avançam.
+- As correções criadas pelos Specs rodam o teste da tarefa ou do projeto de onde vieram.
+- O prompt de correção é sempre da execução em que você clicou, mesmo que você abra outra enquanto as tarefas são criadas.
+- O nome da execução continua legível no cabeçalho em janelas de largura média.
+- No Windows, Ctrl+C fecha o painel iniciado no terminal, e o endereço aparece ali.
 - No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza.
 - O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.

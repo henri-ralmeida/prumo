@@ -7,13 +7,16 @@ import { dashboardDisabled, dashboardPortServed, serverPort, serverSpawnOptions,
 
 const home = homedir()
 const args = process.argv.slice(2)
+// O pedido de primeiro plano vale só para este lançador: um painel religado a partir do servidor não pode herdá-lo.
+const foreground = process.env.PRUMO_DASHBOARD_FOREGROUND === '1'
+delete process.env.PRUMO_DASHBOARD_FOREGROUND
 
 function launch() {
   let fd
   try { fd = openDashboardErrorLog({ home }) }
   catch (error) { recordDashboardEvent('log-unavailable', { message: error.message }, { home }) }
   return new Promise(resolve => {
-    const child = spawn(process.execPath, args, serverSpawnOptions({ errorFd: fd }))
+    const child = spawn(process.execPath, args, serverSpawnOptions({ errorFd: fd, foreground }))
     if (fd !== undefined) closeSync(fd)
     child.once('spawn', () => recordDashboardEvent('process-started', { launcherPid: process.pid }, { home, pid: child.pid }))
     child.once('error', error => {

@@ -40,6 +40,61 @@ test('auditoria independente abre painel sem criar cards nem filtros de tarefas'
   assert.equal(ui.nodes.get('#securityCards').innerHTML, '')
 })
 
+test('trocar de plano durante a criação não mistura os planos no prompt, e o resultado continua visível', async () => {
+  for (const failure of [false, true]) {
+    const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
+    state.securityAuditView = { state: 'done', advisory: true, graphClosed: true,
+      attempts: [{ n: 2, digest: 'a', endedAt: '2026-01-01T00:00:00Z' }], findings: [{ id: 'F2', title: 'Corrigir F2' }] }
+    ui.render(state)
+    ui.run("STATE_RUN_KEY = 'raizA\0plano-A'; STATE.agentControlToken = 'controle'; tick = async () => {}; paintSecurityBoard()")
+    ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F2' }, checked: true } })")
+    const copied = []
+    let respond
+    const done = ui.run("createAndCopyCorrections('security')", { navigator: { clipboard: { writeText: async text => { copied.push(text) } } },
+      fetch: () => new Promise(resolve => { respond = resolve }) })
+    ui.run("STATE_RUN_KEY = 'raizB\0plano-B'; STATE = { ...STATE, securityAuditView: { state: 'optional', attempts: [{ n: 7 }], findings: [] } }")
+    respond(failure ? { ok: false, json: async () => ({ error: 'A entrega mudou' }) }
+      : { ok: true, json: async () => ({ phase: 'FS', tasks: [{ id: 'T20', tags: ['security-finding:2:F2'] }] }) })
+    await done
+    const notice = ui.nodes.get('#correctionsNoticeText').textContent
+    assert.equal(ui.nodes.get('#correctionsNotice').hidden, false)
+    assert.match(notice, /plano-A/)
+    assert.equal(ui.nodes.get('#securityCopyStatus').textContent.includes('plano-A'), false)
+    if (failure) {
+      assert.match(notice, /A entrega mudou/)
+      assert.deepEqual(copied, [])
+    } else {
+      assert.match(copied[0], /"plano-A"/)
+      assert.match(copied[0], /"raizA"/)
+      assert.match(copied[0], /Spec Segurança 2\b|relatório 2\b|report 2\b/i)
+      assert.doesNotMatch(copied[0], /plano-B|raizB/)
+    }
+  }
+})
+
+test('criar correções ou mudar o limite substitui a consulta periódica sem abrir outra sequência', async () => {
+  const ui = dashboard('pt-BR'), pending = new Set()
+  let next = 0
+  ui.run('setTimeout = schedule; clearTimeout = cancel', {
+    schedule: callback => { const id = ++next; if (String(callback).startsWith('async function tick')) pending.add(id); return id },
+    cancel: id => pending.delete(id),
+  })
+  const fetch = async () => { throw new Error('sem servidor') }
+  await ui.run('tick()', { fetch, AbortSignal })
+  assert.equal(pending.size, 1)
+  const state = createGuideDemoData('security')
+  state.securityAuditView = { state: 'done', advisory: true, graphClosed: true,
+    attempts: [{ n: 2, digest: 'a', endedAt: '2026-01-01T00:00:00Z' }], findings: [{ id: 'F2', title: 'Corrigir F2' }] }
+  ui.render(state)
+  ui.run("STATE.agentControlToken = 'controle'; paintSecurityBoard()")
+  for (let round = 0; round < 2; round++) {
+    ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F2' }, checked: true } })")
+    await ui.run("createAndCopyCorrections('security')", { navigator: { clipboard: { writeText: async () => {} } },
+      fetch: async url => { if (!String(url).includes('/api/corrections')) throw new Error('sem servidor'); return { ok: true, json: async () => ({ phase: 'FS', tasks: [] }) } } })
+    assert.equal(pending.size, 1, 'Uma única consulta agendada')
+  }
+})
+
 test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orquestrador', async () => {
   const ui = dashboard('pt-BR'), state = createGuideDemoData('security')
   state.securityAuditView = { state: 'done', advisory: true, graphClosed: true,
@@ -1123,6 +1178,19 @@ test('a tela dividida organiza os painéis lado a lado, empilhados ou em grade, 
   ui.run("splitPreset('grid'); splitMove(target, 'left', target)", { target: a })
   assert.deepEqual(box(a), [pct(0), top(0), pct(1), height(1)])
   ui.run('splitPointerMove(event); splitPointerUp()', { event: { clientX: 0, clientY: 0 } })
+  // Na linha de cima a barra de título encosta na borda do quadro: um deslize sobre ela cancela o movimento, inclusive no canto.
+  ui.run('splitInsert(target, "right"); splitLayout()', { target: ui.run('splitFrame("equipe", "outra")') })
+  const [first, second] = panes.children
+  const over = (frame, x, y) => ui.run('splitDrag = { frame: target }; splitDropTarget(event)', { target: frame, event: { clientX: x, clientY: y } })
+  for (const [x, y] of [[207, 12], [10, 4]]) assert.equal(over(first, x, y), null, `${x},${y}`)
+  const onOther = over(first, 700, 12)
+  assert.deepEqual([onOther.target === second, onOther.side], [true, 'top'], 'Sobre a barra de outro painel, a ação é sobre ele.')
+  assert.deepEqual([over(first, 700, 4).side, over(first, 700, 4).target], ['top', undefined], 'A borda do topo continua encaixando no quadro.')
+  assert.equal(over(first, 4, 300).side, 'left', 'Fora da barra, as bordas continuam valendo.')
+  ui.run('splitDrag = null')
+  second.remove?.()
+  panes.children.splice(1)
+  ui.run('splitLayout()')
   dialog.close = () => { dialog.open = false; ui.run('closeSplitPanes()') }
   dialog.close()
   assert.equal(ui.nodes.get('#splitChrome').innerHTML, '')
@@ -1181,8 +1249,14 @@ test('adicionar painel consulta o catálogo atual e abre apenas uma demanda em a
   ui.run("RUN_CATALOG = { runs: [{ root: 'equipe', run: 'em-memoria' }] }")
   let fetched = 0
   await ui.run('addFreshSplitPane()', { fetch: async () => { fetched++; return { ok: false } } })
-  assert.equal(fetched, 0, 'Uma demanda em andamento já conhecida entra sem esperar o servidor.')
-  assert.deepEqual(opened(), ['atual', 'nova', 'recente', 'em-memoria'])
+  assert.equal(fetched, 1)
+  assert.deepEqual(opened(), ['atual', 'nova', 'recente', 'em-memoria'], 'Sem resposta do servidor, vale a lista já conhecida.')
+  panes.children.pop()
+  // Com o quadro aberto a consulta do painel para: a demanda que terminou nesse meio-tempo não pode ser aberta no lugar da que começou.
+  ui.run("RUN_CATALOG = { runs: [{ root: 'equipe', run: 'terminou' }] }")
+  await ui.run('addFreshSplitPane()', { fetch: async () => ({ ok: true, json: async () => (
+    { runs: [{ root: 'equipe', run: 'terminou', complete: true }, { root: 'equipe', run: 'comecou' }] }) }) })
+  assert.deepEqual(opened(), ['atual', 'nova', 'recente', 'comecou'])
   panes.children.pop()
   ui.run("RUN_CATALOG = { runs: [] }")
 

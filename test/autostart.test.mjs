@@ -1121,6 +1121,8 @@ test('health identity reuses Prumo, rejects another product, and foreground stay
   assert.equal(code, 7)
   assert.deepEqual(invocation[1], [service, managed.script, '--global', '--port', '4949'])
   assert.equal(invocation[1].includes('--sync-plan'), false)
+  // O início automático usa o mesmo lançador; só o comando em primeiro plano pede o servidor preso ao terminal.
+  assert.equal(invocation[2].env.PRUMO_DASHBOARD_FOREGROUND, '1')
 })
 
 test('XDG disable refuses to signal an unverified process', async t => {
