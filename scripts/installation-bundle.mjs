@@ -99,7 +99,7 @@ export async function registeredDashboardIdentity({ home, fetch = globalThis.fet
   try {
     if (diagnostic !== undefined) {
       if (typeof diagnostic?.about?.contentId === 'string') return diagnostic.about.contentId
-      throw new Error('Diagnóstico sem identidade disponível')
+      throw new Error('Diagnostic has no available identity')
     }
     const response = await fetch(`http://127.0.0.1:${DEFAULT_DASHBOARD_PORT}/api/health`, { signal: AbortSignal.timeout(1200) })
     const health = response.ok ? await response.json() : null

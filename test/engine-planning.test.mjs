@@ -2383,6 +2383,14 @@ test('reaproveitamento explícito conserva artefato inalterado após novo aceite
   assert.deepEqual(f.state().tasks.A.taskPlan.steps, changed.steps)
 })
 
+test('planning refused during an open phase discussion names the tasks still waiting for answers', t => {
+  const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Delivered' }])
+  f.ok('begin-phase-discussion', 'F1')
+  f.rejects(/completed current phase discussion.*still open: A\. Record the answers with finish-phase-discussion F1/, 'plan-phase', 'F1', '--agent', 'planner')
+  f.ok('finish-phase-discussion', 'F1', '--context', f.discovery('F1'))
+  f.ok('plan-phase', 'F1', '--agent', 'planner')
+})
+
 test('material sync invalidates a completed phase discussion before planner dispatch', t => {
   const f = phaseFixture(t, [{ id: 'A', phase: 'F1', title: 'Original' }])
   f.ok('begin-phase-discussion', 'F1')

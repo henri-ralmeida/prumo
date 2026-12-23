@@ -752,7 +752,7 @@ function quoteCommandArg(value, shell = invokingShell()) {
 
 function positiveIndex(value, label, choices) {
   if (typeof value !== 'string' || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1)
-    die(`${label} must be a positive integer${choices === undefined ? '' : '; available: ' + JSON.stringify(choices)}`)
+    die(choices === undefined ? `${label} must be a positive integer` : `${label} must be a positive integer; available: ${JSON.stringify(choices)}`)
   return Number(value)
 }
 
@@ -3240,13 +3240,13 @@ const commands = {
     try {
     const phases = cmd === 'reorder-phases'
     const name = runName(), state = loadState(name)
-    if (migrationStatus(state).schemaNeeded) die('Migre o estado legado com migrate antes de renumerar; a prévia não altera o estado')
+    if (migrationStatus(state).schemaNeeded) die('Migrate the legacy state with migrate before renumbering; the preview does not change the state')
     if (!args['dry-run'] && args['confirmed-by-user'] !== true) die(`${cmd} requires --confirmed-by-user`)
     const receiptPath = join(runDir(name), phases ? 'phase-order-preparation.json' : 'task-id-preparation.json')
     const otherReceipt = join(runDir(name), phases ? 'task-id-preparation.json' : 'phase-order-preparation.json')
     if (existsSync(otherReceipt) || lstatSync(otherReceipt, { throwIfNoEntry: false })?.isSymbolicLink())
       die(tr('Another renumbering is pending; recover it before changing identifiers'))
-    if (lstatSync(receiptPath, { throwIfNoEntry: false })?.isSymbolicLink()) die('A renumeração não aceita diretórios ligados')
+    if (lstatSync(receiptPath, { throwIfNoEntry: false })?.isSymbolicLink()) die('Renumbering does not accept linked directories')
     const pending = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : null
     if (pending && (!/^[a-f0-9-]{36}$/.test(pending.backupId) || typeof pending.beforeDigest !== 'string' ||
         !pending.mapping || typeof pending.mapping !== 'object' || Array.isArray(pending.mapping) ||
@@ -3333,14 +3333,14 @@ const commands = {
     // A fonte nova só fica ativa na troca atômica do estado; uma falha anterior conserva o plano antigo.
     const backupRoot = join(runDir(name), 'task-id-backups'), plans = join(GRAPH_DIR, 'plans')
     for (const directory of [backupRoot, plans]) {
-      if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) die('A renumeração não aceita diretórios ligados')
+      if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) die('Renumbering does not accept linked directories')
       writingPath(directory, () => mkdirSync(directory, { recursive: true }))
     }
     const backup = join(backupRoot, preview.interrupted?.resumable ? pending.backupId : randomUUID())
-    if (lstatSync(backup, { throwIfNoEntry: false })?.isSymbolicLink()) die('A renumeração não aceita diretórios ligados')
+    if (lstatSync(backup, { throwIfNoEntry: false })?.isSymbolicLink()) die('Renumbering does not accept linked directories')
     writingPath(backup, () => mkdirSync(backup, { recursive: true }))
     for (const file of ['mapping.json', 'state.json', 'original-events.ndjson', 'events.ndjson', 'original-plan.json'])
-      if (lstatSync(join(backup, file), { throwIfNoEntry: false })?.isSymbolicLink()) die('A renumeração não aceita diretórios ligados')
+      if (lstatSync(join(backup, file), { throwIfNoEntry: false })?.isSymbolicLink()) die('Renumbering does not accept linked directories')
     writeAtomicState(receiptPath, JSON.stringify({ backupId: basename(backup), beforeDigest, mapping, ...(phases ? { order: phaseSelection.order } : {}) }))
     preview.preparedBackup = backup
     writingPath(join(backup, 'mapping.json'), () => writeFileSync(join(backup, 'mapping.json'), JSON.stringify(mapping, null, 2)))
@@ -3862,7 +3862,7 @@ const commands = {
         if (Number(s?.schemaVersion) > STATE_SCHEMA_VERSION) throw new Error('newer schema; update Prumo before opening it')
         const p = progress(s)
         const migration = migrationStatus(s)
-        log(`${d}  ${p.done}/${p.total} done  (updated ${s.updatedAt})${migration.schemaNeeded ? '  [migration required]' : ''}`)
+        log(migration.schemaNeeded ? `${d}  ${p.done}/${p.total} done  (updated ${s.updatedAt})  [migration required]` : `${d}  ${p.done}/${p.total} done  (updated ${s.updatedAt})`)
       } catch (error) {
         errorLog(`[prumo] WARNING: could not inspect run ${d}: ${error.message}`)
       }
@@ -4304,6 +4304,9 @@ const commands = {
     assertPhasePlanningOrder(state, phaseId)
     printQuestionsForTarget(state, null, phaseId)
     const discussion = currentPhaseDiscussionDecision(state, phase)
+    // A conversa da fase anda em lotes; a recusa cita quem ainda falta para o próximo passo ficar claro.
+    const batch = phase.state === 'discussing' ? phase.discussionAttempts?.at(-1) : null, waiting = batch?.activeTargets ?? batch?.targets ?? []
+    if (!discussion && waiting.length) die(`${phaseId} needs a completed current phase discussion or an explicit user-confirmed discussion skip; still open: ${waiting.join(', ')}. Record the answers with finish-phase-discussion ${phaseId}`)
     if (!discussion) die(`${phaseId} needs a completed current phase discussion or an explicit user-confirmed discussion skip`)
     // Uma tarefa adiada ou bloqueada depois da discussão aguarda entrada externa: fica fora desta rodada, mas o
     // contexto discutido continua o mesmo (contextTargets), como acontece quando o bloqueio chega durante o planejamento.
@@ -5425,7 +5428,7 @@ const commands = {
       ...(retryConfirmation ? { manualRetryConfirmation: retryConfirmation } : {}),
       ...(reuse ? { reason: failed.reason, ...(!planningSkipped ? { planSourceAttempt } : {}),
         failedAttempt: t.attempts.length } : {}) })
-    log(`[prumo] ${id} back to pending (attempt ${t.attempts.length + 1} when started; ${planningSkipped ? 'approved planning skip reused' : reuse ? 'approved plan reused' : 'planning required'})`)
+    log(`[prumo] ${id} back to pending (attempt ${t.attempts.length + 1} when started; ${tr(planningSkipped ? 'approved planning skip reused' : reuse ? 'approved plan reused' : 'planning required')})`)
     if (reuse && !planningSkipped) log('[prumo] reused recorded plan: ' + JSON.stringify(recordedPlanIdentity(t)))
   },
 
@@ -5740,7 +5743,7 @@ const commands = {
     saveState(name, state)
     emit(name, 'task_note', id, { text })
     const characters = Array.from(text).length
-    log(`[prumo] ${id} note recorded (${characters} ${characters === 1 ? 'character' : 'characters'})`)
+    log(`[prumo] ${id} note recorded (${characters} ${tr(characters === 1 ? 'character' : 'characters')})`)
   },
 
   'activity-start'() {

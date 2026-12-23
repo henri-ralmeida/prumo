@@ -28,6 +28,7 @@ Historical tag and commit corrections are documented in [Release history recover
 - No Windows, Ctrl+C fecha o painel iniciado no terminal, e o endereço aparece ali.
 - Toda linha da lateral abre o que descreve: o plano, os passos do executor, a revisão, o relatório do Spec ou um resumo do que mudou.
 - Ícones no topo do card abrem o plano, os passos do executor e a revisão, com o que foi revisado e como foi comprovado. As fases têm o botão Mostrar plano, e os cards em execução mostram o passo atual do executor.
+- Mensagens do motor que ainda saíam em inglês agora seguem o idioma escolhido, e planejar uma fase cedo demais mostra quais tarefas ainda esperam respostas.
 - No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza.
 - O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.

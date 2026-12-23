@@ -822,7 +822,7 @@ test('prévia em estado legado não executa migração implícita e recusa forma
   for (const schemaVersion of [0, 999]) {
     const value = { ...initial, schemaVersion }; f.save(value)
     const before = f.snapshot()
-    f.rejects(/Migre o estado legado|newer schema/, 'renumber-tasks', '--map', mapping, '--dry-run')
+    f.rejects(/Migrate the legacy state|newer schema/, 'renumber-tasks', '--map', mapping, '--dry-run')
     assert.deepEqual(f.snapshot(), before)
   }
 })
