@@ -4924,7 +4924,7 @@ test('lateral aberta em meia tela preserva a largura do grafo e espaço para seu
   const block = phone.slice(phone.indexOf('@media (max-width: 900px) {'), phone.indexOf('\n  }', phone.indexOf('@media (max-width: 900px) {')))
   assert.match(block, /main, main\.sidebar-collapsed \{ grid-template-columns: minmax\(0, 1fr\); \}/)
   assert.match(block, /main > aside \{ position: absolute;[^}]*width: min\(340px, calc\(100vw - 48px\)\)/)
-  assert.match(block, /#sidebarToggle \{ right: min\(340px, calc\(100vw - 48px\)\); \}/)
+  assert.match(block, /#sidebarToggle \{ right: calc\(min\(340px, 100vw - 48px\) \+ 8px\); \}/)
 })
 
 test('detail preserves every recorded line in summaries, plans and validations while lean remains a preview', () => {
@@ -7704,6 +7704,8 @@ test('tarefas para discutir ocupam uma linha por fase e a escolha de abrir conti
   const needs = () => ui.nodes.get('#needs').innerHTML
   assert.equal(ui.nodes.get('#needsCount').textContent, '6')
   assert.match(html, /aside > #availableBox \{ flex-shrink: 10000; \}/, 'sem altura para tudo, a lista dos agentes cede espaço primeiro')
+  assert.match(html, /aside > :is\(#needsBox, #availableBox, #eventsBox\):is\(:has\(> \.section-content\.collapsed\), :has\(\.empty\)\) \{ flex: 0 0 auto; min-height: 0; \}/, 'seção fechada ou vazia não reserva altura')
+  assert.match(html, /:is\(#needs, #available\) > :first-child > \.avail-group \{ padding-top: 0; \}/, 'só o primeiro grupo da lista dispensa o respiro acima')
   assert.equal(ui.nodes.get('#availableBox').hidden, true, 'sem trabalho para agentes, a seção deles não ocupa espaço')
   assert.match(needs(), /title="Cadastro &lt;b&gt; · 2 tarefas"[\s\S]*?<span>Cadastro &lt;b&gt;<\/span><em>2<\/em>/)
   assert.match(needs(), /title="Pagamento · 1 tarefa"/)
@@ -8170,7 +8172,10 @@ test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o 
     assert.match(mask, /stroke-linecap='round' stroke-linejoin='round'/)
   }
   assert.match(css, /:is\(\.run-trigger, \.header-menu > summary, \.filter-toggle, \.agent-limit-menu > summary\):is\(:hover, :focus-visible\) \.control-chevron \{ transform: translateY\(2px\); \}/)
-  assert.match(css, new RegExp(`:is\\(${list}\\):not\\(:disabled\\):is\\(:hover, :focus-visible\\)::before \\{ transform: translateY\\(-2px\\); \\}`), 'todos os botões com ícone do cabeçalho e da tela dividida animam o hover em pixels inteiros')
+  assert.match(css, new RegExp(`:is\\(${list}\\):not\\(:disabled\\):is\\(:hover, :focus-visible\\)::before \\{ transform: translateY\\(var\\(--icon-lift, -2px\\)\\); \\}`), 'todos os botões com ícone do cabeçalho e da tela dividida animam o hover em pixels inteiros')
+  // Sem texto ao lado, o ícone precisa ficar no centro: o botão é quadrado, sem espaço reservado ao texto escondido e sem deslocamento no hover.
+  for (const id of ['alertsButton', 'openSplit'])
+    assert.match(css, new RegExp(`header #${id} \\{ width: var\\(--control-height\\); padding: 0; gap: 0; justify-content: center; font-size: 0; --icon-lift: 0px; \\}`), `${id} sem texto`)
   assert.match(css, /\.filter-toggle\):is\(:hover, :focus-visible\) \.filter-eye \{ color: var\(--text\); transform: translateY\(-2px\); \}/)
   assert.match(css, /header \{ grid-area: 1 \/ 1;[^}]*height: 64px; padding: 0 24px 1px; border-bottom: 1px solid/, 'a área útil de 62px centraliza os controles de 36px em pixel inteiro')
   const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n    header :is(.control-chevron'))

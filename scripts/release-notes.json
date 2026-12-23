@@ -38,6 +38,7 @@
           "Alerts, a button at the top of the dashboard, makes the browser warn you when a task waits for your answer, is blocked, fails or is rejected, and when the plan ends. Clicking the alert opens the task. The dashboard must stay open in a tab",
         "Opening a large run says that it is loading instead of showing an empty board. On phones the run list fits the screen, and long paths no longer scroll the event history sideways",
         "The sidebar opens with Needs you: blocked tasks come first with the reason and the question, and tasks to discuss are grouped by phase. The event log shows the day and time of each event",
+        "Icon-only header buttons are square and centered, and every sidebar section shares the same margins and ends in the same column",
           "Near the end of the plan, the Spec card and its prompt warn when waiting would make the check start with the version already live",
           "Opening a Spec QA review shows the approved environment, the number of scenarios and what is still open. If the contract file already exists, the message says that nothing was saved and what to do",
           "In staging, Spec QA undoes what the product lets it undo and lists in the report every record that stays",

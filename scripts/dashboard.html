@@ -208,7 +208,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   header h1 { display: flex; align-items: center; gap: 10px; margin-right: 4px;
               font: 800 26px/1 var(--font-display); letter-spacing: -.04em; color: var(--text); }
   header h1 svg { width: 22px; height: 30px; }
-  header .run-controls { display: flex; align-items: center; gap: 8px; flex: 0 1 400px; min-width: 0; }
+  header .run-controls { display: flex; align-items: center; gap: 12px; flex: 0 1 400px; min-width: 0; }
   header .run-menu { position: relative; flex: 1; min-width: 0; }
   #openSplit { flex: none; white-space: nowrap; }
   header .run-trigger { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--control-height); padding: 0 12px;
@@ -907,10 +907,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   /* O sino cortado mostra que os avisos estão desligados; ligado, ele ganha a cor de destaque. */
   #alertsButton { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.268 21a2 2 0 0 0 3.464 0'/%3E%3Cpath d='M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742'/%3E%3Cpath d='m2 2 20 20'/%3E%3Cpath d='M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05'/%3E%3C/svg%3E"); }
   #alertsButton[aria-pressed="true"] { --header-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.268 21a2 2 0 0 0 3.464 0'/%3E%3Cpath d='M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'/%3E%3C/svg%3E"); color: var(--accent); }
-  @media (max-width: 1500px) { #alertsButton { font-size: 0; gap: 0; padding-inline: 11px; } }
+  /* Sem o texto, o botão vira um quadrado com o ícone no centro, e o ícone não se desloca no hover: sozinho, ele pareceria torto. */
+  @media (max-width: 1500px) { header #alertsButton { width: var(--control-height); padding: 0; gap: 0; justify-content: center; font-size: 0; --icon-lift: 0px; } }
   /* Onde o cabeçalho fica apertado, o botão de dividir a tela fica só com o ícone, para o nome do plano continuar legível. */
   @media (max-width: 560px), (min-width: 1101px) and (max-width: 1365px) {
-    #openSplit { font-size: 0; gap: 0; padding-inline: 11px; }
+    header #openSplit { width: var(--control-height); padding: 0; gap: 0; justify-content: center; font-size: 0; --icon-lift: 0px; }
   }
   @media (max-width: 460px) {
     #agentUsageLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
@@ -924,7 +925,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   header :is(.run-trigger, .header-menu > summary, .filter-toggle, .agent-limit-menu > summary):is(:hover, :focus-visible) .control-chevron { transform: translateY(2px); }
   header :is(.run-menu[open] .run-trigger, .header-menu[open] > summary, .filter-toggle[aria-expanded="true"], .agent-limit-menu[open] > summary):is(:hover, :focus-visible) .control-chevron { transform: rotate(180deg) translateY(2px); }
   header :is(.header-menu > summary, .filter-toggle):is(:hover, :focus-visible) .filter-eye { color: var(--text); transform: translateY(-2px); }
-  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #alertsButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid):not(:disabled):is(:hover, :focus-visible)::before { transform: translateY(-2px); }
+  :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #alertsButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid):not(:disabled):is(:hover, :focus-visible)::before { transform: translateY(var(--icon-lift, -2px)); }
   @media (prefers-reduced-motion: reduce) {
     header :is(.control-chevron, .filter-eye), :is(#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #alertsButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid)::before { transition: none; }
     header :is(.run-trigger, .header-menu > summary, .filter-toggle, .agent-limit-menu > summary):is(:hover, :focus-visible) .control-chevron,
@@ -947,7 +948,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .filter-toggle { display: flex; align-items: center; gap: 7px; }
   .filter-toggle[aria-expanded="true"] { border-color: var(--text); background: var(--card); }
   header .run-menu[open] .run-trigger, .agent-limit-menu[open] > summary { border-color: var(--text); }
-  header .run-trigger:focus-visible, .filter-toggle:focus-visible, .agent-limit-menu > summary:focus-visible { outline-color: var(--text); }
   .filter-panel { position: absolute; z-index: 16; top: calc(100% + 8px); right: 0; width: 280px; padding: 14px;
                   border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel); box-shadow: 0 14px 36px rgba(0, 0, 0, .45); }
   .filter-panel[hidden] { display: none; }
@@ -1109,6 +1109,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
     border-top-color: currentColor; animation: activity-spin 1.2s linear infinite;
   }
   @keyframes activity-spin { to { transform: rotate(360deg); } }
+  .orch > [data-i18n] { margin-right: 3px; }
   .orch time { color: inherit; margin-left: 3px; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
 
   footer { grid-area: 3 / 1; height: 48px; display: flex; align-items: center; gap: 18px; padding: 0 24px;
@@ -1177,7 +1178,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
 
   /* ---- painel direito: somente estado e eventos; os detalhes da tarefa ficam no modal. */
   aside { display: flex; flex-direction: column; gap: 14px; border-left: 0; background: var(--panel);
-          padding: 22px 20px; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
+          padding: 22px 12px 22px 24px; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
   /* Setas que recolhem a lateral e os agentes: alvo de 28px, seta de 14px centralizada em pixel inteiro, hover e foco visíveis. */
   /* As duas setas são o mesmo botão: 32px quadrado, borda fina, cantos de 10px; só a direção da seta muda. */
   :is(#sidebarToggle, #hubToggle) { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0;
@@ -1201,30 +1202,33 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   @media (max-width: 900px) {
     main, main.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
     main > aside { position: absolute; z-index: 11; top: 0; right: 0; bottom: 0; width: min(340px, calc(100vw - 48px)); }
-    #sidebarToggle { right: min(340px, calc(100vw - 48px)); }
+    #sidebarToggle { right: calc(min(340px, 100vw - 48px) + 8px); }
   }
   /* Uma linha por tarefa: o ponto diz o estado, o nome abre o card e a seta mostra o que falta. */
   .avail { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; flex: none; border-top: 1px solid var(--line);
            font-size: 11px; line-height: 1.5; color: #bdb5a8; user-select: none; -webkit-user-select: none; }
   .avail-open { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 8px minmax(32px, auto) minmax(0, 1fr); gap: 8px; align-items: center;
-                min-height: 32px; padding: 6px; border-radius: 4px; cursor: pointer; transition: background-color .15s var(--ease); }
-  .avail-open[aria-expanded] { grid-column: 1 / -1; grid-template-columns: 8px minmax(32px, auto) minmax(0, 1fr) auto auto; padding-right: 8px; }
+                min-height: 32px; padding: 6px 0; border-radius: 4px; cursor: pointer; transition: background-color .15s var(--ease); }
+  .avail-open[aria-expanded] { grid-column: 1 / -1; grid-template-columns: 8px minmax(32px, auto) minmax(0, 1fr) auto auto; }
   .avail-open em { font-style: normal; color: var(--dim); }
   .avail-open::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--role); }
   .avail-open b { color: var(--text); font-weight: 600; }
   .avail-open span { color: var(--text); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .avail-toggle { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 28px; height: 32px; border-radius: 4px; color: var(--dim); cursor: pointer; }
+  .avail-toggle { all: unset; box-sizing: border-box; display: grid; place-items: center end; width: 28px; height: 32px; border-radius: 4px; color: var(--dim); cursor: pointer; }
   .avail-open .control-chevron, .avail-toggle .control-chevron { width: 12px; height: 12px; flex: none; color: var(--dim); transition: transform .22s var(--ease); }
   .avail :is(.avail-open, .avail-toggle) .control-chevron path { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke; }
   .avail :is(.avail-open, .avail-toggle)[aria-expanded="true"] .control-chevron { transform: rotate(180deg); }
-  .avail :is(.avail-open, .avail-toggle):hover { background: color-mix(in srgb, var(--accent) 5%, var(--bg)); }
-  .avail :is(.avail-open, .avail-toggle):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-  .avail-body { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; padding: 2px 8px 10px 22px; overflow-wrap: anywhere; }
+  .avail .avail-open:hover { background: color-mix(in srgb, var(--accent) 5%, var(--bg)); }
+  .avail .avail-open:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  /* A área de clique é maior que a seta, que fica na coluna das demais: o destaque vai na própria seta para não parecer fora do centro. */
+  .avail .avail-toggle:hover .control-chevron { color: var(--text); }
+  .avail .avail-toggle:focus-visible .control-chevron { color: var(--text); outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  .avail-body { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; padding: 2px 0 10px 16px; overflow-wrap: anywhere; }
   .avail-body[hidden] { display: none; }
   .avail-body > .avail-open { grid-template-columns: minmax(32px, auto) minmax(0, 1fr); min-height: 26px; padding: 3px 6px; margin: 0 0 -4px -6px; }
   .avail-body > .avail-open::before { content: none; }
-  .avail-group { display: flex; justify-content: space-between; flex: none; padding: 10px 8px 4px 0; color: var(--role); font-size: 11px; }
-  .avail-group:first-child { padding-top: 0; }
+  .avail-group { display: flex; justify-content: space-between; flex: none; padding: 10px 0 4px; color: var(--role); font-size: 11px; }
+  :is(#needs, #available) > :first-child > .avail-group { padding-top: 0; }
   .avail-group b { color: var(--dim); font-weight: 500; }
   #needsCount { margin-left: auto; color: var(--accent); font: 600 11px/1 var(--font-mono); letter-spacing: 0; }
   @media (prefers-reduced-motion: reduce) { .avail-open, .avail .control-chevron { transition: none; } }
@@ -1240,13 +1244,20 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   aside .section-content { flex: 1; min-height: 0; }
   aside .summary-inner { display: flex; flex-direction: column; }
   .section-content:not(#summaryContent) > .summary-inner > :first-child { margin-top: 8px; }
-  #events, #available, #needs { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding-right: 8px; }
+  #events, #available, #needs { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+  /* A barra de rolagem das listas ocupa a margem da lateral: linhas, títulos e resumo terminam na mesma coluna, com 24px livres dos dois lados. */
+  aside > :is(#needsBox, #availableBox, #eventsBox) { margin-right: -12px; }
+  aside > :is(#needsBox, #availableBox, #eventsBox) > .section-toggle { width: calc(100% - 12px); }
   /* As listas de tarefas ocupam só o que precisam e cedem espaço ao histórico; o que não cabe rola dentro delas. */
   :is(#needs, #available) { display: flex; flex-direction: column; flex: 0 1 auto; }
-  aside > :is(#needsBox, #availableBox) { flex: 0 1 auto; min-height: 96px; }
+  aside > :is(#needsBox, #availableBox) { flex: 0 1 auto; min-height: 84px; }
+  aside > #eventsBox { min-height: 140px; }
   /* Quando falta altura, a lista dos agentes cede primeiro: o que espera a pessoa continua à vista. */
   aside > #availableBox { flex-shrink: 10000; }
+  aside > :is(#needsBox, #availableBox, #eventsBox):is(:has(> .section-content.collapsed), :has(.empty)) { flex: 0 0 auto; min-height: 0; }
   aside > :is(#needsBox, #availableBox)[hidden] { display: none; }
+  /* "Pronto para discutir" com dois dígitos cabe em uma linha; na tela estreita a coluna direita precisa do espaço. */
+  @media (min-width: 901px) { #statusBox .counts { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
   /* Na tela estreita a lateral inteira já rola: a lista mostra várias linhas em vez de se espremer. */
   @media (max-width: 900px) { aside > :is(#needsBox, #availableBox) { flex: none; min-height: 0; } :is(#needs, #available) { max-height: 45vh; } }
   #agentsBox { flex: 0 0 auto; min-height: 0; }
@@ -1601,6 +1612,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
     header #runOptions { top: 58px; left: 10px; right: 10px; width: auto; }
     header #runLabel { display: none; }
     header .orch { font-size: 10.5px; padding: 0 8px; }
+    /* Na tela estreita, o relógio e o ponto bastam: com o texto, o conteúdo saía da caixa. */
+    @media (max-width: 480px) {
+      header .orch { font-size: 0; }
+      header .orch > [data-i18n] { margin: 0; }
+      header .orch time { font-size: 10.5px; margin-left: 0; }
+    }
     header .header-guide #resBtn { min-width: 96px; }
     footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto;
       align-content: center; gap: 5px 10px; height: auto; min-height: 58px; padding: 7px 12px; }
