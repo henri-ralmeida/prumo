@@ -3151,7 +3151,6 @@
   "The plan list says how many tasks are waiting for you when no agent is planning, executing or reviewing, and every phase shows how many of its tasks are in prumo": "A lista de planos diz quantas tarefas esperam você quando nenhum agente está planejando, executando ou revisando, e toda fase mostra quantas tarefas já estão no prumo",
   "Without measured activity, Results shows the estimated coordination avoided, the tasks in prumo and the elapsed time instead of repeating Not measured": "Sem atividade medida, Resultados mostra a estimativa de coordenação poupada, as tarefas no prumo e o tempo corrido, em vez de repetir Não aferido",
   "Nothing is waiting for you": "Nada esperando você",
-  "blocked tasks": "bloqueadas",
   "to discuss": "para discutir",
   "to review": "para revisar",
   "to execute": "para executar",
@@ -3199,5 +3198,7 @@
   "Copy prompt for the new round": "Copiar prompt da nova rodada",
   "Run Spec QA or Spec Security again in the middle of the plan, as many times as you need. The card tells which corrections are still open and which findings would leave without becoming a task": "Rode o Spec QA ou o Spec Segurança de novo no meio do plano, quantas vezes precisar. O cartão avisa quais correções ainda estão em aberto e quais achados sairiam sem virar tarefa",
   "See in one place what stopped, why, which task to settle first and what it holds, and copy your answer to the chat. Find any task by number or name, with the magnifier in the header or the / key": "Veja em um lugar só o que travou, por quê, qual tarefa resolver primeiro e o que ela segura, e copie a sua resposta para o chat. Busque qualquer tarefa pelo número ou pelo nome, na lupa do cabeçalho ou com a tecla /",
-  "Tell me in plain words why it paused. The plan of this task has to be discussed and approved again before it continues: do that with me, and only then resume it.": "Me diga em palavras simples por que ela pausou. O plano desta tarefa precisa ser discutido e aprovado de novo antes de continuar: faça isso comigo e só então retome."
+  "Tell me in plain words why it paused. The plan of this task has to be discussed and approved again before it continues: do that with me, and only then resume it.": "Me diga em palavras simples por que ela pausou. O plano desta tarefa precisa ser discutido e aprovado de novo antes de continuar: faça isso comigo e só então retome.",
+  "Stuck": "Travadas",
+  "start with {0} · holds {1}": "comece pela {0} · segura {1}"
 }
