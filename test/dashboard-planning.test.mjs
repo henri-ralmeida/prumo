@@ -7666,6 +7666,36 @@ test('large gaps between activity milestones are unknown and never counted as ag
   }
 })
 
+test('ao abrir a página, o quadro diz que está carregando até a execução chegar, e não quando ela não existe', async () => {
+  // Uma execução grande leva segundos para chegar: sem o texto, o quadro vazio parece plano sem tarefas ou painel travado.
+  for (const status of [200, 404]) {
+    const ui = dashboard('pt-BR')
+    const state = { run: 'grande', createdAt: instant(0), plan: {}, tasks: { A: task('A', 'done') }, derived: { A: { effective: 'done' } } }
+    const seen = []
+    ui.run('STATE = null; SELECTED_ROOT = "root"; SELECTED_RUN = "grande"; fetch = inputFetch', { inputFetch: async input => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === '/api/runs') return { ok: true, json: async () => ({ currentRoot: 'root', current: 'grande', runs: [{ root: 'root', run: 'grande', plan: 'grande', updatedAt: instant(0), taskCount: 1, doneCount: 0 }] }) }
+      if (path === '/api/state') seen.push(...JSON.parse(ui.run("JSON.stringify([$('#runLoading').hidden, $('#runLoadingStatus').hidden, STATE === null])")).slice(0, 2))
+      return { ok: status === 200, status, headers: { get: () => null }, json: async () => path === '/api/state' ? state : [] }
+    } })
+    ui.run("$('#runLoading').hidden = $('#runLoadingStatus').hidden = $('#runNotFound').hidden = true")
+    await ui.run('tick()')
+    assert.deepEqual(seen.slice(0, 2), [false, false], `resposta ${status}: avisa enquanto espera`)
+    assert.equal(ui.nodes.get('#runLoading').hidden, true, `resposta ${status}: some quando a resposta chega`)
+    if (status === 404) {
+      await ui.run('tick()')
+      assert.deepEqual(seen.slice(2), [true, true], 'execução inexistente não volta a dizer que está carregando')
+    }
+  }
+})
+
+test('o histórico quebra caminhos longos e a lista de execuções usa a largura da tela estreita', () => {
+  // Um caminho sem espaços criava rolagem lateral no histórico, e no celular a lista saía pela borda esquerda.
+  const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
+  assert.match(css, /\.ev \.ev-detail \{ color: var\(--dim\); overflow-wrap: anywhere; \}/)
+  assert.match(css, /@media \(max-width: 700px\) \{[^@]*header \.run-menu \{ position: static; \}\s*header #runOptions \{ top: 58px; left: 10px; right: 10px; width: auto; \}/)
+})
+
 test('switching runs clears the previous graph and exposes a loading state until the new run paints', () => {
   const ui = dashboard('pt-BR')
   const stateA = { run: 'run-a', createdAt: instant(0), plan: {}, tasks: { A: task('A', 'done') }, derived: { A: { effective: 'done' } } }

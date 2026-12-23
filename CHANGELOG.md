@@ -30,6 +30,7 @@ Historical tag and commit corrections are documented in [Release history recover
 - Ícones no topo do card abrem o plano, os passos do executor e a revisão, com o que foi revisado e como foi comprovado. As fases têm o botão Mostrar plano, e os cards em execução mostram o passo atual do executor.
 - Mensagens do motor que ainda saíam em inglês agora seguem o idioma escolhido, e planejar uma fase cedo demais mostra quais tarefas ainda esperam respostas.
 - Avisos, um botão no topo do painel, faz o navegador avisar quando uma tarefa espera sua resposta, fica bloqueada, falha ou é reprovada, e quando o plano termina. Clicar no aviso abre a tarefa. O painel precisa ficar aberto em uma aba.
+- Ao abrir uma execução grande, o painel diz que está carregando em vez de mostrar um quadro vazio. No celular, a lista de execuções cabe na tela, e caminhos longos não criam mais rolagem lateral no histórico.
 - No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza.
 - O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.

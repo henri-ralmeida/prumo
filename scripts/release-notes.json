@@ -36,6 +36,7 @@
           "Icons at the top of the task card open the plan, the executor steps and the review, with what was reviewed and how it was proven. Phases have a Show plan button, and running cards show the executor's current step",
           "Engine messages that still appeared in English now follow the language you chose, and planning a phase too early names the tasks still waiting for answers",
           "Alerts, a button at the top of the dashboard, makes the browser warn you when a task waits for your answer, is blocked, fails or is rejected, and when the plan ends. Clicking the alert opens the task. The dashboard must stay open in a tab",
+        "Opening a large run says that it is loading instead of showing an empty board. On phones the run list fits the screen, and long paths no longer scroll the event history sideways",
           "Near the end of the plan, the Spec card and its prompt warn when waiting would make the check start with the version already live",
           "Opening a Spec QA review shows the approved environment, the number of scenarios and what is still open. If the contract file already exists, the message says that nothing was saved and what to do",
           "In staging, Spec QA undoes what the product lets it undo and lists in the report every record that stays",
