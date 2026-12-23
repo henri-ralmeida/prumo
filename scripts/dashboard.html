@@ -750,9 +750,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE. -->
   .stuck summary { cursor: pointer; }
   .stuck .task-rows { margin-top: 8px; }
   @media (max-width: 600px) { .find-body { padding: 20px 16px; } .task-row { grid-template-columns: 8px minmax(36px, auto) minmax(0, 1fr); gap: 2px 10px; } .task-row em { grid-column: 3; } }
-  .stuck-open { all: unset; box-sizing: border-box; display: block; padding: 6px; border-radius: 4px; color: var(--accent); font-size: 12px; cursor: pointer; }
-  .stuck-open:hover { text-decoration: underline; text-underline-offset: 4px; }
-  .stuck-open:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  .stuck-open { display: block; width: 100%; margin: 8px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--blocked) 55%, var(--line)); border-radius: 8px; background: color-mix(in srgb, var(--blocked) 12%, var(--card)); color: var(--text); font: 500 12px/1.4 var(--font-mono); text-align: center; cursor: pointer; }
+  .stuck-open:hover { border-color: var(--blocked); background: color-mix(in srgb, var(--blocked) 22%, var(--card)); }
+  .stuck-open:focus-visible { outline: 2px solid var(--blocked); outline-offset: 2px; }
   #readDialog[data-kind="steps"] { --entity: var(--running); --edge: #8a4f2c; }
   #readDialog[open] { display: flex; }
   #readDialog::backdrop { background: #0009; }
