@@ -58,7 +58,7 @@ Historical tag and commit corrections are documented in [Release history recover
 
 - Clique em qualquer uma das seis entidades do quadro para ler o que ela faz, quando entra e o que você recebe dela. O painel tem o formato e a cor do card e leva à tarefa em andamento.
 - Leia um achado por linha, com o texto na largura toda do painel, e veja no próprio achado a prova, o alarme falso ou o que faltou.
-- Veja o número de problemas comprovados de cada gravidade, na cor dela, no topo e no fim de cada relatório, e use Selecionar todas para escolher de uma vez todas as correções disponíveis.
+- Veja o número de problemas comprovados de cada gravidade, na cor dela, no topo de cada relatório. Compare os achados um por linha, abra os detalhes pela seta, escolha todos ou por gravidade e crie as tarefas na barra que fica sempre embaixo.
 - No Spec Segurança, clique em qualquer classificação sublinhada para aprender o que ela significa. A falha abre com uma frase simples, e uma única seta guarda o restante: o que é, como foi encontrada no seu sistema, o que pode causar e como resolver. O dicionário cobre toda a lista oficial de tipos de falha, os artigos da LGPD e as notas, e funciona sem internet.
 - Veja as ligações do Spec QA e do Spec Segurança nas próprias cores, com o fluxo pontilhado enquanto eles investigam ou aguardam correções.
 - O card do Orquestrador agora é um octógono, e o contorno de todos os cards tem a mesma espessura em todos os lados.

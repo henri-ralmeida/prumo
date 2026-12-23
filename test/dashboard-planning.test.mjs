@@ -107,8 +107,10 @@ test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orqu
   assert.doesNotMatch(ui.nodes.get('#securityCards').innerHTML, /data-security-select="F3"/)
   ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F2' }, checked: true } })")
   const button = ui.nodes.get('#copySecurityPrompt'), prompt = ui.nodes.get('#securityPrompt'), status = ui.nodes.get('#securityCopyStatus')
-  assert.equal(button.textContent, 'Criar tarefas e copiar prompt')
+  assert.equal(button.textContent, 'Criar 1 tarefa e copiar prompt')
   assert.equal(button.disabled, false)
+  assert.match(ui.nodes.get('#securityPickCount').textContent, /^1 achado escolhido$/)
+  assert.match(ui.nodes.get('#securityPickNote').textContent, /entram na fase FS\./, 'A barra diz onde as tarefas vão aparecer')
   assert.equal(prompt.value, '', 'Não existe prompt antes de as tarefas existirem')
   const requests = [], copied = [], tags = ['security-finding:2:F2']
   const navigator = { clipboard: { writeText: async text => { copied.push(text) } } }
@@ -142,6 +144,8 @@ test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orqu
   assert.match(ui.nodes.get('#hubPaths').innerHTML, /class="s-flow" data-role="security"/)
   assert.equal(ui.nodes.get('#securitySub').textContent, 'correções em andamento')
   assert.equal(button.textContent, 'Copiar prompt de novo')
+  assert.equal(ui.nodes.get('#securityPickCount').textContent, 'Correções na fase FS: T20')
+  assert.match(ui.nodes.get('#securityPickNote').textContent, /Cole o prompt no chat principal/)
   const existing = prompt.value
   assert.equal(existing, copied[0], 'Copiar de novo entrega o mesmo prompt')
   requests.length = 0
@@ -162,7 +166,7 @@ test('o clique cria as tarefas dos achados marcados e copia o prompt para o Orqu
 
 test('o Spec aparece investigando enquanto roda, e ao terminar só os achados comprovados podem ser selecionados', () => {
   const ui = dashboard('pt-BR'), state = createGuideDemoData('security'), proof = { steps: ['passo'], runs: 2, observed: 'x', control: 'x', cause: 'arquivo:1', affected: 'x', regression: 'x' }
-  const show = () => { ui.render(state); ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()") }
+  const show = () => { ui.render(state); ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()") }, button = id => ui.nodes.get('#' + id).hidden
   state.securityAuditView = { state: 'running', advisory: true, graphClosed: true, attempts: [{ n: 1 }], findings: [] }
   show()
   assert.equal(ui.nodes.get('#securityNode').classList.contains('live'), true)
@@ -173,10 +177,12 @@ test('o Spec aparece investigando enquanto roda, e ao terminar só os achados co
       { id: 'F3', title: 'Dúvida', proof: { verdict: 'inconclusive', tried: 'x', missing: 'Regra aprovada' } }] }
   show()
   const locked = ui.nodes.get('#securityCards').innerHTML
-  assert.match(locked, /type="checkbox" disabled> Criar uma correção para F1[\s\S]*Travado até resolver F3[\s\S]*showLockHelp\('security', this\)/, 'A dúvida trava a escolha e explica como liberar')
+  assert.match(locked, /type="checkbox" disabled aria-label="Criar uma correção para F1"/, 'A dúvida trava a escolha')
+  assert.doesNotMatch(locked, /data-select-all/, 'Sem escolha possível, os atalhos não aparecem')
   assert.equal(ui.nodes.get('#copySecurityPrompt').disabled, true)
   assert.equal(ui.nodes.get('#securityLockButton').hidden, false)
-  assert.equal(ui.nodes.get('#securityLockNote').textContent, 'Travado até resolver F3')
+  assert.equal(ui.nodes.get('#securityPickCount').textContent, 'Falta resolver: F3')
+  assert.deepEqual([button('copySecurityPrompt'), button('securityDoubtButton')], [true, false], 'A barra troca o botão de criar pelo que leva à dúvida')
   ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F1' }, checked: true } })")
   assert.deepEqual([...ui.run("selectedFindings('security')")], [], 'Nada é selecionado enquanto houver dúvida')
   state.securityAuditView.findings[2].proof.setAside = 'Sem regra <ainda>'
@@ -193,7 +199,9 @@ test('o Spec aparece investigando enquanto roda, e ao terminar só os achados co
   delete state.securityAuditView.findings[2].proof.setAside
   state.securityAuditView.findings.shift()
   show()
-  assert.equal(ui.nodes.get('#securityPromptSection').hidden, true, 'Sem achado comprovado não há tarefa a criar')
+  assert.equal(ui.nodes.get('#securityPromptSection').hidden, false, 'A dúvida sozinha continua à vista, mesmo com a lista recolhida')
+  assert.equal(button('copySecurityPrompt'), true, 'Sem achado comprovado não há tarefa a criar')
+  assert.match(ui.nodes.get('#securityPickNote').textContent, /decide se isso vira correção/)
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), true, 'A dúvida em aberto continua chamando a pessoa')
   state.securityAuditView.findings.pop()
   show()
@@ -244,39 +252,61 @@ test('marcar todas escolhe só o que pode virar correção, espera as dúvidas e
       ui.run("CURRENT_RUN = 'entrega'; " + (role === 'qa' ? 'paintQaReview()' : 'paintSecurityBoard()'))
     }
     show()
-    const buttons = [{}, {}], inputs = ['1', '2', '3'].map(id => ({ checked: false, dataset: { [field]: id } }))
-    ui.nodes.get(dialog).querySelectorAll = selector => selector === '[data-select-all]' ? buttons : inputs
-    const toggle = () => ui.run("toggleAllFindings('" + role + "')"), chosen = () => [...ui.run("selectedFindings('" + role + "')")]
+    const control = level => ({ dataset: { level }, setAttribute(name, value) { this[name] = value } })
+    const levels = ['all', 'high', 'medium', 'none'].map(control), inputs = ['1', '2', '3'].map(id => ({ checked: false, dataset: { [field]: id } }))
+    // Cada linha guarda os próprios detalhes, como na página.
+    const rows = ['1', '5'].map(id => {
+      const more = { hidden: true }, action = { dataset: { finding: id }, focus() { this.focused = true }, closest: () => card }
+      const card = { dataset: role === 'qa' ? { qaCard: id } : { auditFinding: id }, scrollIntoView() {}, querySelector: selector => selector === '.finding-more' ? more : toggle }
+      const toggle = { closest: selector => selector === '.finding-card' ? card : role === 'qa' ? {} : null, setAttribute(name, value) { this[name] = value } }
+      return { more, toggle, action }
+    })
+    ui.nodes.get(dialog).querySelectorAll = selector => ({ '[data-select-all]': levels, '.finding-toggle': rows.map(row => row.toggle), '.finding-doubt .lbtn': [rows[1].action] })[selector] ?? inputs
+    const pick = level => ui.run("pickFindings('" + role + "', '" + level + "')"), chosen = () => [...ui.run("selectedFindings('" + role + "')")]
+    const content = () => ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML
     show()
-    const html = ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML
+    const html = content()
     const count = severity => html.match(new RegExp('<li class="sev-' + severity + '[^"]*"><b>(\\d+)'))?.[1]
     assert.deepEqual(['critical', 'high', 'medium', 'low'].map(count), ['0', '2', '0', '1'])
-    const end = ui.nodes.get('#' + role + 'EndOverview').innerHTML
-    assert.ok(end && html.includes(end), 'O fim repete o mesmo resumo do topo, junto da criação das tarefas')
     assert.match(html, /fora da conta: 2/)
-    assert.match(html, new RegExp('data-select-all="' + role + '"'), 'O botão do topo fica junto do resumo')
-    assert.match(page.split('id="' + role + 'PromptSection"')[1].split('</section>')[0], new RegExp('data-select-all="' + role + '"'), 'O botão do fim fica junto da criação das tarefas')
     assert.equal(/data-term="severity"/.test(html), role === 'security', 'As explicações das classificações são do Spec Segurança')
-    assert.deepEqual(buttons.map(button => button.disabled), [true, true], 'Com dúvida em aberto, o topo e o fim ficam travados')
-    toggle()
-    assert.deepEqual(chosen(), [])
+    const scroll = page.split('<dialog id="' + role + 'Dialog"')[1].split('</dialog>')[0]
+    assert.match(scroll, new RegExp('\\n  </div>\\n  <section id="' + role + 'PromptSection"'), 'A barra fica fora da área que rola, para o botão estar sempre à vista')
+    pick('all')
+    assert.deepEqual(chosen(), [], 'Com dúvida em aberto, nada é escolhido')
+    ui.run("goToDoubt('" + role + "', '5')")
+    assert.deepEqual([rows[1].more.hidden, rows[1].toggle['aria-expanded'], rows[1].action.focused], [false, 'true', true], 'O botão da barra abre a dúvida e leva até ela')
+    ui.run("goToDoubt('" + role + "', 'inexistente')")
     findings.at(-1).proof.setAside = 'Depois'
     show()
-    assert.deepEqual(buttons.map(button => [button.disabled, button.hidden, button.textContent]), [[false, false, 'Selecionar todas (3)'], [false, false, 'Selecionar todas (3)']])
-    toggle()
+    assert.deepEqual([...content().matchAll(/data-level="(\w+)"[^>]*>([^<]+)</g)].map(match => match.slice(1)),
+      [['all', 'Selecionar todas (3)'], ['high', 'alto ou acima (2)'], ['none', 'Limpar']], 'Só aparecem os atalhos que mudam a escolha')
+    pick('high')
+    assert.deepEqual(chosen(), ['1', '2'])
+    assert.deepEqual(levels.map(button => button['aria-pressed']), ['false', 'true', 'false', 'false'])
+    assert.match(ui.nodes.get('#' + role + 'PickCount').textContent, /^2 achados escolhidos$/)
+    assert.equal(ui.nodes.get(role === 'qa' ? '#copyQaPrompt' : '#copySecurityPrompt').textContent, 'Criar 2 tarefas e copiar prompt')
+    pick('all')
     assert.deepEqual(chosen(), ['1', '2', '3'])
     assert.ok(inputs.every(input => input.checked))
-    assert.ok(buttons.every(button => button.textContent === 'Limpar seleção'))
-    const before = ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML
+    ui.run('toggleFindingDetails(button)', { button: rows[0].toggle })
+    assert.equal(rows[0].more.hidden, false)
+    const before = content()
+    rows[0].more.hidden = true
     show()
-    assert.equal(ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML, before, 'Escolher não recria o relatório, para manter o foco e os detalhes abertos')
+    assert.equal(content(), before, 'Escolher não recria o relatório, para manter o foco')
+    assert.equal(rows[0].more.hidden, false, 'A atualização ao vivo mantém aberto o que a pessoa está lendo')
     assert.ok(inputs.every(input => input.checked), 'A atualização ao vivo mantém a escolha')
-    toggle()
+    ui.run('toggleFindingDetails(button)', { button: rows[0].toggle })
+    assert.deepEqual([rows[0].more.hidden, rows[0].toggle['aria-expanded']], [true, 'false'])
+    pick('none')
     assert.deepEqual(chosen(), [])
     assert.ok(inputs.every(input => !input.checked))
+    assert.ok(levels.every(button => button['aria-pressed'] === 'false'))
     for (const finding of findings) delete finding.proof
     show()
-    toggle()
+    assert.match(content(), /data-level="critical"[^>]*>Só críticos \(1\)</)
+    pick('all')
     assert.equal(chosen().length, 5, 'Relatórios anteriores à comprovação continuam aceitando a escolha direta')
     if (role === 'qa') continue
     Object.assign(findings[0], { accepted: true })
@@ -286,7 +316,7 @@ test('marcar todas escolhe só o que pode virar correção, espera as dúvidas e
     Object.assign(state.securityAuditView, { state: 'blocked', advisory: false, blocking: ['4'] })
     ui.render(state)
     ui.run('paintSecurityBoard()')
-    assert.deepEqual(buttons.map(button => button.hidden), [true, true], 'Correção obrigatória já vem marcada e não se desmarca')
+    assert.doesNotMatch(content(), /data-select-all/, 'Correção obrigatória já vem marcada e não se desmarca')
   }
 })
 
@@ -320,7 +350,7 @@ test('a auditoria que bloqueia a entrega traz os achados bloqueantes marcados e 
   assert.equal(ui.nodes.get('#securityNode').classList.contains('findings-ready'), true, 'Achados bloqueantes sem correção pedem ação')
   ui.run("CURRENT_RUN = 'entrega'; paintSecurityBoard()")
   const cards = ui.nodes.get('#securityCards').innerHTML
-  assert.match(cards, /data-security-select="F1" checked disabled> obrigatório: bloqueia a entrega/)
+  assert.match(cards, /data-security-select="F1" checked disabled[\s\S]*Crítico[\s\S]*obrigatório: bloqueia a entrega/)
   assert.doesNotMatch(cards, /data-security-select="F[23]"/, 'Achado com tarefa de correção ou fora do bloqueio fica fora')
   assert.equal(ui.run("selectedFindings('security').join()"), 'F1')
   ui.run("updateSecuritySelection({ target: { dataset: { securitySelect: 'F1' }, checked: false } })")
@@ -346,7 +376,8 @@ test('o card inteiro seleciona achados para correção e o destaque indica corre
       this.checked = !this.checked
       ui.run(update + '(event)', { event: { target: this } })
     } }
-    const card = { querySelector: selector => selector === 'input[type="checkbox"]' ? input : null }
+    let opened = 0
+    const card = { querySelector: selector => selector === 'input[type="checkbox"]' ? input : { click: () => { opened++ } } }
     const click = (interactive, selection = null) => ui.run('toggleFindingCard(event)', {
       getSelection: () => selection,
       event: { target: { closest: selector => selector === '.finding-card' ? card : interactive ? {} : null } },
@@ -359,6 +390,10 @@ test('o card inteiro seleciona achados para correção e o destaque indica corre
     assert.equal(input.checked, true, 'Selecionar o texto do achado conserva a marcação.')
     click(false)
     assert.equal(ui.run(`selectedFindings('${role}').length`), 0)
+    assert.equal(opened, 0, 'Com escolha disponível, a linha marca o achado')
+    input.disabled = true
+    click(false)
+    assert.equal(opened, 1, 'Sem escolha disponível, a linha abre os detalhes')
   }
 
   ui.run("$('#qaDialog').open = true")
@@ -395,14 +430,27 @@ test('relatório antecipado dos dois Specs libera correções, e a pessoa decide
     assert.equal(ui.run(`selectedFindings('${role}').join()`), 'Q1')
     assert.equal(node('PromptSection').hidden, false)
     assert.equal(node('HoldInput').checked, true, 'Perto do fim, a espera já vem marcada')
-    assert.match(node('HoldText').textContent, /T4 · Card <3>/)
+    assert.match(node('HoldText').textContent, /^Fazer a tarefa em aberto esperar/)
+    assert.equal(node('HoldTasks').textContent, 'T4 · Card <3>')
     assert.deepEqual((await send()).before, ['T4'])
     ui.run(`holdChoice[holdKey('${role}')] = false`)
     assert.equal((await send()).before, undefined)
     show(1, 6)
     ui.run(`delete holdChoice[holdKey('${role}')]; paintCorrections('${role}')`)
     assert.equal(node('HoldInput').checked, false, 'No meio do plano, o resto continua andando')
-    assert.match(node('HoldText').textContent, /e mais 2$/)
+    assert.match(node('HoldText').textContent, /^Fazer as 6 tarefas em aberto esperarem/)
+    assert.match(node('HoldTasks').textContent, /T2 · [\s\S]*T7 · /, 'A lista completa fica a um clique')
+    const report = () => ui.nodes.get(role === 'qa' ? '#qaReviewContent' : '#securityCards').innerHTML, before = report()
+    assert.match(node('OpenNote').innerHTML, /<details class="open-note"><summary>6 tarefas ainda em aberto, fora desta verificação<\/summary><p>[^<]*T2, T3/)
+    const note = { open: true }
+    node('OpenNote').querySelector = () => note
+    show(6, 1)
+    assert.match(node('OpenNote').innerHTML, /<summary>1 tarefa ainda em aberto/)
+    assert.equal(report(), before, 'Uma tarefa concluída atualiza só o aviso, sem refazer o relatório que a pessoa lê')
+    assert.equal(note.open, true)
+    show(1, 6)
+    ui.run(role === 'qa' ? "pickFindings('qa', 'none')" : "pickFindings('security', 'none')")
+    assert.equal(node('Hold').hidden, true, 'Sem achado escolhido, a opção não ocupa a barra')
     show(2, 0)
     assert.equal(node('Hold').hidden, true)
   }

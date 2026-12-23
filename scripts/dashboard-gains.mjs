@@ -247,11 +247,20 @@ export function renderFindingProof(finding, tr, esc, resolveRole, doubts = 1) {
   return `<section class="finding-proof is-${proof.verdict}"><b>${esc(tr(label))}</b><dl>${fields.map(([name, key]) => `<dt>${esc(tr(name))}</dt><dd>${esc(proof[key])}</dd>`).join('')}${steps}${aside}</dl>${doubt}</section>`
 }
 
-/** A correction that waits for the open doubts: the choice stays visible but locked, with a button that says how to unlock it. */
-export function renderLockedSelect(id, role, doubts, tr, esc) {
-  return `<div class="finding-locked"><label class="finding-select"><input type="checkbox" disabled> ${esc(tr('Create a correction for {0}', id))}</label>
-    <span class="lock-note">${esc(tr('Locked until {0} is settled', doubts.join(', ')))}</span>
-    <button type="button" class="lock-help" aria-haspopup="dialog" aria-label="${esc(tr('How to unlock the corrections'))}" onclick="showLockHelp('${role}', this)">?</button></div>`
+/* Uma linha por achado deixa comparar e escolher sem ler o relatório inteiro; a seta abre a prova e os detalhes. */
+export function renderFindingRow({ id, title, className, data = '', pick = '', badge = '', severity = '', note = '', body }, tr, esc) {
+  return `<article class="${className}"${data}>
+      <div class="finding-row"><span class="finding-pick">${pick}</span><b class="finding-id">${esc(id)}</b>
+      <div class="finding-name"><h4 class="finding-title">${esc(title)}</h4>${note}</div>${badge}${severity}
+      <button type="button" class="finding-toggle" aria-expanded="false" aria-label="${esc(tr('Details of {0}', id))}" onclick="toggleFindingDetails(this)"><svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg></button></div>
+      <div class="finding-more" hidden>${body}</div>
+    </article>`
+}
+
+/* A escolha travada continua visível, para a pessoa saber que o achado poderá virar tarefa. */
+export function renderFindingPick(id, attribute, { locked = false, required = false }, tr, esc) {
+  const label = tr('Create a correction for {0}', id)
+  return `<input type="checkbox" ${locked ? '' : `${attribute}="${esc(id)}" `}${required ? 'checked ' : ''}${locked || required ? 'disabled ' : ''}aria-label="${esc(label)}">`
 }
 
 /** A classification that teaches: underlined, it opens a plain-language explanation of what it means. */
@@ -279,6 +288,7 @@ export function renderFindingGroups(findings, card, heading, tr, esc) {
     return list.length ? `<section class="verdict-group verdict-${verdict}"><h3>${esc(tr(look.heading))}</h3><p class="verdict-note">${esc(tr(look.note))}</p>${grid(list)}</section>` : ''
   }).join('')
 }
+
 export function renderTerm(kind, value, label, esc) {
   return `<button type="button" class="term" aria-haspopup="dialog" data-term="${esc(kind)}" data-value="${esc(value)}" onclick="showTerm(this)">${esc(label)}</button>`
 }
@@ -299,7 +309,7 @@ export function renderWeaknessHelp(help, finding, tr, esc) {
     ${part('How to solve it', local ? note('In this system:', local) + note('In general:', prevention) : `<p>${esc(prevention)}</p>`)}</details>`
 }
 
-/** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. Without an action, returns only the content, for a section that already has its own buttons. */
+/** How many problems there are of each severity. False alarms and open doubts stay out, so the report does not look worse than it is. */
 /**
  * What the security audit looked at, in the same shape as the QA scenario results: the proven problems failed, the areas left out were not checked,
  * and the remaining areas were checked. Without this list, a report with few findings would read as proof that everything is safe.
@@ -337,8 +347,7 @@ export function renderFindingOverview(findings, severities, learn, action, tr, e
     return `<li class="sev-${severity}${count ? '' : ' is-zero'}"><b>${count}</b>${learn ? renderTerm('severity', severity, tr(severity), esc) : `<span>${esc(tr(severity))}</span>`}</li>`
   }).join('')
   const aside = findings.length - proven.length
-  const summary = `<h3>${esc(tr('Summary by severity'))}</h3><ul>${tiles}</ul>${aside ? `<p>${esc(tr('Only proven problems count. False alarms and doubts left out: {0}.', aside))}</p>` : ''}`
-  return action === null ? summary : `<section class="finding-overview">${summary}${action}</section>`
+  return `<section class="finding-overview"><h3>${esc(tr('Summary by severity'))}</h3><ul>${tiles}</ul>${aside ? `<p>${esc(tr('Only proven problems count. False alarms and doubts left out: {0}.', aside))}</p>` : ''}${action}</section>`
 }
 
 export function renderSecurityAuditCards(view, tr, esc, locale, selection, floors = {}) {
@@ -379,15 +388,17 @@ export function renderSecurityAuditCards(view, tr, esc, locale, selection, floor
     const meta = [finding.cwe ? renderTerm('cwe', finding.cwe, finding.cwe, esc) : esc(tr('Not recorded')), ...scores,
       ...(finding.severityFloor?.class ? [floor(finding.severityFloor.class)] : []),
       ...(finding.lgpd ?? []).map(article => renderTerm('lgpd', article, `LGPD ${article}`, esc)), ...(finding.taskRefs?.length ? [esc(finding.taskRefs.join(', '))] : [])].join(' · ')
-    return `<article class="security-card security-finding finding-card${verdictClass(finding)}" data-audit-finding="${esc(finding.id)}">
-      <div class="security-card-heading"><b>${esc(finding.id)}</b>${renderVerdictBadge(finding, tr, esc)}${finding.proof?.verdict === 'false-alarm' ? '' : `<span class="sev sev-${severity}">${renderTerm('severity', severity, tr(severity), esc)}</span>`}</div>
-      <h4 class="finding-title">${esc(finding.title)}</h4>${finding.proof && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`}
-      ${!revalidating && selection?.eligible.has(finding.id) ? selection.doubts?.size ? renderLockedSelect(finding.id, 'security', [...selection.doubts], tr, esc) : `<label class="finding-select"><input type="checkbox" data-security-select="${esc(finding.id)}" ${selection.locked ? 'checked disabled' : ''}> ${esc(selection.locked ? tr('Required: blocks the delivery') : tr('Create a correction for {0}', finding.id))}</label>` : ''}
-      <p class="security-finding-meta">${meta}</p>
+    const eligible = !revalidating && selection?.eligible.has(finding.id), locked = selection?.doubts?.size > 0
+    const required = eligible && !locked && selection.locked
+    return renderFindingRow({ id: finding.id, title: finding.title, className: `security-finding finding-card${verdictClass(finding)}`, data: ` data-audit-finding="${esc(finding.id)}"`,
+      pick: eligible ? renderFindingPick(finding.id, 'data-security-select', { locked, required }, tr, esc) : '',
+      badge: renderVerdictBadge(finding, tr, esc),
+      severity: finding.proof?.verdict === 'false-alarm' ? '' : `<span class="sev sev-${severity}">${renderTerm('severity', severity, tr(severity), esc)}</span>`,
+      note: (finding.proof && !finding.fixTask && !finding.accepted ? '' : `<p class="security-resolution">${esc(resolution)}</p>`) + (required ? `<p class="finding-required">${esc(tr('Required: blocks the delivery'))}</p>` : ''),
+      body: `<p class="security-finding-meta">${meta}</p>
       ${renderFindingProof(finding, tr, esc, !revalidating && selection?.doubts?.has(finding.id) ? 'security' : '', selection?.doubts?.size)}
       ${details ? `<details><summary>${esc(tr('Finding details'))}</summary><dl>${details}</dl></details>` : ''}
-      ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}
-    </article>`
+      ${finding.fixTask ? `<button type="button" class="lbtn task-ref" onclick="jumpTo(${esc(JSON.stringify(finding.fixTask))})">${esc(tr('Open fix task'))}</button>` : ''}` }, tr, esc)
   }
   const coverage = view.coverage === undefined ? '' : renderAreaResults(view, tr, esc)
   const findingCards = renderFindingGroups([...findings, ...previous], finding => findingCard(finding, !findings.includes(finding)), 'Recorded findings', tr, esc)
