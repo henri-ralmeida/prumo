@@ -8546,11 +8546,12 @@ test('toda linha do histórico abre o assunto que descreve', () => {
   assert.deepEqual(Object.keys(expected).sort(), events.map(event => event.id).sort())
 })
 
-test('eventos dos Specs abrem o relatório e os da revisão abrem o detalhe completo da tarefa', () => {
+test('eventos dos Specs abrem o relatório e os da revisão abrem a janela da revisão', () => {
   const { ui, state, open } = readingBoard()
   ui.render(state, [
     { id: 'seg', type: 'security_audit_finish', at: instant(1) }, { id: 'qa', type: 'qa_review_start', at: instant(2) },
-    { id: 'achado', type: 'finding_resolved', role: 'qa', finding: 'F1', verdict: 'proven', at: instant(3) }, { id: 'revisao', type: 'task_validate', task: 'T4', by: 'review', ok: true, at: instant(4) },
+    { id: 'achado', type: 'finding_resolved', role: 'qa', finding: 'F1', verdict: 'proven', at: instant(3) }, { id: 'revisao', type: 'task_review', task: 'T4', at: instant(4) },
+    { id: 'executor', type: 'task_validate', task: 'T1', by: 'executor', ok: true, at: instant(5) },
   ])
   for (const [id, name] of [['seg', 'security'], ['qa', 'qa'], ['achado', 'qa']]) {
     ui.run(`selectHistoryEvent('${id}', '', '')`)
@@ -8559,9 +8560,13 @@ test('eventos dos Specs abrem o relatório e os da revisão abrem o detalhe comp
   }
   ui.run("selectHistoryEvent('revisao', 'T4', '')")
   assert.equal(ui.run('POP.id'), 'T4')
+  assert.equal(open(), true)
+  assert.match(ui.nodes.get('#readBody').innerHTML, /Revisão em andamento[^]*@rev/)
+  // A checagem do próprio executor não é uma revisão: continua no detalhe completo do card.
+  ui.run("$('#readDialog').close(); selectHistoryEvent('executor', 'T1', '')")
+  assert.notEqual(open(), true)
   assert.equal(ui.run('POP_EXPANDED'), true)
   assert.match(ui.nodes.get('#popBody').innerHTML, /<dt data-review>/)
-  assert.notEqual(open(), true)
 })
 
 test('os passos dizem onde o executor está sem apresentar os anteriores como aprovados', () => {
@@ -8600,9 +8605,10 @@ test('plano e passo aparecem nos cards só quando existem', () => {
   ui.nodes.get('#pop').scrollTop = 300
   ui.run("openPop('T1', true)")
   assert.equal(ui.nodes.get('#pop').scrollTop, 0, 'Um card novo abre no começo')
-  assert.match(ui.nodes.get('#popBody').innerHTML, /Mostrar plano[^]*Mostrar passos do executor/)
+  const icons = () => [...ui.nodes.get('#popViews').innerHTML.matchAll(/title="([^"]*)"[^>]*?(aria-disabled="true"|onclick="[^"]*")/g)].map(([, title, action]) => [title, action])
+  assert.deepEqual(icons(), [['Mostrar plano', `onclick="openPlan('T1')"`], ['Mostrar passos do executor', `onclick="openSteps('T1')"`], ['Ainda não tem revisão', 'aria-disabled="true"']])
   ui.run("openPop('T3', true)")
-  assert.doesNotMatch(ui.nodes.get('#popBody').innerHTML, /Mostrar plano|passos do executor/)
+  assert.deepEqual(icons(), [['Ainda não tem plano', 'aria-disabled="true"'], ['Ainda não tem passo do executor', 'aria-disabled="true"'], ['Ainda não tem revisão', 'aria-disabled="true"']])
   ui.run("openAgentWork('T1', 'exec')")
   assert.equal(open(), true)
   ui.dispatchDocument('keydown', { key: 'Escape' })
@@ -8613,4 +8619,33 @@ test('plano e passo aparecem nos cards só quando existem', () => {
   assert.equal(open(), false, 'Sem plano registrado, nenhuma janela vazia é aberta')
   ui.run("openPlan('T1'); showRunLoading('outra-execucao')")
   assert.equal(open(), false, 'O plano de uma execução não permanece aberto em outra')
+})
+
+test('a revisão mostra o critério, a prova e as rodadas sem inventar o que não foi gravado', () => {
+  const { ui, state, body } = readingBoard()
+  const attempt = { n: 1, agent: 'exec', startedAt: instant(2), reviewer: 'rev', reviewRound: 1 }
+  state.tasks.T2.attempts = [attempt]
+  state.tasks.T2.validations = [
+    { by: 'executor', ok: true, at: instant(3), attempt: 1, evidence: 'Checagem do executor' },
+    { by: 'review', ok: false, error: null, at: instant(4), attempt: 1, agent: 'rev-a', evidence: 'Faltou <b>um</b> caso', contract: JSON.stringify(['functional', '', 'Critério antigo']),
+      checks: [{ run: 'npm test', expectedExitCodes: [0], exitCode: 1, stdout: 'saida-sigilosa', stderr: 'erro-sigiloso' }, { run: 'npm run lint', expect: 'sem avisos', exitCode: 0 }] },
+    { by: 'review', ok: true, error: null, at: instant(5), attempt: 1, agent: 'rev-b', summary: 'Tudo certo', evidence: 'Conferido', contract: 'ilegivel' },
+  ]
+  state.tasks.T2.validation = 'Critério de hoje'
+  ui.render(state, [{ id: 'reprovou', type: 'task_validate', task: 'T2', by: 'review', ok: false, evidence: 'Faltou <b>um</b> caso', at: instant(4) }])
+  ui.run("openReview('T2')")
+  const rounds = () => body().split('<details class="read-round"').slice(1)
+  assert.equal(rounds().length, 2)
+  assert.match(rounds()[0], /^ open>[^]*Aprovado[^]*@rev-b[^]*Tudo certo[^]*Como foi comprovado[^]*Conferido/)
+  assert.doesNotMatch(rounds()[0], /O que foi revisado|Testes que rodaram/, 'O que a revisão não gravou não aparece')
+  assert.match(rounds()[1], /^>[^]*Reprovado[^]*Critério antigo[^]*Faltou &lt;b&gt;um&lt;\/b&gt; caso[^]*Falhou<\/span>npm test[^]*Passou<\/span>npm run lint<small>Esperado: sem avisos/)
+  assert.doesNotMatch(body(), /sigilos|Checagem do executor|Critério de hoje/)
+  // O evento de uma rodada antiga abre a própria rodada, não a mais recente.
+  ui.run("selectHistoryEvent('reprovou', 'T2', '')")
+  assert.match(rounds()[0], /^>/)
+  assert.match(rounds()[1], /^ open>/)
+  // Plano, passos e revisão levam um ao outro.
+  assert.match(body(), /openPlan\('T2'\)/)
+  ui.run("openPlan('T2')")
+  assert.match(body(), /openReview\('T2'\)/)
 })
