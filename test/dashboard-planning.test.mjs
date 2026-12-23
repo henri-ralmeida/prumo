@@ -989,7 +989,7 @@ test('o teclado troca painéis vizinhos e leva o divisor aos limites; Esc cancel
 
 test('cada ação do cabeçalho e da tela dividida tem ícone sem perder o texto traduzido nem o estado oculto', () => {
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
-  for (const selector of ['#openSplit', '#agentLimitMenu > summary', '#resBtn', '#guideButton', '#addSplitPane', '#removeSplitPane', '#exitSplit'])
+  for (const selector of ['#openSplit', '#agentLimitMenu > summary', '#resBtn', '#guideButton', '#alertsButton', '#addSplitPane', '#removeSplitPane', '#exitSplit'])
     assert.ok(css.includes(`  ${selector} { --header-icon: url("data:image/svg+xml,`), selector)
   assert.match(css, /#exitSplit, #splitSideBySide, #splitStacked, #splitGrid\)\[hidden\] \{ display: none; \}/, 'Painéis embutidos continuam sem o botão de tela dividida')
   assert.match(html, /<button type="button" id="exitSplit" class="lbtn"[^>]*data-i18n="Exit split screen">Exit split screen<\/button>/)
@@ -8072,11 +8072,11 @@ test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o 
   assert.match(css, /#updateCopy svg \{ flex: none; width: 16px; height: 16px;[^}]*stroke-width: 1\.5; stroke-linecap: round; stroke-linejoin: round; \}\n  #updateCopy svg :is\(path, rect\) \{ vector-effect: non-scaling-stroke; \}/)
   assert.doesNotMatch(css, /max-resolution/, 'nenhuma regra de escala de tela aumenta os ícones para 24px')
   assert.doesNotMatch(css, /(control-chevron|filter-eye)[^{}]*\{[^}]*width: 24px/, 'nenhuma regra posterior volta as setas e o olho para 24px')
-  const buttons = '#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid'
+  const buttons = '#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #alertsButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid'
   const list = buttons.replace(/[()]/g, '\\$&')
   assert.match(css, new RegExp(`:is\\(${list}\\)::before \\{\\s*content: ''; flex: none; width: 16px; height: 16px;`))
   const masks = [...css.matchAll(/--header-icon: url\("data:image\/svg\+xml,([^"]+)"\)/g)].map(match => match[1])
-  assert.equal(masks.length, 11)
+  assert.equal(masks.length, 13)
   for (const mask of masks) {
     assert.match(mask, /viewBox='0 0 24 24'/, 'o desenho original do Lucide, sem deslocamento')
     // A máscara é desenhada em 16px: o traço 2,25 da grade de 24 vira 1,5px de tela, igual aos ícones com vector-effect.

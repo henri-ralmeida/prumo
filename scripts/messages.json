@@ -3109,5 +3109,16 @@
   "reused check {0}/{1} (static, unchanged {2})": "verificação {0}/{1} reaproveitada (estática, sem mudança em {2})",
   "run \"{0}\" initialised: {1} tasks, {2} agents shared by all roles{3} — set as CURRENT": "execução \"{0}\" criada: {1} tarefas, {2} agentes compartilhados entre os papéis{3} — definida como ATUAL",
   "Select a workspace inside \"{0}\" with PRUMO_ROOT, or enter an existing legacy workspace; --run selects a run, not a workspace. PRUMO_HOME selects the storage directory. Workspaces could not be listed": "Escolha uma área de trabalho dentro de \"{0}\" com PRUMO_ROOT, ou entre em uma área antiga existente; --run escolhe uma execução, não uma área. PRUMO_HOME define a pasta de dados. Não foi possível listar as áreas",
-  "Select a workspace inside \"{0}\" with PRUMO_ROOT, or enter an existing legacy workspace; --run selects a run, not a workspace. PRUMO_HOME selects the storage directory. Available workspaces: {1}": "Escolha uma área de trabalho dentro de \"{0}\" com PRUMO_ROOT, ou entre em uma área antiga existente; --run escolhe uma execução, não uma área. PRUMO_HOME define a pasta de dados. Áreas disponíveis: {1}"
+  "Select a workspace inside \"{0}\" with PRUMO_ROOT, or enter an existing legacy workspace; --run selects a run, not a workspace. PRUMO_HOME selects the storage directory. Available workspaces: {1}": "Escolha uma área de trabalho dentro de \"{0}\" com PRUMO_ROOT, ou entre em uma área antiga existente; --run escolhe uma execução, não uma área. PRUMO_HOME define a pasta de dados. Áreas disponíveis: {1}",
+  "alerts": "avisos",
+  "Alerts are on in this browser": "Avisos ligados neste navegador",
+  "Warn me when a task needs me": "Avisar quando uma tarefa precisar de mim",
+  "This browser is blocking alerts. Allow notifications for this address in the browser settings and try again.": "Este navegador está bloqueando os avisos. Permita notificações para este endereço nas configurações do navegador e tente de novo.",
+  "{0} is waiting for your answer": "{0} espera sua resposta",
+  "{0} is blocked": "{0} está bloqueada",
+  "{0} was rejected in review": "{0} foi reprovada na revisão",
+  "{0} failed": "{0} falhou",
+  "Plan completed": "Plano concluído",
+  "{0} tasks finished": "{0} tarefas encerradas",
+  "Alerts, a button at the top of the dashboard, makes the browser warn you when a task waits for your answer, is blocked, fails or is rejected, and when the plan ends. Clicking the alert opens the task. The dashboard must stay open in a tab": "Avisos, um botão no topo do painel, faz o navegador avisar quando uma tarefa espera sua resposta, fica bloqueada, falha ou é reprovada, e quando o plano termina. Clicar no aviso abre a tarefa. O painel precisa ficar aberto em uma aba"
 }
