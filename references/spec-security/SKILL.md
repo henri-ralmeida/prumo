@@ -19,6 +19,8 @@ The audit evaluates only the tasks in prumo (`done`). The others are known to ex
 
 An early scan is partial: it lists the open tasks as not checked, and blocks nothing. The user chooses in the card which proven ones become corrections, without waiting for the plan to finish. In the chat, add `--before <open tasks>` to `audit-fix-plan` when the user wants those tasks, such as publishing, to wait for the corrections. The audit of the finished delivery is still offered afterwards.
 
+The user can ask for another early scan while tasks are still open, even when the last report is current: the prompt says it is a new round, so do not refuse it. Its report replaces the previous one in the card. Name in the report the findings that repeat a correction still open. New corrections go to `FS2`, `FS3` and so on.
+
 ## Investigate and prove in the same run (Spec Security agent)
 
 Reporting a suspicion would leave the user to guess whether it is real. The review therefore includes the proof: every finding in the report was already tested in an isolated environment. When the contract names staging, a proven finding is repeated there once with the smallest safe demonstration, and the proof field `staging` says what happened. When it names production, production is only read: the proof field `production` says whether it runs the same affected version, a different one, or that it could not be told. `investigation` in the `brief` brings the isolated folder, the steps, the rules and the proof format. Work as someone who has to convince a skeptical reader.

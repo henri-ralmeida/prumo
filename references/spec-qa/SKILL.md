@@ -15,6 +15,7 @@ Two people use this reference. The **Orchestrator** in the main chat agrees the 
 | --- | --- | --- |
 | QA after every task is done or skipped | Final review | A report whose findings the user can turn into correction tasks. |
 | QA now, while tasks are still open ("run QA and security now") | Early review: add `--allow-in-progress` to `qa-propose` | A partial report tied to a snapshot. It blocks nothing and its proven findings can already become corrections; the final review is still offered after delivery. |
+| QA again, while tasks are still open (the prompt says it is a new round) | Another early review, also with `--allow-in-progress` | A new partial report that replaces the previous one in the card, even when that one is still current. The prompt already carries the request: do not refuse it. Name in the report the findings that repeat a correction still open. New corrections go to `FQA2`, `FQA3` and so on. |
 | QA and Security together | Two independent contracts | Propose each one separately. Spec Security follows [spec-security](../spec-security/SKILL.md); never merge their scopes, agents or reports. |
 
 An early review needs the user's explicit request. Do not suggest it to skip the final review.

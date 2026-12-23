@@ -8213,11 +8213,11 @@ test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o 
   assert.match(css, /#updateCopy svg \{ flex: none; width: 16px; height: 16px;[^}]*stroke-width: 1\.5; stroke-linecap: round; stroke-linejoin: round; \}\n  #updateCopy svg :is\(path, rect\) \{ vector-effect: non-scaling-stroke; \}/)
   assert.doesNotMatch(css, /max-resolution/, 'nenhuma regra de escala de tela aumenta os ícones para 24px')
   assert.doesNotMatch(css, /(control-chevron|filter-eye)[^{}]*\{[^}]*width: 24px/, 'nenhuma regra posterior volta as setas e o olho para 24px')
-  const buttons = '#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #alertsButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid'
+  const buttons = '#openSplit, #agentLimitMenu > summary, #resBtn, #guideButton, #alertsButton, #findButton, #addSplitPane, #removeSplitPane, #exitSplit, #splitSideBySide, #splitStacked, #splitGrid'
   const list = buttons.replace(/[()]/g, '\\$&')
   assert.match(css, new RegExp(`:is\\(${list}\\)::before \\{\\s*content: ''; flex: none; width: 16px; height: 16px;`))
   const masks = [...css.matchAll(/--header-icon: url\("data:image\/svg\+xml,([^"]+)"\)/g)].map(match => match[1])
-  assert.equal(masks.length, 13)
+  assert.equal(masks.length, 14)
   for (const mask of masks) {
     assert.match(mask, /viewBox='0 0 24 24'/, 'o desenho original do Lucide, sem deslocamento')
     // A máscara é desenhada em 16px: o traço 2,25 da grade de 24 vira 1,5px de tela, igual aos ícones com vector-effect.
@@ -8229,6 +8229,7 @@ test('os ícones do cabeçalho têm o mesmo tamanho e o mesmo traço e animam o 
   // Sem texto ao lado, o ícone precisa ficar no centro: o botão é quadrado, sem espaço reservado ao texto escondido e sem deslocamento no hover.
   for (const id of ['alertsButton', 'openSplit'])
     assert.match(css, new RegExp(`header #${id} \\{ width: var\\(--control-height\\); padding: 0; gap: 0; justify-content: center; font-size: 0; --icon-lift: 0px; \\}`), `${id} sem texto`)
+  assert.match(css, /#findButton \{ --header-icon: [^;]+; width: var\(--control-height\); padding: 0; gap: 0; justify-content: center; --icon-lift: 0px; \}/, 'a lupa nunca tem texto ao lado')
   assert.match(css, /\.filter-toggle\):is\(:hover, :focus-visible\) \.filter-eye \{ color: var\(--text\); transform: translateY\(-2px\); \}/)
   assert.match(css, /header \{ grid-area: 1 \/ 1;[^}]*height: 64px; padding: 0 24px 1px; border-bottom: 1px solid/, 'a área útil de 62px centraliza os controles de 36px em pixel inteiro')
   const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n    header :is(.control-chevron'))
@@ -8642,10 +8643,191 @@ test('os dois Specs piscam desde o começo do plano e o convite oferece esperar 
     securityAuditView: { state: 'partial', partial: true, graphClosed: false, attempts: [{ n: 1, partial: true, endedAt: '2026-01-01' }], findings: [] } }
   show('done', early)
   ui.run('paintQaReview(); paintSecurityBoard()')
-  for (const role of ['qa', 'security']) assert.equal(ui.nodes.get(`#${role}StartSection`).hidden, true, 'Depois da rodada antecipada não se pede para iniciar de novo')
+  for (const role of ['qa', 'security']) {
+    assert.equal(ui.nodes.get(`#${role}StartSection`).dataset.kind, 'round', 'Depois da rodada antecipada só resta a nova rodada')
+    assert.equal(ui.nodes.get(`#${role}StartWhen`).hidden, true)
+    assert.equal(pulsing(role), false, 'A nova rodada não chama atenção')
+  }
   show('done', { ...early, tasks: task('done'), securityAuditView: { ...early.securityAuditView, graphClosed: true } })
   ui.run('paintQaReview(); paintSecurityBoard()')
   for (const role of ['qa', 'security']) assert.equal(ui.nodes.get(`#${role}StartSection`).hidden, false, 'Com a entrega pronta, a verificação final volta a ser oferecida')
+})
+
+test('no meio do plano, os dois Specs aceitam outra rodada e avisam o que se perde ou se repete', async () => {
+  const ui = dashboard('pt-BR'), copied = []
+  const navigator = { clipboard: { writeText: async text => { copied.push(text) } } }
+  const task = (id, state, tags = []) => [id, { id, title: 'Tarefa ' + id, phase: 'F1', state, deps: [], tags, attempts: [], touches: [], validation: [], validations: [], notes: [] }]
+  const finding = (id, verdict, extra = {}) => ({ id, title: 'Achado ' + id, severity: 'low', proof: { verdict }, ...extra })
+  const show = ({ fix = 'pending', open = 'pending', state = 'partial', findings, partial = true } = {}) => {
+    const list = findings ?? [finding('A1', 'proven'), finding('A2', 'proven'), finding('A3', 'false-alarm')]
+    ui.render({ run: 'entrega', plan: { name: 'Entrega', phases: [{ id: 'F1', title: 'Fase' }, { id: 'FQA', title: 'QA' }, { id: 'FS', title: 'Segurança' }] },
+      tasks: Object.fromEntries([task('T1', 'done'), task('T2', open), task('T3', fix, ['qa-finding:1:A1']), task('T4', fix, ['security-finding:1:A1'])]),
+      qaReviewView: { state, ...(partial ? { partial: true } : {}), attempt: 1, findings: list },
+      securityAuditView: { state, ...(partial ? { partial: true } : {}), graphClosed: false, attempts: [{ n: 1, partial, endedAt: state === 'running' ? null : '2026-01-01' }], findings: list } })
+    ui.run("STATE_RUN_KEY = '\\0entrega'; CURRENT_RUN = 'entrega'; paintStart('qa'); paintStart('security')")
+  }
+  const node = id => ui.nodes.get(id)
+  for (const [role, fix, phase, command] of [['qa', 'T3', 'FQA2', 'qa-propose'], ['security', 'T4', 'FS2', 'audit-propose']]) {
+    show()
+    assert.equal(node(`#${role}StartSection`).hidden, false, 'Correções em aberto não impedem outra rodada')
+    assert.equal(node(`#${role}StartSection`).dataset.open, '', 'O convite nasce recolhido, para o relatório vir primeiro')
+    assert.match(node(`#${role}StartText`).innerHTML, new RegExp(`fase ${phase}\\.`))
+    assert.match(node(`#${role}StartOpen`).textContent, new RegExp(`em aberto: ${fix}\\..*saem do cartão: A2\\.$`), 'Alarme falso e achado que já virou tarefa não são perda')
+    await ui.run(`copyStartPrompt('${role}')`, { navigator })
+    assert.match(copied.at(-1), new RegExp(`${command}[^\\n]*--allow-in-progress`))
+    assert.match(copied.at(-1), /nova rodada de propósito[\s\S]*repetem uma delas/)
+    assert.doesNotMatch(copied.at(-1), /ou um relatório atual|\{\d\}/, 'O relatório atual não pode servir de motivo para recusar')
+    const button = { setAttribute(name, value) { this[name] = value } }
+    node(`#${role}StartSection`).querySelector = () => button
+    for (const expected of ['true', 'false']) {
+      ui.run(`toggleRound('${role}')`)
+      assert.equal(button['aria-expanded'], expected)
+      ui.run(`paintStart('${role}')`)
+      assert.equal(node(`#${role}StartSection`).dataset.open, expected === 'true' ? 'true' : '', 'A atualização da tela mantém a escolha')
+    }
+    show({ fix: 'done', findings: [finding('A1', 'proven')] })
+    assert.equal(node(`#${role}StartOpen`).hidden, true, 'Sem perda nem repetição não há aviso')
+    show({ state: 'running' })
+    assert.equal(node(`#${role}StartSection`).hidden, true, 'Uma verificação por vez')
+    show({ partial: false, state: 'ready' })
+    assert.equal(node(`#${role}StartSection`).hidden, true, 'As correções da verificação final terminam antes de outra')
+    show({ fix: 'done', open: 'done' })
+    assert.equal(node(`#${role}StartSection`).dataset.kind, 'final')
+    show()
+    ui.run("STATE.tasks.T1.state = 'running'")
+    assert.equal(ui.run(`specialistStart('${role}')`), null, 'Sem tarefa no Prumo o motor recusa a verificação')
+  }
+})
+
+test('cancelar a segunda rodada do Spec QA não tira a opção de rodar de novo nem volta a piscar', () => {
+  const ui = dashboard('pt-BR')
+  const task = (id, state, tags = []) => [id, { id, title: 'Tarefa ' + id, phase: 'F1', state, deps: [], tags, attempts: [], touches: [], validation: [], validations: [], notes: [] }]
+  for (const fix of ['pending', 'done']) {
+    ui.render({ run: 'entrega', plan: { name: 'Entrega', phases: [{ id: 'F1', title: 'Fase' }] }, tasks: Object.fromEntries([task('T1', 'done'), task('T2', 'pending'), task('T3', fix, ['qa-finding:1:A1'])]),
+      qaReviewView: { state: 'idle' }, qaReview: { attempts: [{ n: 1, contract: { partial: true }, report: { findings: [] } }, { n: 2, contract: { partial: true }, cancellation: { reason: 'Pausa' } }] } })
+    assert.equal(ui.run("specialistStart('qa')"), 'round')
+    assert.equal(ui.run("startCallsAttention('qa')"), false)
+  }
+})
+
+test('o que travou mostra primeiro a tarefa que libera mais trabalho e copia a resposta escolhida', async () => {
+  const ui = dashboard('pt-BR'), copied = []
+  const task = (id, state, deps = [], extra = {}) => [id, { id, title: 'Tarefa ' + id, label: 'Nome ' + id, phase: 'F1', state, deps, attempts: [], touches: [], validation: [], validations: [], notes: [], ...extra }]
+  const show = (...tasks) => { ui.render({ run: 'entrega', plan: { name: 'Entrega', phases: [{ id: 'F1', title: 'Fase' }] }, tasks: Object.fromEntries(tasks) }); ui.run("STATE_RUN_KEY = '\\0entrega'; CURRENT_RUN = 'entrega'") }
+  show(task('T1', 'blocked', ['T2'], { blockReason: 'Falta <acesso>', blockQuestion: 'Libera?', blockOptions: ['Liberar <já>', 'Aguardar'] }),
+    task('T2', 'blocked', [], { blockReason: 'Servidor fora' }), task('T3', 'pending', ['T1']), task('T4', 'pending', ['T3']), task('T5', 'pending'), task('T6', 'done', ['T2']), task('T7', 'pending', ['T6']))
+  const html = ui.run('readStuck()')
+  assert.ok(html.indexOf('Servidor fora') < html.indexOf('Falta &lt;acesso&gt;'), 'Quem segura mais vem primeiro')
+  assert.match(html, /2 tarefas esperam você\. Outras tarefas paradas por isso: 2\./)
+  assert.equal(html.match(/Resolva esta primeiro/g).length, 1)
+  assert.match(html, /Depende da T0?2</)
+  assert.match(html, /Falta &lt;acesso&gt;/)
+  assert.doesNotMatch(html, /<acesso>|<já>/)
+  assert.match(html, /estas podem andar: 2</, 'T5 e T7 podem seguir: a dependência da T7 já terminou')
+  assert.deepEqual([...ui.run("heldTasks('T2').map(t => t.id)")], ['T1', 'T3', 'T4'], 'Tarefa concluída não fica presa')
+  const dialog = ui.run("$('#readDialog')"), body = ui.nodes.get('#readBody') ?? ui.run("$('#readBody')")
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => { dialog.open = false }
+  let selected = 0
+  body.querySelectorAll = () => [{ dataset: { focusKey: 'prompt:T2' }, select() { selected++ } }]
+  ui.run('openStuck()')
+  const copy = (dataset, writeText) => ui.run('copyUnblockPrompt(button)', { button: { dataset }, navigator: { clipboard: { writeText } } })
+  const save = async text => { copied.push(text) }
+  await copy({ task: 'T1', option: '1' }, save)
+  assert.match(copied.at(-1), /^Prumo · tarefa bloqueada · execução "entrega"[\s\S]*Minha resposta: "Aguardar"[\s\S]*mantenha a tarefa bloqueada/)
+  await copy({ task: 'T1' }, save)
+  assert.match(copied.at(-1), /A pergunta é: "Libera\?"[\s\S]*espere a minha resposta/)
+  await copy({ task: 'T2' }, save)
+  assert.match(copied.at(-1), /o que falta e quem precisa fazer/)
+  assert.doesNotMatch(copied.at(-1), /--answer|\{\d\}/, 'Sem pergunta registrada o motor recusa uma resposta')
+  ui.run('STATE_RUN_KEY = null')
+  await copy({ task: 'T2' }, async () => { throw new Error('negado') })
+  assert.match(body.innerHTML, /copie o prompt manualmente<\/span><textarea readonly rows="8" data-focus-key="prompt:T2"[^>]*>Prumo · tarefa bloqueada · execução &quot;entrega&quot;/)
+  assert.equal(selected, 1, 'Quando o navegador nega a cópia, o texto fica à vista e selecionado')
+  // Outra tarefa muda de estado enquanto a pessoa lê: o aviso, o texto e o foco continuam.
+  let focused = 0
+  body.querySelectorAll = () => [{ dataset: { focusKey: 'answer:T1:1' }, focus() { focused++ } }]
+  ui.run('document.activeElement = active', { active: { dataset: { focusKey: 'answer:T1:1' }, isConnected: false } })
+  ui.run("STATE.tasks.T5.state = 'running'; paintReading()")
+  assert.equal(focused, 1)
+  assert.match(body.innerHTML, /copie o prompt manualmente/)
+  ui.run('document.activeElement = null')
+  await copy({ task: 'T5' }, save)
+  assert.equal(copied.length, 3, 'Uma tarefa que deixou de estar bloqueada não gera pedido')
+  assert.match(ui.nodes.get('#needs').innerHTML, /onclick="openStuck\(\)">Ver o que travou/)
+  ui.run("openStuck(); toggleHeld({ open: true }, 'T2')")
+  assert.match(ui.run('readStuck()'), /<details open ontoggle="toggleHeld\(this, 'T2'\)">/, 'A lista aberta continua aberta na próxima atualização')
+  ui.run("toggleHeld({ open: false }, 'T2')")
+  assert.doesNotMatch(ui.run('readStuck()'), /<details open/)
+  ui.run("READING = null; toggleHeld({ open: true }, 'T2')")
+  assert.doesNotMatch(ui.run('readStuck()'), /<details open/)
+  show(task('T1', 'blocked'), task('T2', 'pending', ['T1']))
+  assert.match(ui.run('readStuck()'), /Segura 1 tarefa</)
+  show(task('T1', 'blocked', [], { blockKind: 'replan' }))
+  assert.match(ui.run("unblockPrompt(STATE.tasks.T1)"), /discutido e aprovado de novo/)
+  assert.doesNotMatch(ui.run("unblockPrompt(STATE.tasks.T1)"), /registre com unblock/, 'Uma pausa para replanejar não se resolve com liberação')
+  show(task('T1', 'blocked', [], { blockQuestion: 'Qual versão?' }))
+  assert.match(ui.run('readStuck()'), /Qual versão\?/)
+  assert.doesNotMatch(ui.run('readStuck()'), /Escolha uma resposta|data-option/, 'Sem opções registradas, a resposta é pelo chat')
+  show(task('T1', 'blocked'))
+  assert.match(ui.run('readStuck()'), /1 tarefa espera você\.<[\s\S]*aguardando a sua decisão[\s\S]*Nenhuma outra tarefa espera por esta/)
+  show(task('T1', 'pending'))
+  assert.match(ui.run('readStuck()'), /Nada está bloqueado agora/)
+  assert.doesNotMatch(ui.nodes.get('#needs').innerHTML, /openStuck/)
+})
+
+test('a busca encontra a tarefa por número ou nome, sem depender de acento', () => {
+  const ui = dashboard('pt-BR')
+  const task = (id, label) => [id, { id, title: 'Título de ' + label, label, phase: 'F1', state: 'pending', deps: [], attempts: [], touches: [], validation: [], validations: [], notes: [] }]
+  const dialog = ui.run("$('#findDialog')"), input = ui.run("$('#findInput')")
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => { dialog.open = false }
+  ui.run('STATE = null; openFind()')
+  assert.equal(ui.nodes.get('#findCount').textContent, 'Este plano ainda não tem tarefas.')
+  dialog.close()
+  ui.render({ run: 'entrega', plan: { name: 'Entrega', phases: [{ id: 'F1', title: 'Fase' }] }, tasks: Object.fromEntries([task('T15', 'Fila T5'), task('T5a', 'Reservas'), task('T5', 'Cotação'), task('T50', 'Preço'), ['T60', { ...task('T60', 'Curto')[1], title: 'Reservas da madrugada' }]]) })
+  const search = text => { input.value = text; ui.run('paintFind()'); return [...ui.run('foundTasks(text).map(({ t }) => t.id)', { text })] }
+  assert.deepEqual(search('t5'), ['T5', 'T5a', 'T50', 'T15'], 'O número exato vem primeiro')
+  assert.deepEqual(search('COTACAO'), ['T5'])
+  assert.equal(ui.nodes.get('#findCount').textContent, '1 tarefa')
+  assert.deepEqual(search('título preço'), ['T50'])
+  assert.deepEqual(search('reservas'), ['T5a', 'T60'], 'O nome que está na tela vem antes do título completo')
+  assert.match(ui.nodes.get('#findResults').innerHTML, /<span>Reservas da madrugada<\/span>/, 'O resultado mostra o texto que combinou')
+  assert.deepEqual(search('nada disso'), [])
+  assert.match(ui.nodes.get('#findCount').textContent, /Nenhuma tarefa encontrada/)
+  assert.equal(search('  ').length, 5)
+  ui.run('openFind()')
+  assert.equal(input.value, '', 'Cada busca começa vazia')
+  const submit = () => ui.run('openFirstFound(event)', { event: { preventDefault() {} } })
+  submit()
+  assert.equal(dialog.open, true, 'Sem texto, Enter não escolhe uma tarefa qualquer')
+  input.value = 't50'
+  submit()
+  assert.equal(dialog.open, false)
+  assert.equal(ui.run('POP.id'), 'T50')
+  let prevented = 0
+  const press = extra => ui.dispatchDocument('keydown', { key: '/', target: { tagName: 'BODY', closest: () => null }, preventDefault() { prevented++ }, ...extra })
+  press({ target: { tagName: 'INPUT', closest: () => ({}) } })
+  press({ ctrlKey: true })
+  assert.equal(dialog.open, false, 'Quem está digitando ou usando um atalho do navegador não é interrompido')
+  let another = {}
+  const lookup = ui.run('document.querySelector')
+  ui.run('document.querySelector = find', { find: selector => selector === 'dialog[open]' ? another : lookup(selector) })
+  press()
+  assert.equal(dialog.open, false, 'Com outra janela aberta, a busca não abre por cima')
+  another = null
+  press()
+  assert.equal(dialog.open, true, 'A tecla / abre a busca')
+  assert.equal(prevented, 1)
+  input.value = 'preco'
+  ui.run('openFind()')
+  assert.equal(input.value, 'preco', 'Pedir a busca já aberta não apaga o que foi digitado')
+  ui.run('render(STATE, [])')
+  assert.equal(ui.nodes.get('#findCount').textContent, '1 tarefa', 'A lista acompanha a execução')
+  let focused = 0
+  ui.nodes.get('#findResults').querySelectorAll = () => [{ dataset: { focusKey: 'find:T50' }, focus() { focused++ } }]
+  ui.run("document.activeElement = active; STATE.tasks.T50.state = 'blocked'; paintFind()", { active: { dataset: { focusKey: 'find:T50' }, isConnected: false } })
+  assert.equal(focused, 1, 'O resultado em foco continua em foco quando a situação dele muda')
 })
 
 function readingBoard() {
@@ -8734,6 +8916,8 @@ test('os passos dizem onde o executor está sem apresentar os anteriores como ap
 })
 
 test('plano e passo aparecem nos cards só quando existem', () => {
+  const step = html.indexOf('#canvas .node:has(.step) {'), densities = html.indexOf('#canvas[data-density="compact"] .node, #canvas[data-density="dense"] .node {')
+  assert.ok(densities > 0 && step > densities, 'A margem do card com passo vem depois da margem da densidade; antes dela, o texto encosta na barra animada')
   const { ui, state, open } = readingBoard()
   ui.render(state)
   const nodes = ui.nodes.get('#nodes').innerHTML, lanes = ui.nodes.get('#lanes').innerHTML
