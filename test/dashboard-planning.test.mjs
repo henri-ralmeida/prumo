@@ -2517,9 +2517,9 @@ test('último evento usa o mesmo tempo ao vivo sem crescer durante espera', () =
   const state = { run: 'tempo', createdAt: instant(0), plan: { phases: [] }, tasks: { T1: work } }
   ui.render(state, [{ type: 'task_note', task: 'T1', at: instant(20), text: 'Pausa' }])
   assert.match(ui.nodes.get('#orch').innerHTML, />00:00:10<\/time>/)
-  assert.match(ui.nodes.get('#events').innerHTML, />00:00:10<\/time>/)
+  assert.match(ui.nodes.get('#events').innerHTML, / · Active time 00:00:10">/)
   ui.render(state, [{ type: 'task_note', task: 'T1', at: instant(90), text: 'Ainda aguardando' }])
-  assert.match(ui.nodes.get('#events').innerHTML, />00:00:10<\/time>/)
+  assert.match(ui.nodes.get('#events').innerHTML, / · Active time 00:00:10">/)
   assert.equal(ui.run('eventActivityClock(analyse(STATE, EVENTS, false))(at)', { at: instant(20) }), 'not measured')
 })
 
@@ -2589,8 +2589,8 @@ test('horário dos eventos acompanha atividade medida e preserva a data completa
     const fullDate = ui.run('fmtEventDate(at)', { at })
     assert.match(fullDate, /2026/)
     ui.render({ run: 'tempo', createdAt, plan: {}, tasks: { T1: task('T1', 'waiting') }, derived: {} }, [{ type: 'task_note', task: 'T1', at, text: 'Registro' }])
-    assert.ok(ui.nodes.get('#events').innerHTML.includes(`datetime="${at}" title="${fullDate}"`))
-    assert.match(ui.nodes.get('#events').innerHTML, />00:00:00<\/time>/)
+    assert.ok(ui.nodes.get('#events').innerHTML.includes(`datetime="${at}" title="${fullDate} · `))
+    assert.match(ui.nodes.get('#events').innerHTML, / (Active time|Tempo de atividade) 00:00:00">/)
   }
 })
 
@@ -4300,10 +4300,10 @@ test('Gravidade cards and agent panels show measured activity in the compact das
   assert.doesNotMatch(html, /<details class="legend-box" data-prumo-guide-anchor="legend">/)
   assert.match(html, /aside > section \{[^}]*flex: 1 0 0;[^}]*min-height: 180px;/, 'open sections grow while retaining enough height to read their content')
   assert.match(html, /aside > section:has\(> \.section-content\.collapsed\)[^}]*flex: 0 0 auto;/, 'collapsed sections release their space')
-  assert.match(html, /#events, #available \{[^}]*min-height: 0; overflow-y: auto;/, 'as listas extensas mantêm rolagem no espaço disponível')
+  assert.match(html, /#events, #available, #needs \{[^}]*min-height: 0; overflow-y: auto;/, 'as listas extensas mantêm rolagem no espaço disponível')
   assert.match(html, /#agentsBox \{ flex: 0 0 auto; min-height: 0;/, 'agentes ocupam apenas a altura do conteúdo')
   assert.match(html, /#parallel \{ flex: 0 0 auto; min-height: 0; overflow-y: visible;/, 'agentes não ficam presos em uma área de altura mínima')
-  assert.match(html, /#parallel:has\(\.empty\), #available:has\(\.empty\), #events:has\(\.empty\) \{ flex: 0 0 auto;/, 'the empty agent message retains its natural height')
+  assert.match(html, /#parallel:has\(\.empty\), #needs:has\(\.empty\), #events:has\(\.empty\) \{ flex: 0 0 auto;/, 'the empty agent message retains its natural height')
   assert.equal(html.match(/^  ::-webkit-scrollbar \{/gm).length, 1)
   assert.doesNotMatch(html, /[\w-]::-webkit-scrollbar(?!-track)/, 'toda a página usa a mesma barra de rolagem')
   assert.doesNotMatch(html, /#(?:available|parallel) \{[^}]*max-height:/, 'lists do not retain a fixed height cap')
@@ -4589,9 +4589,12 @@ test('available tasks say who moves each one next and give way to the selected t
   for (const lang of ['en', 'pt-BR']) {
     const ui = dashboard(lang)
     ui.render({ run: 'available', plan: { phases: [] }, tasks, derived })
-    const list = ui.nodes.get('#available').innerHTML
+    const needs = ui.nodes.get('#needs').innerHTML, agents = ui.nodes.get('#available').innerHTML, list = needs + agents
+    const ids = markup => [...markup.matchAll(/jumpTo\('(\w+)'\)/g)].map(m => m[1])
     assert.equal(ui.nodes.get('#availableBox').hidden, false)
-    assert.deepEqual([...list.matchAll(/jumpTo\('(\w+)'\)/g)].map(m => m[1]), ['K', 'R', 'E', 'E2', 'E3', 'P', 'Q'], 'todas as disponíveis aparecem, com decisões primeiro e a ordem dos próximos papéis preservada')
+    assert.deepEqual(ids(needs), ['K', 'Q'], 'só o que depende da pessoa, com o bloqueio primeiro')
+    assert.equal(ui.nodes.get('#needsCount').textContent, '2')
+    assert.deepEqual(ids(agents), ['R', 'E', 'E2', 'E3', 'P'], 'o que depende dos agentes, na ordem dos próximos papéis')
     assert.doesNotMatch(list, /avail-more/)
     assert.match(list, /--role:var\(--blocked\)[\s\S]*pick &lt;the&gt; API version/)
     assert.match(list, lang === 'en' ? /Decision question: Which API version should ship\? · Options: v1 \/ v2/ :
@@ -4601,7 +4604,8 @@ test('available tasks say who moves each one next and give way to the selected t
     assert.equal((blockedPopover.match(/pick &lt;the&gt; API version/g) ?? []).length, 1, 'the blocked reason appears once in the lean popover')
     assert.match(list, /--role:var\(--running\)[\s\S]*\$ bun test auth[\s\S]*12 tests pass/)
     assert.match(list, /--role:var\(--planning\)/)
-    assert.match(list, lang === 'en' ? /needs you/ : /precisa de você/)
+    assert.match(needs, lang === 'en' ? /blocked[\s\S]*to discuss/ : /bloqueadas[\s\S]*para discutir/)
+    assert.match(html, /<span data-i18n="needs you">needs you<\/span><b id="needsCount">/)
     ui.run("POP_EXPANDED = true; fillPop('K')")
     const blockedDetail = ui.nodes.get('#popBody').innerHTML
     assert.match(blockedDetail, lang === 'en' ? /Decision question/ : /Pergunta para decisão/)
@@ -6534,7 +6538,7 @@ test('referencias usam o estado atual e localizam tarefas concluidas ocultas pel
     {type:'task_review',task:'T1',at:instant(1)},
     {type:'task_note',task:'T2',at:instant(2),text:'Conferir T1 e T99 <img src=x onerror=alert(1)>'},
   ])
-  const log = ui.nodes.get('#events').innerHTML, available = ui.nodes.get('#available').innerHTML
+  const log = ui.nodes.get('#events').innerHTML, available = ui.nodes.get('#needs').innerHTML
   for (const content of [log,available]) {
     assert.match(content, /class="task-ref ev-task" style="color:var\(--done\)"/)
     assert.match(content, /jumpTo\('T1'\)/)
@@ -6646,7 +6650,6 @@ test('historico destaca nomes e referencias sem alterar os dados nem executar no
   for (const value of ['T14', 'T12', 'F3', 'T25', 'Orquestrador', 'Planejador', 'Executor', 'Revisor']) assert.ok(log.includes(value), value)
   assert.doesNotMatch(log, /\bt14\b|\bt12\b|\bf3\b|<img/)
   assert.ok(log.includes('&lt;img'))
-  assert.match(log, /aria-hidden="true">\|<\/span>/)
   assert.equal(events[0].task, 't14')
   assert.match(events[0].text, /t12, f3/)
 })
@@ -7689,6 +7692,59 @@ test('ao abrir a página, o quadro diz que está carregando até a execução ch
   }
 })
 
+test('tarefas para discutir ocupam uma linha por fase e a escolha de abrir continua depois de atualizar', () => {
+  // Vinte tarefas soltas escondiam os bloqueios; agrupadas, a pessoa vê primeiro o que está parado por ela.
+  const ui = dashboard('pt-BR')
+  const pending = (id, phase) => task(id, 'pending', { phase })
+  const state = { run: 'fases', createdAt: instant(0), plan: { phases: [{ id: 'F1', title: 'Cadastro <b>' }, { id: 'F2', title: 'Pagamento' }] },
+    tasks: { B1: task('B1', 'blocked', { blockReason: 'Falta o prazo' }), B2: task('B2', 'blocked', { blockReason: 'Falta o acesso' }),
+      A: pending('A', 'F1'), B: pending('B', 'F1'), C: pending('C', 'F2'), S: pending('S') },
+    derived: Object.fromEntries(['A', 'B', 'C', 'S'].map(id => [id, { effective: 'ready_for_discussion' }])) }
+  ui.render(state)
+  const needs = () => ui.nodes.get('#needs').innerHTML
+  assert.equal(ui.nodes.get('#needsCount').textContent, '6')
+  assert.match(html, /aside > #availableBox \{ flex-shrink: 10000; \}/, 'sem altura para tudo, a lista dos agentes cede espaço primeiro')
+  assert.equal(ui.nodes.get('#availableBox').hidden, true, 'sem trabalho para agentes, a seção deles não ocupa espaço')
+  assert.match(needs(), /title="Cadastro &lt;b&gt; · 2 tarefas"[\s\S]*?<span>Cadastro &lt;b&gt;<\/span><em>2<\/em>/)
+  assert.match(needs(), /title="Pagamento · 1 tarefa"/)
+  assert.match(needs(), /class="avail"><button class="avail-open" type="button" onclick="jumpTo\('S'\)"/, 'tarefa sem fase aparece direto')
+  assert.match(needs(), /class="avail-body" hidden><span class="ad">Falta o prazo/, 'um motivo longo não esconde os outros bloqueios')
+  assert.match(needs(), /class="avail-body" hidden><span class="ad">Falta o acesso/)
+  const body = { hidden: true }
+  const button = { expanded: 'false', getAttribute() { return this.expanded }, setAttribute(_name, value) { this.expanded = value }, closest: () => ({ querySelector: () => body }) }
+  ui.run("toggleAvailable(button, 'phase:F1')", { button })
+  assert.deepEqual([button.expanded, body.hidden], ['true', false])
+  ui.render(state)
+  assert.match(ui.run('availableMarkup().needs'), /aria-expanded="true"[^>]*phase:F1/, 'a fase aberta continua aberta na próxima atualização')
+  ui.run("toggleAvailable(button, 'phase:F1')", { button })
+  assert.deepEqual([button.expanded, body.hidden], ['false', true])
+  ui.render({ run: 'fases', createdAt: instant(0), plan: {}, tasks: { D: task('D', 'done') }, derived: { D: { effective: 'done' } } })
+  assert.match(needs(), /class="empty">Nada esperando você/)
+  assert.equal(ui.nodes.get('#needsCount').textContent, '')
+})
+
+test('o histórico separa os eventos por dia e mostra a hora local de cada um', () => {
+  // O tempo de atividade para enquanto ninguém trabalha: vários eventos ficavam com o mesmo número e não diziam quando aconteceram.
+  for (const [lang, today, yesterday, older] of [['pt-BR', 'hoje', 'ontem', '02/03'], ['en', 'today', 'yesterday', '03/02']]) {
+    const ui = dashboard(lang)
+    const now = new Date(2026, 2, 10, 0, 5)
+    const read = date => JSON.parse(ui.run('JSON.stringify(eventCalendar(now)(iso))', { now, iso: date?.toISOString() }))
+    assert.deepEqual(read(new Date(2026, 2, 10, 0, 1)), { time: '00:01', day: today })
+    assert.deepEqual(read(new Date(2026, 2, 9, 23, 59)), { time: '23:59', day: yesterday }, 'seis minutos antes, mas no dia anterior')
+    assert.deepEqual(read(new Date(2026, 2, 2, 9, 5)), { time: '09:05', day: older })
+    assert.match(read(new Date(2025, 2, 2, 9, 5)).day, /2025$/, 'outro ano aparece na data')
+    assert.deepEqual(read(undefined), { day: null, time: '—' })
+  }
+  const ui = dashboard('pt-BR')
+  const at = (days, hour) => { const date = new Date(); date.setDate(date.getDate() - days); date.setHours(hour, 7, 0, 0); return date.toISOString() }
+  ui.render({ run: 'dias', createdAt: at(1, 8), plan: {}, tasks: { T1: task('T1', 'done') }, derived: {} }, [
+    { type: 'task_start', task: 'T1', at: at(1, 9) }, { type: 'task_review', task: 'T1', at: at(1, 10) }, { type: 'task_done', task: 'T1', at: at(0, 0) }])
+  const log = ui.nodes.get('#events').innerHTML
+  assert.deepEqual([...log.matchAll(/class="ev-day">([^<]+)</g)].map(match => match[1]), ['hoje', 'ontem'], 'um título por dia, do mais novo para o mais antigo')
+  assert.deepEqual([...log.matchAll(/<time [^>]*>([^<]+)</g)].map(match => match[1]), ['00:07', '10:07', '09:07'])
+  assert.match(log, /title="[^"]+ · Tempo de atividade /, 'o tempo de atividade continua disponível na dica')
+})
+
 test('o histórico quebra caminhos longos e a lista de execuções usa a largura da tela estreita', () => {
   // Um caminho sem espaços criava rolagem lateral no histórico, e no celular a lista saía pela borda esquerda.
   const css = html.slice(html.indexOf('<style'), html.indexOf('</style>'))
@@ -8430,7 +8486,7 @@ test('data completa dos eventos é idêntica à de toLocaleString e usa um forma
     assert.equal(created, 1, 'uma pintura com 30 eventos cria um único formatador')
     ui.render(state, events)
     assert.equal(created, 2, 'cada pintura cria o seu, para acompanhar mudanças de fuso horário do sistema')
-    assert.ok(ui.nodes.get('#events').innerHTML.includes(`title="${ui.run('new Date(at).toLocaleString(UI_LANG, { hour12: false })', { at: instant(29) })}"`))
+    assert.ok(ui.nodes.get('#events').innerHTML.includes(`title="${ui.run('new Date(at).toLocaleString(UI_LANG, { hour12: false })', { at: instant(29) })} · `))
   }
 })
 

@@ -31,6 +31,7 @@ Historical tag and commit corrections are documented in [Release history recover
 - Mensagens do motor que ainda saíam em inglês agora seguem o idioma escolhido, e planejar uma fase cedo demais mostra quais tarefas ainda esperam respostas.
 - Avisos, um botão no topo do painel, faz o navegador avisar quando uma tarefa espera sua resposta, fica bloqueada, falha ou é reprovada, e quando o plano termina. Clicar no aviso abre a tarefa. O painel precisa ficar aberto em uma aba.
 - Ao abrir uma execução grande, o painel diz que está carregando em vez de mostrar um quadro vazio. No celular, a lista de execuções cabe na tela, e caminhos longos não criam mais rolagem lateral no histórico.
+- A lateral começa com Precisa de você: as tarefas bloqueadas vêm primeiro, com o motivo e a pergunta, e as que falta discutir ficam agrupadas por fase. O histórico mostra o dia e a hora de cada evento.
 - No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza.
 - O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.
