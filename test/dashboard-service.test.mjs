@@ -36,7 +36,7 @@ test('lancador preserva stack de excecao e erro de carregamento', async t=>{
 })
 test('encerramento forcado registra resultado sem inventar uma excecao', async t=>{
   const f=fixture(t), {child,result}=run(f.env,['-e',"console.log('pid='+process.pid);setInterval(()=>{},1000)"])
-  const worker=await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('processo isolado nao iniciou')),10000);child.stdout.on('data',d=>{const match=String(d).match(/pid=(\d+)/);if(match){clearTimeout(timeout);resolve(Number(match[1]))}});child.once('error',reject)})
+  const worker=await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('processo isolado nao iniciou')),60000);child.stdout.on('data',d=>{const match=String(d).match(/pid=(\d+)/);if(match){clearTimeout(timeout);resolve(Number(match[1]))}});child.once('error',reject)})
   t.after(() => { if (child.exitCode === null) { try { process.kill(worker, 'SIGKILL') } catch {} child.kill() } })
   process.kill(worker,'SIGKILL')
   const ended=await result

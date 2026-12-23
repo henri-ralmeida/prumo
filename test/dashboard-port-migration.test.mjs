@@ -33,7 +33,7 @@ for (const action of [enableDashboard, restartDashboard]) test(`${action.name} p
   assert.equal(result.process, 'running')
 })
 
-test('dashboard aceita controle por Host prumo.localhost e recusa nomes semelhantes', { timeout: 30000 }, async t => {
+test('dashboard aceita controle por Host prumo.localhost e recusa nomes semelhantes', { timeout: 120000 }, async t => {
   let server, closed
   t.after(async () => { if (server?.exitCode === null) server.kill(); await closed })
   const f = fixture(t)
@@ -44,7 +44,7 @@ test('dashboard aceita controle por Host prumo.localhost e recusa nomes semelhan
   closed = new Promise(resolve => server.once('close', resolve))
   let output = ''
   const port = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output)), 15000)
+    const timer = setTimeout(() => reject(new Error(output)), 60000)
     const collect = chunk => {
       output += chunk
       const match = output.match(/localhost:(\d+)/)

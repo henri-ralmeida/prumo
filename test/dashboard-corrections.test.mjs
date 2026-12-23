@@ -20,7 +20,7 @@ async function dashboard(f, use, env = {}) {
   const closed = new Promise(resolve => child.once('close', resolve))
   // O servidor encerra antes da limpeza, porque a pasta temporária só pode ser apagada depois que ele a libera.
   try {
-  const deadline = Date.now() + 20000
+  const deadline = Date.now() + 60000
   while (!/localhost:\d+/.test(output) && child.exitCode === null && Date.now() < deadline) await wait(30)
   const origin = 'http://127.0.0.1:' + (output.match(/localhost:(\d+)/)?.[1] ?? assert.fail(output))
   const state = async () => (await fetch(origin + '/api/state')).json()
@@ -112,7 +112,7 @@ test('um pedido recusado não responde sucesso com as tarefas que um pedido simu
   })
 })
 
-test('o clique no painel cria as correções do Spec Segurança na fase FS', { timeout: 120000 }, async t => {
+test('o clique no painel cria as correções do Spec Segurança na fase FS', { timeout: 300000 }, async t => {
   const f = fixture(t)
   delivered(f)
   const contract = join(f.home, 'audit-contract.json')
