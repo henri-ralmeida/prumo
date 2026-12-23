@@ -184,8 +184,8 @@ test('histórico sem confirmação completa não mede nem exibe um envelope de 1
   assert.equal(gain.savingsMs, null)
   assert.equal(gain.criticalPathMs, null)
   const html = renderGainPanel(gain, localizer('pt-BR'), fmtMs, esc, 'pt-BR')
-  assert.match(html, /Não aferido/)
-  assert.doesNotMatch(html, /115h/)
+  assert.match(html, /ganho técnico não foi aferido/)
+  assert.doesNotMatch(html, /Não aferido|115h/)
 })
 
 test('envelope de fase de 115h e total legado não entram; caminho crítico contaminado é omitido', () => {
@@ -220,7 +220,8 @@ test('envelope de planejamento de tarefa sem telemetria não vira atividade medi
   assert.equal(gain.criticalPathMs, null)
   assert.equal(gain.partial, true)
   const html = renderGainPanel(gain, localizer('en'), fmtMs, esc, 'en')
-  assert.match(html, /Not measured/)
+  assert.match(html, /Parallel gain is not measured/)
+  assert.doesNotMatch(html, /Not measured/)
   assert.doesNotMatch(html, /115h/)
 })
 
@@ -274,8 +275,8 @@ test('sem atividade suficiente mostra não aferido e não fabrica economia, sem 
   assert.equal(gain.humanEstimateMs, null)
   const html = renderGainPanel(gain, localizer('pt-BR'), fmtMs, esc, 'pt-BR')
   assert.doesNotMatch(html, /gain-status|até agora/)
-  assert.match(html, /Não aferido/)
-  assert.match(html, /não há atividade de agente registrada suficiente/i)
+  assert.doesNotMatch(html, /Não aferido/)
+  assert.match(html, /os agentes não registraram início e fim do trabalho/)
   assert.doesNotMatch(html, /115h|0s/)
 })
 
@@ -511,4 +512,17 @@ test('cartão da auditoria de segurança mostra a nota CVSS original, a nota fin
   assert.doesNotMatch(panel([base]), /cvss|CVSS/, 'a finding without a score shows only the severity')
   assert.doesNotMatch(panel([{ ...base, cvss: { vector: 'v' }, severityFloor: {} }]), /CVSS|Floor/, 'malformed scoring data is ignored instead of breaking the card')
   assert.doesNotMatch(panel([{ ...base, cvss: { ...cvss, score: 6.3 }, severityFloor: { class: '<b>x</b>' } }]), /<b>x/, 'values are escaped')
+})
+
+test('sem atividade medida, o painel mostra só os dados que existem e explica a falta do ganho', () => {
+  const panel = (tasks, commandMetrics) => renderGainPanel(calculateGain({ per: [] }, tasks, true, { commandMetrics }), localizer('pt-BR'), fmtMs, esc, 'pt-BR')
+  const html = panel({ A: { state: 'done' }, B: { state: 'waiting' }, C: { state: 'skipped' } })
+  assert.match(html, /Tarefas no prumo<\/span><strong>1 de 2<\/strong>[^]*width:50\.00%/, 'tarefas puladas não entram no total')
+  assert.doesNotMatch(html, /Coordenação manual poupada|Não aferido/, 'sem comandos não há estimativa de coordenação')
+  assert.match(html, /os agentes não registraram início e fim do trabalho/)
+  assert.doesNotMatch(panel({}), /gain-grid/)
+  const estimate = commandTotal => renderGainPanel({ historyComplete: true, oneAtATimeMs: null, humanEstimateMs: null, commandTotal, minutesPerCommand: 3,
+    manualCoordinationMs: commandTotal * 180_000, doneTasks: 0, totalTasks: 0 }, localizer('pt-BR'), fmtMs, esc, 'pt-BR')
+  assert.match(estimate(46), /estimativa: 46 comandos × 3 min/)
+  assert.match(estimate(1), /estimativa: 1 comando × 3 min/)
 })

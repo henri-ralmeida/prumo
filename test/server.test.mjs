@@ -58,6 +58,7 @@ test('catálogo usa ações efetivas, prioridades e bloqueios sem alterar planos
     ['waiting', ['waiting', 'done'], 'idle', null],
     ['available-blocked', ['blocked', 'ready'], 'working', 'ready'],
     ['active-available', ['planning', 'ready_for_review'], 'working', 'planning'],
+    ['active-blocked', ['running', 'blocked'], 'working', 'running'],
     ['unknown', ['pending'], null, null],
     ['unrecognized', ['unknown'], null, null],
     ['empty', [], 'idle', null],
@@ -96,6 +97,8 @@ test('catálogo usa ações efetivas, prioridades e bloqueios sem alterar planos
     const run = catalog.runs.find(run => run.run === name)
     assert.equal(run.activity, activity, name)
     assert.equal(run.activityState, activityState, name)
+    // Só espera a pessoa quando nenhum agente trabalha e há bloqueio ou tarefa para discutir.
+    assert.equal(run.needsYou, { blocked: 1, 'available-blocked': 1, discuss: 1 }[name] ?? 0, name)
   }
   for (const [file, content] of originals) assert.equal(readFileSync(file, 'utf8'), content)
   assert.equal((await request('/api/health')).status, 200, 'o servidor continua disponível após listar os planos')

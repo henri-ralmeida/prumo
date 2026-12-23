@@ -33,6 +33,8 @@ Historical tag and commit corrections are documented in [Release history recover
 - Ao abrir uma execução grande, o painel diz que está carregando em vez de mostrar um quadro vazio. No celular, a lista de execuções cabe na tela, e caminhos longos não criam mais rolagem lateral no histórico.
 - A lateral começa com Precisa de você: as tarefas bloqueadas vêm primeiro, com o motivo e a pergunta, e as que falta discutir ficam agrupadas por fase. O histórico mostra o dia e a hora de cada evento.
 - Os botões só com ícone no cabeçalho são quadrados e centralizados, e todas as seções da lateral têm as mesmas margens e terminam na mesma coluna.
+- A lista de planos diz quantas tarefas esperam você quando nenhum agente está planejando, executando ou revisando, e toda fase mostra quantas tarefas já estão no prumo.
+- Sem atividade medida, Resultados mostra a estimativa de coordenação poupada, as tarefas no prumo e o tempo corrido, em vez de repetir Não aferido.
 - No Windows, o painel não para mais quando o aplicativo ou terminal que o religou fecha ou se atualiza.
 - O guia explica cada Spec uma vez só, com o funcionamento atual: homologação, produção só para leitura e correções antes de o plano terminar.
 - No Windows, o painel não fecha mais sem erro quando o Windows encerra uma janela de console travada.

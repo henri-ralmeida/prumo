@@ -244,11 +244,14 @@ function runProgress(state) {
     .find(status => effective.includes(status)) ?? null
   const activity = activityState === 'blocked' || activityState === 'failed' ? activityState : activityState ? 'working' :
     effective.filter(status => !['done', 'skipped'].includes(status)).every(status => status === 'waiting') ? 'idle' : null
+  // Sem agente planejando, executando ou revisando, o plano só anda com a pessoa: decidir um bloqueio ou discutir uma tarefa.
+  const agentWorking = ['reviewing', 'running', 'planning'].some(status => effective.includes(status))
+  const needsYou = agentWorking ? 0 : effective.filter(status => ['blocked', 'ready_for_discussion'].includes(status)).length
   // Complete = todas as tarefas encerradas (done ou ignoradas por decisão do usuário) e pelo menos uma done:
   // a mesma regra do cabeçalho do dashboard e do cartão de ganhos.
   // O portão da auditoria de segurança não altera complete: ele só avisa que a demanda ainda não está encerrada.
   return { taskCount: tasks.length, doneCount: done, skippedCount: skipped,
-    complete: graphClosed(state), auditGate: securityAuditView(state)?.gate === true, activity, activityState }
+    complete: graphClosed(state), auditGate: securityAuditView(state)?.gate === true, activity, activityState, needsYou }
 }
 
 function runSummary(statePath) {

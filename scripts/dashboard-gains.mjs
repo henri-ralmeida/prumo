@@ -123,6 +123,8 @@ export function calculateGain(analysis, tasks = {}, eventsComplete = false, opti
     humanEstimateTasks: estimates.length,
     humanComparedMs,
     countedTasks: counted.length,
+    doneTasks: Object.values(tasks ?? {}).filter(task => task?.state === 'done').length,
+    totalTasks: Object.values(tasks ?? {}).filter(task => task?.state !== 'skipped').length,
     minutesPerCommand,
     commandCounts,
     commandTotal,
@@ -135,12 +137,11 @@ export function calculateGain(analysis, tasks = {}, eventsComplete = false, opti
 
 /** Renderiza o cartão de ganho com o tradutor, formatador e escapador de HTML do dashboard. */
 export function renderGainPanel(gain, tr, fmtMs, esc, locale = 'en') {
-  const shown = (value) => esc(value == null ? tr('Not measured') : fmtMs(value))
-  const factor = gain.factor == null ? tr('Not measured') : `${gain.factor.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`
+  const shown = (value) => esc(fmtMs(value))
   const stateNote = !gain.historyComplete
     ? tr('Event history is incomplete; technical gain is not measured.')
     : gain.oneAtATimeMs == null
-    ? tr('No recorded agent activity is available for a technical gain calculation.')
+    ? tr('Parallel gain is not measured: the agents did not record when their work started and stopped.')
     : gain.partial
       ? tr('Only evidenced activity intervals are counted; unmeasured periods are omitted.')
       : tr('Only evidenced activity intervals are counted; waiting time is excluded.')
@@ -155,14 +156,25 @@ export function renderGainPanel(gain, tr, fmtMs, esc, locale = 'en') {
   const human = gain.humanEstimateMs == null ? ''
     : `<div class="gain-human" data-kind="estimate"><span class="gain-badge">${esc(tr('estimate · not measured'))}</span>
       <p><b>${esc(tr('Human estimate'))}: ${esc(fmtMs(gain.humanEstimateMs))}</b> ${esc(tr('Sum of the manual estimates recorded in the plan for {0} of {1} tasks. It is not a measurement.', gain.humanEstimateTasks, gain.countedTasks))}</p>${humanBars}</div>`
+  // Sem medição, repetir "não aferido" em cada campo não informa nada: aparecem os dados que existem, e a nota explica a ausência do ganho.
+  if (gain.oneAtATimeMs == null) {
+    const coordination = gain.commandTotal > 0 ? `<div class="gain-coordination"><span>${esc(tr('Manual coordination avoided'))}</span><strong>${esc(tr('about {0}', fmtMs(gain.manualCoordinationMs)))}</strong><small>${esc(tr(gain.commandTotal === 1 ? 'estimate: {0} command × {1} min' : 'estimate: {0} commands × {1} min', gain.commandTotal, gain.minutesPerCommand))}</small></div>` : ''
+    const progress = gain.totalTasks > 0 ? `<div class="gain-tasks"><span>${esc(tr('Tasks in prumo'))}</span><strong>${esc(tr('{0} of {1}', gain.doneTasks, gain.totalTasks))}</strong><span class="gbar-track" aria-hidden="true"><i style="width:${(100 * gain.doneTasks / gain.totalTasks).toFixed(2)}%"></i></span></div>` : ''
+    return `<section class="gcard gain" id="gainPanel" aria-labelledby="gainTitle">
+    <div class="gh"><b id="gainTitle">${esc(tr('Parallel gain'))}</b></div>
+    ${coordination || progress ? `<div class="gain-grid unmeasured">${coordination}${progress}</div>` : ''}
+    ${human}
+    <p class="gline gain-note">${esc(stateNote)}</p>
+  </section>`
+  }
   // A base sem Prumo soma trabalho sequencial aferido e coordenação manual estimada.
   // O ganho estimado já inclui o aferido; a barra inferior decompõe a base sem duplicá-lo.
-  const baselineMs = gain.oneAtATimeMs == null ? null : gain.oneAtATimeMs + (gain.manualCoordinationMs ?? 0)
-  const pct = ratio(baselineMs ?? 0)
+  const baselineMs = gain.oneAtATimeMs + (gain.manualCoordinationMs ?? 0)
+  const pct = ratio(baselineMs)
   const parallelPct = Number(pct(gain.withPrumoMs))
   const measuredPct = Number(pct(gain.savingsMs))
   const estimatedPct = Math.max(0, 100 - parallelPct - measuredPct).toFixed(2)
-  const bars = gain.oneAtATimeMs == null || !(gain.oneAtATimeMs > 0) ? '' : `<div class="gain-bars" aria-hidden="true">
+  const bars = !(gain.oneAtATimeMs > 0) ? '' : `<div class="gain-bars" aria-hidden="true">
       <div class="gbar"><span>${esc(tr('Without Prumo'))}</span><span class="gbar-track"><i class="seq" style="width:100%"></i></span></div>
       <div class="gbar"><span class="gain-prumo">${esc(tr('With Prumo'))}</span><span class="gbar-track"><i class="par" style="width:${parallelPct.toFixed(2)}%"></i><i class="save" style="width:${measuredPct.toFixed(2)}%"></i><i class="est" style="width:${estimatedPct}%"></i></span></div>
     </div><div class="gain-legend">
@@ -175,7 +187,7 @@ export function renderGainPanel(gain, tr, fmtMs, esc, locale = 'en') {
     <div class="gh"><b id="gainTitle">${esc(tr('Parallel gain'))}</b></div>
     <div class="gain-grid">
       <div><span>${esc(tr('Without Prumo'))}</span><strong>${shown(baselineMs)}</strong><small>${esc(tr('measured sequential work plus estimated manual coordination'))}</small></div>
-      <div><span>${esc(tr('Parallel factor'))}</span><strong>${esc(factor)}</strong><small>${esc(tr('measured activity only'))}</small></div>
+      <div><span>${esc(tr('Parallel factor'))}</span><strong>${esc(`${gain.factor.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`)}</strong><small>${esc(tr('measured activity only'))}</small></div>
       <div><span class="gain-prumo">${esc(tr('With Prumo'))}</span><strong>${shown(gain.withPrumoMs)}</strong><small>${esc(tr('union of recorded activity intervals; overlaps count once'))}</small></div>
       <div class="gain-save"><span>${esc(tr('Measured savings'))}</span><strong>${shown(gain.savingsMs)}</strong></div>
       <div class="gain-save gain-estimate"><span>${esc(tr('Estimated savings'))}</span><strong>${shown(gain.combinedEstimateMs)}</strong><small>${esc(tr('Estimated calculation based on manual coordination'))}</small></div>

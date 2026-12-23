@@ -1581,7 +1581,7 @@ test('painel soma os três planejadores e congela o relógio na pausa sem multip
   assert.equal(timing.liveElapsed, 600000)
   ui.run('FULL_EVENTS = []; EVENTS_COMPLETE = true; renderResults(STATE)')
   assert.match(ui.nodes.get('#results').innerHTML, /Tempo corrido/)
-  assert.match(ui.nodes.get('#results').innerHTML, /Atividade sem START\/STOP não é medida/)
+  assert.match(ui.nodes.get('#results').innerHTML, /Tempo corrido conta sobreposições uma vez e inclui espera/)
   state.runPause = { startedAt: instant(300), reason: 'Revisar orçamento <externo>', until: instant(1200) }
   state.runPauseHistory = [state.runPause]
   ui.render(state)
@@ -2118,6 +2118,10 @@ test('status do plano acompanha a cor da etapa e atualiza mesmo sem mudar contag
     assert.match(options, />em andamento<i aria-hidden="true"/)
     assert.doesNotMatch(options, />parado<i/)
   }
+  assert.match(paint({ activityState: 'ready_for_discussion', needsYou: 22 }), /class="run-state needs-you">esperando você · 22<i/)
+  assert.match(paint({ activityState: 'ready_for_discussion', needsYou: 3 }), /esperando você · 3<i/, 'a contagem nova repinta a lista')
+  assert.match(paint({ activityState: 'running', needsYou: 0 }), /class="run-state working"/)
+  assert.match(paint({ complete: true, doneCount: 2, needsYou: 1 }), /class="run-state complete">no prumo<i/)
   assert.match(paint({ activity: 'blocked', activityState: 'blocked' }), /class="run-state blocked">bloqueado<i/)
   assert.match(paint({ activity: 'failed', activityState: 'failed' }), /class="run-state failed">falhou<i/)
   assert.match(paint({ activity: 'idle', activityState: null }), /class="run-state idle">parado<i/)
@@ -5083,8 +5087,9 @@ test('discussão sem atividade aferida exibe duração registrada sem inflar gan
   assert.equal(analysis.unmeasuredActivity, true)
   assert.equal(analysis.agentTotal, 0)
   const results = ui.nodes.get('#results').innerHTML
-  assert.match(results, /Discussão<\/span>[^]*Sem medição[^]*Tempo corrido<\/span><b>115h00/)
-  assert.match(results, /Trabalho ativo<\/small><strong class="activity-value unmeasured">Sem medição<\/strong>/)
+  assert.match(results, /Discussão<\/span><small class="activity-label">Tempo corrido<\/small><strong class="activity-value elapsed">115h00/)
+  assert.doesNotMatch(results, /Trabalho ativo<\/small>/, 'tempo corrido nunca aparece como trabalho ativo')
+  assert.match(results, /Revisão<\/span><small class="activity-label">Tempo corrido<\/small><strong class="activity-value unmeasured">Sem medição/)
   assert.doesNotMatch(results.split('class="gcard agent-activity"')[0], /115h/)
 })
 
@@ -5309,10 +5314,10 @@ test('gain card omits a long phase-planning envelope without active telemetry', 
   const measured = results.slice(cardStart, cardEnd)
   assert.ok(cardStart >= 0)
   assert.doesNotMatch(measured, /gain-status|até agora/)
-  assert.match(measured, /Não aferido/)
+  assert.match(measured, /não foi aferido/)
   assert.doesNotMatch(measured, /115h/)
-  assert.match(results, /Planejamento<\/span>[^]*Tempo corrido<\/span><b>115h23/)
-  assert.match(results, /Tempo corrido<\/span><b>115h23/)
+  assert.match(results, /Planejamento<\/span><small class="activity-label">Tempo corrido<\/small><strong class="activity-value elapsed">115h23/)
+  assert.match(results, /Tempo corrido<\/small><strong class="activity-value elapsed">115h23/)
   assert.doesNotMatch(results.split('class="gcard agent-activity"')[0], /115h|115:23/)
 })
 
@@ -5418,7 +5423,7 @@ test('gain waits for complete events when an old block falls outside the last 12
   const incompleteHtml = ui.nodes.get('#results').innerHTML
   const incompleteCard = gainCardOf(incompleteHtml)
   assert.match(incompleteCard, /não foi aferido/)
-  assert.match(incompleteCard, /Não aferido/)
+  assert.doesNotMatch(incompleteCard, /Não aferido/)
   assert.doesNotMatch(incompleteCard, /115h|115:23/)
 
   ui.run('EVENTS_COMPLETE = true; FULL_EVENTS = full; renderResults(input)', { input, full: fullEvents })
@@ -5660,14 +5665,14 @@ test('a matriz de vinte cenarios de ganho executa os helpers reais no VM do dash
 
   // 15. Renderização distingue histórico incompleto, ausência de atividade, parcial e medida completa.
   assert.match(panel(incomplete), /Event history is incomplete/)
-  assert.match(panel(emptyGain), /No recorded agent activity/)
+  assert.match(panel(emptyGain), /Parallel gain is not measured/)
   assert.match(panel(unmeasured), /unmeasured periods are omitted/)
   assert.match(panel(sequential), /waiting time is excluded/)
 
   // 16. Barras e caminho crítico aparecem somente quando a escala e o dado existem.
   assert.match(panel(sequential), /gain-bars/)
   assert.match(panel({ ...sequential, oneAtATimeMs: null, withPrumoMs: null, savingsMs: null, combinedEstimateMs: null,
-    factor: null, criticalPathMs: null, humanComparedMs: null, humanEstimateMs: null }), /Not measured/)
+    factor: null, criticalPathMs: null, humanComparedMs: null, humanEstimateMs: null }), /gain-grid unmeasured/)
   const humanPanel = panel({ ...estimated, criticalPathMs: 120_000 })
   assert.match(humanPanel, /gain-human/)
   assert.match(humanPanel, /Agents on the same tasks/)
@@ -6939,7 +6944,7 @@ test('115h23 phase envelope stays out of displayed time while measured work and 
     const results = ui.nodes.get('#results').innerHTML
     assert.match(results, /Ganho com prumo e paralelismo/)
     assert.doesNotMatch(results, /Caminho crítico/, 'an unmeasured critical path is not shown')
-    assert.match(results, /Tempo corrido<\/span><b>115h23/)
+    assert.match(results, /Tempo corrido<\/small><strong class="activity-value elapsed">115h23/)
     assert.doesNotMatch(results.split('class="gcard agent-activity"')[0], /115h|76h|192h|115h23|aberta por|decorrido/)
   }
 })
@@ -7017,7 +7022,7 @@ test('more than 120 events preserve long pauses and never display unmeasured env
   ui.run('FULL_EVENTS = inputEvents; RESULTS_OPEN = true; renderResults(STATE)', { inputEvents: truncated })
   const incompleteResults = ui.nodes.get('#results').innerHTML
   assert.match(incompleteResults, /Event history is incomplete; technical gain is not measured\./)
-  assert.match(incompleteResults, /Elapsed time<\/span><b>115h23[^]*Partial history/)
+  assert.match(incompleteResults, /Elapsed time<\/small><strong class="activity-value elapsed">115h23[^]*Partial history/)
   assert.doesNotMatch(incompleteResults.split('class="gcard agent-activity"')[0], /115h|115:23|415390s/)
 
   ui.run('EVENTS_COMPLETE = true; FULL_EVENTS = inputEvents; EVENTS = inputEvents; render(STATE, inputEvents); renderResults(STATE)',
@@ -7558,7 +7563,7 @@ test('115h task planning envelopes stay unmeasured and cannot inflate the critic
   ui.run('FULL_EVENTS = inputEvents; renderResults(input)', { input: state, inputEvents: events })
   const results = ui.nodes.get('#results').innerHTML
   assert.match(results, /períodos não aferidos ficam fora/)
-  assert.match(results, /Tempo corrido<\/span><b>115h22/)
+  assert.match(results, /Tempo corrido<\/small><strong class="activity-value elapsed">115h22/)
   assert.doesNotMatch(results.split('class="gcard agent-activity"')[0], /Caminho crítico|115h|115:23|415390s/, 'an unmeasured critical path is not shown')
   ui.run("POP = { id: 'P', pinned: true }; POP_EXPANDED = false; fillPop('P')")
   assert.match(ui.nodes.get('#popBody').innerHTML, /Agent time[\s\S]*· 5s · não aferido/)
@@ -7662,7 +7667,7 @@ test('large gaps between activity milestones are unknown and never counted as ag
     const visible = ['#orch', '#doneCount', '#parallel', '#nodes', '#results', '#popBody']
       .map((selector) => ui.nodes.get(selector).innerHTML + ui.nodes.get(selector).textContent).join('\n')
     const activity = ui.nodes.get('#results').innerHTML.split('class="gcard agent-activity"')[1].split('</section>')[0]
-    assert.match(activity, /Tempo corrido<\/span><b>115h23/, item.name)
+    assert.match(activity, /Tempo corrido<\/small><strong class="activity-value elapsed">115h23/, item.name)
     assert.doesNotMatch(visible.replace(activity, ''), /115h|115:23|415390s/, item.name)
     assert.match(ui.nodes.get('#popBody').innerHTML, /Agent time[\s\S]*não aferido/, item.name)
     if (item.expected === 0) assert.doesNotMatch(ui.nodes.get('#popBody').innerHTML, />0s</, item.name)
@@ -7800,9 +7805,9 @@ test('open execution without progress telemetry stays unmeasured in every visibl
   assert.match(graph, /não aferido/)
   assert.doesNotMatch(graph, /115h|76h|192h|115:23|24h/)
   ui.run('FULL_EVENTS = inputEvents; renderResults(STATE)', { inputEvents: events })
-  assert.match(ui.nodes.get('#results').innerHTML, /Não aferido/)
+  assert.match(ui.nodes.get('#results').innerHTML, /não foi aferido/)
   const results = ui.nodes.get('#results').innerHTML
-  assert.match(results, /Tempo corrido<\/span><b>115h23/)
+  assert.match(results, /Tempo corrido<\/small><strong class="activity-value elapsed">115h23/)
   assert.doesNotMatch(results.split('class="gcard agent-activity"')[0], /115h|76h|192h|115:23|24h/)
   ui.run("POP = { id: 'A', pinned: true }; POP_EXPANDED = false; fillPop('A')")
   assert.match(ui.nodes.get('#popBody').innerHTML, /não aferido/)

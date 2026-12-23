@@ -39,6 +39,8 @@
         "Opening a large run says that it is loading instead of showing an empty board. On phones the run list fits the screen, and long paths no longer scroll the event history sideways",
         "The sidebar opens with Needs you: blocked tasks come first with the reason and the question, and tasks to discuss are grouped by phase. The event log shows the day and time of each event",
         "Icon-only header buttons are square and centered, and every sidebar section shares the same margins and ends in the same column",
+        "The plan list says how many tasks are waiting for you when no agent is planning, executing or reviewing, and every phase shows how many of its tasks are in prumo",
+        "Without measured activity, Results shows the estimated coordination avoided, the tasks in prumo and the elapsed time instead of repeating Not measured",
           "Near the end of the plan, the Spec card and its prompt warn when waiting would make the check start with the version already live",
           "Opening a Spec QA review shows the approved environment, the number of scenarios and what is still open. If the contract file already exists, the message says that nothing was saved and what to do",
           "In staging, Spec QA undoes what the product lets it undo and lists in the report every record that stays",
